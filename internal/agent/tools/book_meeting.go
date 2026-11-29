@@ -77,9 +77,13 @@ func (*BookMeeting) Schema() map[string]any {
 				"description": "Meeting length; default 30",
 				"default":     30,
 			},
+			"reason": map[string]any{
+				"type":        "string",
+				"description": "The business's booking reason key from check_availability (its length and title come from it). Prefer this over meeting_type.",
+			},
 			"meeting_type": map[string]any{
 				"type":        "string",
-				"description": "product_demo | business_opportunity | follow_up | onboarding",
+				"description": "Only when the business has no reasons: product_demo | business_opportunity | follow_up | onboarding",
 				"default":     "product_demo",
 			},
 			"notes": map[string]any{
@@ -109,6 +113,7 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 		StartsAt        string `json:"starts_at"`
 		DurationMinutes int    `json:"duration_minutes"`
 		MeetingType     string `json:"meeting_type"`
+		Reason          string `json:"reason"`
 		Notes           string `json:"notes"`
 		LeadID          string `json:"lead_id"`
 	}
@@ -141,6 +146,11 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 			body["lead_id"] = args.LeadID
 		}
 	}
+	// A business reason: marketflow-api checks the time against the business's hours, meetings,
+	// calendar and gap, and takes the length and title from the reason.
+	if r := strings.TrimSpace(args.Reason); r != "" && reasonKeyRe.MatchString(r) {
+		body["reason"] = r
+	}
 
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
@@ -158,6 +168,9 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusConflict {
+		return `{"error":"that time is not free; call check_availability again and offer another time"}`, nil
+	}
 	if resp.StatusCode >= 300 {
 		t.logger.Warn("book_meeting api error", zap.Int("status", resp.StatusCode))
 		return "", fmt.Errorf("marketflow-api %d: %s", resp.StatusCode, truncate(string(respBody), 200))
@@ -181,6 +194,8 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 }
 
 var (
+	// reasonKeyRe matches marketflow-api's booking reason keys.
+	reasonKeyRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9_]{0,39}$`)
 	bookingEmailRe = regexp.MustCompile(`^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$`)
 	meetingTypes   = map[string]bool{"product_demo": true, "business_opportunity": true, "follow_up": true, "onboarding": true}
 )

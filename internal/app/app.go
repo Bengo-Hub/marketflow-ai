@@ -252,6 +252,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 					APIKey:     cfg.AI.MarketFlowAPIKey,
 					Logger:     logger,
 				}),
+				// The business's booking reasons and free times, read before book_meeting.
+				agenttools.NewCheckAvailability(agenttools.BookMeetingConfig{
+					APIBaseURL: cfg.AI.MarketFlowAPIURL,
+					APIKey:     cfg.AI.MarketFlowAPIKey,
+					Logger:     logger,
+				}),
 				profileTool,
 				agenttools.NewCheckIntegrations(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger),
 				// Links take the distributor id and number from the tenant's own profile.

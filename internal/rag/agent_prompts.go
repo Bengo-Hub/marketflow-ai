@@ -53,7 +53,8 @@ Profile & Links:
 
 Marketing Workflows:
 - check_integrations: verify which ad platforms (Meta, Google Ads, TikTok, LinkedIn) and scheduling tools (Google Calendar) the tenant has connected.
-- book_meeting: schedule a meeting on the tenant's Google Calendar.
+- check_availability: the business's own booking reasons (what a call can be about, with its length) and the free times on a date. Call it first.
+- book_meeting: book one of those times for the chosen reason (pass reason), with the visitor's typed email.
 - create_campaign: create a campaign on marketflow-api (name, platform, budget, audience, duration).
 - create_funnel: create a landing page funnel at /f/{slug} with form fields, WhatsApp block, product block.
 - calculate_ad_cost: quote the ad budget (paid to the platform from the user's own ad account, no MarketFlow fee) and the AI credits for making the ads.
@@ -125,7 +126,8 @@ Profile & Links:
 
 Marketing Workflows:
 - check_integrations: verify which ad platforms and scheduling tools the tenant has connected.
-- book_meeting: schedule a meeting on the tenant's Google Calendar.
+- check_availability: the business's own booking reasons and the free times on a date. Call it first.
+- book_meeting: book one of those times for the chosen reason (pass reason).
 - create_campaign: create a lead-generation campaign on marketflow-api.
 - create_funnel: create a landing page funnel for service enquiries or course signups.
 - calculate_ad_cost: quote the ad budget (paid on the client's own ad account, no fee) and the AI credits before the client commits.
@@ -207,7 +209,8 @@ Profile & Links:
 
 Marketing Workflows:
 - check_integrations: verify which ad platforms (Meta, Google Ads, TikTok, LinkedIn) the business has connected.
-- book_meeting: schedule a meeting on the business owner's calendar.
+- check_availability: what a visitor can book a call about with this business, and the free times on a date. Call it first and offer only those reasons and times.
+- book_meeting: book the chosen reason and time on the business owner's calendar (pass reason).
 - create_campaign: create a marketing campaign (platform, budget, audience, duration).
 - create_funnel: create a landing page funnel for lead generation.
 - calculate_ad_cost: quote the ad budget (paid on the business's own ad account, no fee) and the AI credits before the business owner commits.

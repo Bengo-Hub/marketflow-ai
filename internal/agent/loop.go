@@ -30,6 +30,7 @@ var publicTools = map[string]bool{
 	"generate_links":       true,
 	"get_fbo_profile":      true, // the tenant's own public profile links
 	"book_meeting":         true, // public booking is the widget's purpose; slots are checked server-side
+	"check_availability":   true, // read only: the business's own booking reasons and free times
 }
 
 // PublicTool reports whether the public widget may call a tool.
