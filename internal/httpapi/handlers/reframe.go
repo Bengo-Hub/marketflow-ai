@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/bengobox/marketflow-ai/internal/media"
 	"github.com/google/uuid"
@@ -14,6 +16,9 @@ import (
 // so a burst of posts cannot starve the pod's other work. A caller over the cap gets 429 and
 // retries with its own backoff (marketflow-api's publish runner).
 var reframeSlots = make(chan struct{}, 2)
+
+// reframeLimit bounds one encode (marketflow-api waits up to 5 minutes for the answer).
+const reframeLimit = 4 * time.Minute
 
 type reframeRequest struct {
 	TenantID  string `json:"tenant_id"`
@@ -51,7 +56,18 @@ func (h *OSHandler) Reframe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "busy reframing other videos; try again shortly")
 		return
 	}
-	res, err := h.ads.Reframe(r.Context(), tid, req.VersionID, req.SourceURL, req.Format)
+	// The encode outlives the router's 120 s request timeout: it runs on its own 5-minute clock
+	// (cancelled only if the caller goes away), and the response may be written that late.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(reframeLimit + 30*time.Second))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), reframeLimit)
+	defer cancel()
+	stop := context.AfterFunc(r.Context(), func() {
+		if errors.Is(r.Context().Err(), context.Canceled) {
+			cancel() // the caller hung up
+		}
+	})
+	defer stop()
+	res, err := h.ads.Reframe(ctx, tid, req.VersionID, req.SourceURL, req.Format)
 	switch {
 	case errors.Is(err, media.ErrNoFFmpeg):
 		writeError(w, http.StatusServiceUnavailable, "video is not available on this server yet")

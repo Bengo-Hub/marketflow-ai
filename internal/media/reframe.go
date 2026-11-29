@@ -50,8 +50,10 @@ func (a *Assembler) Reframe(ctx context.Context, tenantID uuid.UUID, versionID, 
 	}
 	out := filepath.Join(dir, "reframed.mp4")
 	vf := fmt.Sprintf("[0:v]%s,setsar=1,%s[v]", fitFilter(size.X, size.Y), sceneColour)
+	// veryfast (as the assembler) keeps a 90 s ad's encode to well under a minute on a pod's CPU;
+	// CRF 18 keeps it visually lossless (medium took over two minutes and was cut off).
 	args := []string{"-i", raw, "-filter_complex", vf, "-map", "[v]", "-map", "0:a?", "-c:a", "copy",
-		"-c:v", "libx264", "-preset", "medium", "-crf", "18"}
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "18"}
 	args = append(append(args, sceneColourTags...), "-movflags", "+faststart", out)
 	if err := a.run(ctx, args...); err != nil {
 		return nil, fmt.Errorf("media: reframe: %w", err)
