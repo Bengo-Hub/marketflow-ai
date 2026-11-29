@@ -13,6 +13,18 @@ import (
 	"github.com/google/uuid"
 )
 
+// A reframe job is its own kind, so it is never pushed to the version's render callback.
+func TestReframeJobID(t *testing.T) {
+	v := uuid.NewString()
+	id := ReframeJobID(v, "1080x1920")
+	if got, kind := JobVersion(id); got != v || kind != "reframe" {
+		t.Fatalf("JobVersion(%q) = %q %q", id, got, kind)
+	}
+	if _, kind := JobVersion(v); kind != "render" {
+		t.Fatalf("a render id must stay a render: %q", kind)
+	}
+}
+
 // Only a link under this tenant's own storage prefix may be reframed.
 func TestReframeSourceOK(t *testing.T) {
 	tid := uuid.New()

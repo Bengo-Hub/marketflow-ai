@@ -178,10 +178,19 @@ const storyboardSuffix = ":storyboard"
 // StoryboardJobID is the job id of a version's storyboard.
 func StoryboardJobID(versionID string) string { return versionID + storyboardSuffix }
 
+// reframeInfix marks a version's reframe job: <version>:reframe:<format>.
+const reframeInfix = ":reframe:"
+
+// ReframeJobID is the job of a finished ad's copy in another format.
+func ReframeJobID(versionID, format string) string { return versionID + reframeInfix + format }
+
 // JobVersion splits a job id into its version id and kind.
 func JobVersion(jobID string) (versionID, kind string) {
 	if v, ok := strings.CutSuffix(jobID, storyboardSuffix); ok {
 		return v, "storyboard"
+	}
+	if v, _, ok := strings.Cut(jobID, reframeInfix); ok {
+		return v, "reframe"
 	}
 	return jobID, "render"
 }
@@ -274,7 +283,9 @@ func (j *Jobs) Start(versionID string, credits, attempt int, chargeKey string, r
 		if perr := j.put(context.Background(), versionID, state); perr != nil {
 			j.logger.Error("media job state not saved", zap.String("version_id", versionID), zap.Error(perr))
 		}
-		if j.notify != nil {
+		// A reframe is read back by its caller (the publish runner); only renders and storyboards
+		// are pushed to marketflow-api's version callback.
+		if j.notify != nil && kind != "reframe" {
 			// Its own goroutine: the retries must not hold this job's slot.
 			job := state.Job
 			job.ChargeKey = ""
