@@ -143,8 +143,10 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 		Queries  []string `json:"queries"`
 		Region   string   `json:"region"`
 		Brand    string   `json:"brand"`
+		// Domains are websites the owner confirmed or corrected, by competitor name.
+		Domains map[string]string `json:"domains"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil || req.TenantID == "" || len(req.Queries) == 0 {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil || req.TenantID == "" || len(req.Queries) == 0 {
 		writeError(w, http.StatusBadRequest, "tenant_id and queries are required")
 		return
 	}
@@ -172,7 +174,9 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, q := range req.Queries {
 		search, domain := q, ""
-		if h.resolver != nil && adintel.NeedsResolve(q) {
+		if d := ownerDomain(req.Domains, q); d != "" {
+			search, domain = d, d
+		} else if h.resolver != nil && adintel.NeedsResolve(q) {
 			if d, err := h.resolver.Domain(r.Context(), tid, q); err != nil {
 				h.logger.Info("competitor website not found", zap.String("name", q), zap.Error(err))
 			} else if d != "" {
@@ -227,6 +231,16 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// ownerDomain is the website the owner set for a competitor name, matched without case.
+func ownerDomain(domains map[string]string, name string) string {
+	for k, v := range domains {
+		if strings.EqualFold(strings.TrimSpace(k), strings.TrimSpace(name)) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // Quota handles GET /api/v1/internal/adintel/quota?tenant_id= (S2S, the research page): this
