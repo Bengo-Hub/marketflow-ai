@@ -24,6 +24,15 @@ type AdIntelHandler struct {
 	decider    adintel.Decider
 	models     adintel.Completer
 	logger     *zap.Logger
+	// resolver turns a competitor's plain name into its website for the search (owner
+	// 2026-11-29); nil searches names as they are.
+	resolver *adintel.Resolver
+}
+
+// WithResolver looks up a plain competitor name's website before searching its ads.
+func (h *AdIntelHandler) WithResolver(r *adintel.Resolver) *AdIntelHandler {
+	h.resolver = r
+	return h
 }
 
 // WithTagging lets the scan tag its top winners (the decide layer) and summarise them for the Ads
@@ -146,6 +155,9 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 		Query string       `json:"query"`
 		Ads   []adintel.Ad `json:"ads,omitempty"`
 		Error string       `json:"error,omitempty"`
+		// Domain is the website searched for a plain name, Region where the ads were found.
+		Domain string `json:"domain,omitempty"`
+		Region string `json:"region,omitempty"`
 	}
 	out := struct {
 		Results   []result `json:"results"`
@@ -153,8 +165,29 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 		ShareUsed bool     `json:"share_used,omitempty"`
 		Summary   string   `json:"summary,omitempty"`
 	}{Results: []result{}}
+	tid, _ := uuid.Parse(req.TenantID)
+	region := req.Region
+	if region == "" {
+		region = adintel.RegionKenya
+	}
 	for _, q := range req.Queries {
-		ads, err := h.searcher.Search(r.Context(), req.TenantID, q, req.Region)
+		search, domain := q, ""
+		if h.resolver != nil && adintel.NeedsResolve(q) {
+			if d, err := h.resolver.Domain(r.Context(), tid, q); err != nil {
+				h.logger.Info("competitor website not found", zap.String("name", q), zap.Error(err))
+			} else if d != "" {
+				search, domain = d, d
+			}
+		}
+		ads, err := h.searcher.Search(r.Context(), req.TenantID, search, region)
+		found := region
+		// Nothing in Kenya: one search anywhere, within the same quota (a regional brand often
+		// advertises from its home market).
+		if err == nil && len(ads) == 0 && region != adintel.RegionAnywhere {
+			if more, err2 := h.searcher.Search(r.Context(), req.TenantID, search, adintel.RegionAnywhere); err2 == nil && len(more) > 0 {
+				ads, found = more, adintel.RegionAnywhere
+			}
+		}
 		if errors.Is(err, adintel.ErrQuota) {
 			out.QuotaUsed = true
 			break
@@ -164,7 +197,7 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 			out.ShareUsed = true
 			continue
 		}
-		res := result{Query: q}
+		res := result{Query: q, Domain: domain, Region: found}
 		if err != nil {
 			h.logger.Warn("competitor scan failed", zap.String("tenant", req.TenantID), zap.Error(err))
 			res.Error = err.Error()

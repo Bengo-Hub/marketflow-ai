@@ -135,6 +135,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	var agentLoop *agent.Loop
 	var meetingPrep *agenttools.MeetingPrep
 	var agentTools []agent.Tool // shared with the Marketing OS team (read-only subset)
+	// competitorWeb finds a competitor's website from its name for the ad scan (Tavily).
+	var competitorWeb adintel.WebSearch
 	if cfg.AI.AgentEnabled {
 		tools := []agent.Tool{
 			agenttools.NewKBSearcher(db, ollamaClient, cfg.AI.EmbeddingModel, logger),
@@ -164,6 +166,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 				Namespace: cfg.Redis.Namespace,
 				Logger:    logger,
 			})
+			competitorWeb = tavily
 		}
 		switch {
 		case (searchDefault == "vertex_search" || tavily == nil) && vertexCfg.Configured():
@@ -463,6 +466,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// Decide tags on the top winners and the Ads Specialist's summary (tags and shapes only).
 		WithTagging(decider, modelRouter).
 		WithCredits(creditSpender)
+	if competitorWeb != nil {
+		adIntelHandler.WithResolver(&adintel.Resolver{Web: competitorWeb, Redis: redisClient, NS: cfg.Redis.Namespace})
+	}
 	// Social inbox intent tags (Sprint 22): typed judgments only, no tools.
 	inboxIntentHandler := handlers.NewInboxIntentHandler(decider, logger)
 	// Creative studio posters (Sprint 15). Finished posters go to the shared

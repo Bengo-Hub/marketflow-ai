@@ -54,6 +54,10 @@ const (
 	CacheTTL            = 7 * 24 * time.Hour
 	// RegionKenya is the Transparency Center's numeric region for Kenya.
 	RegionKenya = "2404"
+	// RegionAnywhere searches every region (no region parameter).
+	RegionAnywhere = "anywhere"
+	// EmptyCacheTTL keeps an empty answer a day only.
+	EmptyCacheTTL = 24 * time.Hour
 )
 
 // Settings are the platform provider row adintel/serpapi on Platform, Providers.
@@ -139,7 +143,12 @@ func (s *Searcher) Search(ctx context.Context, tenantID, query, region string) (
 		return nil, err
 	}
 	if b, err := json.Marshal(ads); err == nil {
-		s.Redis.Set(ctx, cacheKey, b, CacheTTL)
+		// An empty answer is kept a day only, so a corrected domain or new ads show soon.
+		ttl := CacheTTL
+		if len(ads) == 0 {
+			ttl = EmptyCacheTTL
+		}
+		s.Redis.Set(ctx, cacheKey, b, ttl)
 	}
 	return ads, nil
 }
@@ -217,7 +226,10 @@ func reserveQuota(ctx context.Context, rdb *redis.Client, ns, provider, tenantID
 
 // fetch reads the first page only: one search, up to 40 ads, is enough to find the winners.
 func (s *Searcher) fetch(ctx context.Context, key, query, region string) ([]Ad, error) {
-	q := url.Values{"engine": {"google_ads_transparency_center"}, "region": {region}, "api_key": {key}}
+	q := url.Values{"engine": {"google_ads_transparency_center"}, "api_key": {key}}
+	if region != RegionAnywhere {
+		q.Set("region", region)
+	}
 	if strings.HasPrefix(query, "AR") && !strings.ContainsAny(query, " .") {
 		q.Set("advertiser_id", query)
 	} else {
@@ -252,6 +264,11 @@ func (s *Searcher) fetch(ctx context.Context, key, query, region string) ([]Ad, 
 			return nil, fmt.Errorf("serpapi %d: %s", resp.StatusCode, out.Error)
 		}
 		return nil, fmt.Errorf("serpapi status %d", resp.StatusCode)
+	}
+	// SerpApi answers 200 with an error too. "No results" is an honest empty answer; anything
+	// else (a bad parameter, a blocked search) is an error, never a successful "no ads".
+	if out.Error != "" && !strings.Contains(strings.ToLower(out.Error), "hasn't returned any results") {
+		return nil, fmt.Errorf("serpapi: %s", out.Error)
 	}
 	ads := make([]Ad, 0, len(out.AdCreatives))
 	for _, c := range out.AdCreatives {
