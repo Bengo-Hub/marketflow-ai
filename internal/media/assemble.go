@@ -399,13 +399,7 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 	// frame is the scene at w x h before the push-in or hold.
 	frame := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", w, h, w, h)
 	if s.Fit {
-		// The fill is blurred at a quarter size (cheap), kept even for 4:2:0, then
-		// scaled back up and darkened so the fitted frame stands out.
-		bw, bh := w/8*2, h/8*2
-		frame = fmt.Sprintf("split[bgsrc][fgsrc];"+
-			"[bgsrc]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,boxblur=12:2,scale=%d:%d,eq=brightness=-0.12[bg];"+
-			"[fgsrc]scale=%d:%d:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2",
-			bw, bh, bw, bh, w, h, w, h)
+		frame = fitFilter(w, h)
 	}
 	var args []string
 	if s.VideoURL == "" {
@@ -426,6 +420,18 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 	args = append(args, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", strconv.Itoa(adFPS))
 	args = append(append(args, sceneColourTags...), out)
 	return a.run(ctx, args...)
+}
+
+// fitFilter shows the whole input frame inside w x h over a blurred fill of itself. The fill is
+// blurred at a quarter size (cheap), kept even for 4:2:0, then scaled back up and darkened so the
+// fitted frame stands out. The fitted frame is scaled with lanczos, the sharpest of ffmpeg's
+// scalers, so a downscale keeps its detail.
+func fitFilter(w, h int) string {
+	bw, bh := w/8*2, h/8*2
+	return fmt.Sprintf("split[bgsrc][fgsrc];"+
+		"[bgsrc]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,boxblur=12:2,scale=%d:%d,eq=brightness=-0.12[bg];"+
+		"[fgsrc]scale=%d:%d:force_original_aspect_ratio=decrease:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2",
+		bw, bh, bw, bh, w, h, w, h)
 }
 
 func (a *Assembler) run(ctx context.Context, args ...string) error {

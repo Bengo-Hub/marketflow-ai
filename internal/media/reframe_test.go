@@ -1,0 +1,76 @@
+package media
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+// Only a link under this tenant's own storage prefix may be reframed.
+func TestReframeSourceOK(t *testing.T) {
+	tid := uuid.New()
+	ok := "https://media.example/marketflow/" + tid.String() + "/video-drafts/ads/v.mp4"
+	if err := reframeSourceOK(tid, ok); err != nil {
+		t.Fatalf("own video refused: %v", err)
+	}
+	other := "https://media.example/marketflow/" + uuid.NewString() + "/video-drafts/ads/v.mp4"
+	if err := reframeSourceOK(tid, other); !errors.Is(err, ErrReframeSource) {
+		t.Fatalf("another tenant's video: %v", err)
+	}
+	for _, bad := range []string{"file:///etc/passwd", "ftp://x/" + tid.String() + "/a", "not a url"} {
+		if err := reframeSourceOK(tid, bad); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}
+
+// A 1920x1080 ad becomes a 1080x1920 copy of the same length and frame rate, with its audio,
+// stored beside the ad as <version>-<format>.mp4. Needs ffmpeg.
+func TestReframeLandscapeToVertical(t *testing.T) {
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "ad.mp4")
+	if out, err := exec.Command(ff, "-hide_banner", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=30:duration=2",
+		"-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+		"-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", src).CombinedOutput(); err != nil {
+		t.Fatalf("make source: %v %s", err, out)
+	}
+	tid := uuid.New()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, src)
+	}))
+	defer srv.Close()
+
+	store := &fileStore{dir: t.TempDir()}
+	a := NewAssembler(store, nil, nil)
+	version := uuid.NewString()
+	res, err := a.Reframe(context.Background(), tid, version, srv.URL+"/marketflow/"+tid.String()+"/video-drafts/ads/x.mp4", "1080x1920")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Width != 1080 || res.Height != 1920 || res.Bytes <= 0 || res.SHA256 == "" ||
+		!strings.HasSuffix(res.Key, "/ads/"+version+"-1080x1920.mp4") {
+		t.Fatalf("result = %+v", res)
+	}
+	probe, _ := exec.Command(ff, "-hide_banner", "-i", store.got).CombinedOutput()
+	s := string(probe)
+	for _, want := range []string{"1080x1920", "h264", "aac", "30 fps", "Duration: 00:00:02.0"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("reframed ad lacks %q:\n%s", want, s)
+		}
+	}
+	if _, err := a.Reframe(context.Background(), tid, version, srv.URL+"/x.mp4", "999x1"); err == nil {
+		t.Fatal("unknown format accepted")
+	}
+}

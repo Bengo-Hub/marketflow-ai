@@ -700,6 +700,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/creative/script/settings", osHandler.ScriptSettings)
 		r.Post("/creative/ad", osHandler.Ad)
 		r.Post("/creative/ad/quote", osHandler.AdQuote)
+		// A finished ad in another shape for a platform (9:16 Shorts and Reels); local ffmpeg, free.
+		r.Post("/creative/reframe", osHandler.Reframe)
 		r.Post("/creative/storyboard", osHandler.Storyboard)
 		r.Post("/creative/end-card-preview", osHandler.EndCardPreview)
 		// The ad templates for the Studio's picker (owner, 2026-11-14).

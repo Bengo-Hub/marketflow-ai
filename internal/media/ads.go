@@ -235,6 +235,14 @@ func (a *Ads) WithFrames(store Store, posters *Posters) *Ads {
 
 // NewAds builds the ad pipeline with the default audio settings; sound cues and music use the
 // voices' keys and store.
+// Reframe stores a copy of a finished ad in another format (Assembler.Reframe).
+func (a *Ads) Reframe(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, format string) (*MediaResult, error) {
+	if a == nil || a.asm == nil {
+		return nil, ErrNoFFmpeg
+	}
+	return a.asm.Reframe(ctx, tenantID, versionID, sourceURL, format)
+}
+
 func NewAds(voices *Voices, asm *Assembler) *Ads {
 	a := &Ads{voices: voices, asm: asm, audio: DefaultAudioConfig(), logger: zap.NewNop()}
 	if voices != nil {
