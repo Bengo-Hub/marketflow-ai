@@ -176,6 +176,8 @@ type AdRequest struct {
 	StaticScenes []string
 	// CueWords is the short writing a still carries, by scene id (cues.go); such a scene is static too.
 	CueWords map[string]string
+	// NoIntro leaves out the brand and theme opening (creative.video_intro off, J7).
+	NoIntro bool
 	// Brand and Place tell the self-review whose ad it is and where the business is (review.go).
 	Brand string
 	Place string
@@ -991,7 +993,10 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	// J7: the delivery picks how words and scenes move; the opening says whose ad it is and what
 	// about (the brand and the first scene's caption, which the writer makes the theme).
 	style := StyleFor(req.Delivery)
-	intro := &IntroCard{Brand: req.Brand, Theme: introTheme(req.Scenes, req.EndCard), Accent: req.EndCard.Accent}
+	var intro *IntroCard
+	if !req.NoIntro {
+		intro = &IntroCard{Brand: req.Brand, Theme: introTheme(req.Scenes, req.EndCard), Accent: req.EndCard.Accent}
+	}
 	assemble := func() (*MediaResult, error) {
 		c := card
 		sc := append([]AdScene(nil), scenes...)

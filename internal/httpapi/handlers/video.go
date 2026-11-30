@@ -279,6 +279,8 @@ type adRequest struct {
 	// AILabel is the owner's AI label choice (owner 2026-11-14): false leaves out the on-screen
 	// "AI-generated" note on presenter ads. Missing (an older marketflow-api) keeps the note.
 	AILabel *bool `json:"ai_label,omitempty"`
+	// VideoIntro opens the ad with the brand and theme (creative.video_intro, J7); unset is on.
+	VideoIntro *bool `json:"video_intro"`
 }
 
 // noAILabel reports whether the owner turned the AI label off; a missing value keeps it on.
