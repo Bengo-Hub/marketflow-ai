@@ -227,19 +227,29 @@ func TestAdsMakeEndToEnd(t *testing.T) {
 	if !strings.Contains(el.path, "/ijKilL5CnjXKMWDHOJH8/") || el.calls != 3 {
 		t.Fatalf("one call per scene, all in the default voice Yna Agalo: %d %s", el.calls, el.path)
 	}
-	want := 3*(2+sceneGap) + endCardTail
+	// Each scene is its voice's real length (an mp3 encoder pads a 2 s tone a little) plus the gap.
+	want := endCardTail
+	for _, s := range res.Scenes {
+		want += s.AudioSeconds + sceneGap
+	}
 	if res.Seconds < want-0.1 || res.Seconds > want+0.3 || res.CaptionLines < 3 || len(res.Scenes) != 3 || res.Voice == "" {
 		t.Fatalf("result = %+v (want about %.2f s)", res, want)
 	}
 	img := frameAt(t, ff, dir, files.gotAd, res.Seconds-1)
-	if r, g, b := rgbAt(img, 100, 1800); b < 150 || g > 110 || b < r+40 {
-		t.Fatalf("no end card: %d,%d,%d", r, g, b)
+	// The end card's price chip (accent purple) under the headline.
+	chip := false
+	for y := 1600; y < 1800 && !chip; y += 5 {
+		r, g, b := rgbAt(img, 100, y)
+		chip = b >= 150 && g <= 110 && b >= r+40
 	}
-	// The scene caption "Soft skin" sits at the top of the safe band in scene 1: white
-	// text with a black outline somewhere in that band.
+	if !chip {
+		t.Fatal("no end card price chip")
+	}
+	// The scene caption "Soft skin" sits small in the lower third in scene 1 (J7, never over a
+	// presenter's face): white text with a black outline somewhere in that band.
 	top := frameAt(t, ff, dir, files.gotAd, 1)
-	if !hasWhiteAndBlack(top, 1920*20/100, 1920*30/100) {
-		t.Fatal("no outlined scene caption at the top of the safe band")
+	if !hasWhiteAndBlack(top, 1920*60/100, 1920*73/100) {
+		t.Fatal("no outlined scene caption in the lower third")
 	}
 }
 

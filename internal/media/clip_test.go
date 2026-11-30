@@ -66,8 +66,9 @@ func TestClipHailuoShapeAndOverlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := f.inputs["minimax/hailuo-2.3/standard/image-to-video"]
-	if in == nil || in["image_url"] != f.srv.URL+"/scene.png" || in["duration"].(float64) != 6 || in["prompt_optimizer"] != false {
+	// Hailuo 2.3 Fast is the default clip route since the owner's bake-off (434e0dc).
+	in := f.inputs["fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video"]
+	if in == nil || in["image_url"] != f.srv.URL+"/scene.png" || in["duration"] != "6" || in["prompt_optimizer"] != false {
 		t.Fatalf("hailuo input = %v (all: %v)", in, f.inputs)
 	}
 	if !strings.Contains(in["prompt"].(string), "No text") {

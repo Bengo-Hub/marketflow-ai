@@ -235,9 +235,18 @@ func TestAssembleMakesTheAd(t *testing.T) {
 		r, g, b, _ := img.At(x, y).RGBA()
 		return int(r >> 8), int(g >> 8), int(b >> 8)
 	}
-	// A caption box over the still scene: dark just inside its bottom edge.
-	if r, g, b := rgb(frame("4.5"), 540, 1920*72/100-6); r+g+b > 3*90 {
-		t.Fatalf("no caption over the last scene at 4.5 s: %d,%d,%d", r, g, b)
+	// The words are captioned small in the lower third (ending at 72% of the height, J7): white
+	// letters in that band, where the test pattern itself has no white.
+	f45, white := frame("4.5"), 0
+	for y := 1920 * 65 / 100; y < 1920*75/100; y += 2 {
+		for x := 200; x < 880; x += 2 {
+			if r, g, b := rgb(f45, x, y); r > 225 && g > 225 && b > 225 {
+				white++
+			}
+		}
+	}
+	if white < 300 {
+		t.Fatalf("no caption in the lower third at 4.5 s (%d white points)", white)
 	}
 	// The still moves: the same spot differs between two moments of the push-in.
 	a1, a2 := frame("3.3"), frame("5.7")
@@ -252,9 +261,14 @@ func TestAssembleMakesTheAd(t *testing.T) {
 	if diff < 2000 {
 		t.Fatalf("the still does not move (difference %d)", diff)
 	}
-	// The end card's button (accent purple) in the last seconds.
-	if r, g, b := rgb(frame("8.4"), 100, 1800); b < 150 || g > 110 || b < r+40 {
-		t.Fatalf("no end card button at 8.4 s: %d,%d,%d", r, g, b)
+	// The end card's price chip (accent purple) in the last seconds, under the headline.
+	f84, chip := frame("8.4"), false
+	for y := 1600; y < 1800 && !chip; y += 5 {
+		r, g, b := rgb(f84, 100, y)
+		chip = b >= 150 && g <= 110 && b >= r+40
+	}
+	if !chip {
+		t.Fatal("no end card price chip at 8.4 s")
 	}
 }
 
