@@ -152,6 +152,8 @@ type scriptRequest struct {
 	Place team.PlaceFacts `json:"place"`
 	// ActorPrompt is the presenter the owner described, so presenter visuals match the actor drawn.
 	ActorPrompt string `json:"actor_prompt"`
+	// Series is the ad's place in a teaser series (owner, 2026-11-30); nil for a single ad.
+	Series *team.SeriesPart `json:"series,omitempty"`
 }
 
 // Script handles POST /api/v1/internal/creative/script (service key): the
@@ -206,7 +208,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		Presenter:   req.Kind == media.AdPresenter || req.Kind == media.AdPresenterPremium,
 		BrandPhotos: req.BrandPhotos, ActorNameStyle: req.ActorNameStyle, ActorNames: req.ActorNames,
 		Delivery: req.Delivery, Approach: req.Approach, Reviews: req.Reviews, PresenterSpeaker: req.PresenterSpeaker,
-		Place: req.Place, ActorPrompt: req.ActorPrompt})
+		Place: req.Place, ActorPrompt: req.ActorPrompt, Series: validSeries(req.Series)})
 	if err != nil {
 		h.refundKey(tenantID, chargeKey)
 		if errors.Is(err, team.ErrScriptBlocked) {
@@ -508,4 +510,15 @@ func (h *OSHandler) ScriptSettings(w http.ResponseWriter, r *http.Request) {
 		Facts: req.Facts, Format: req.Format, Objective: req.Objective, Audience: req.Audience, Language: req.Language,
 		Place: req.Place}, req.Scenes)
 	writeJSON(w, http.StatusOK, map[string]any{"scenes": scenes, "setting_brief": brief, "changed": changed})
+}
+
+// validSeries keeps a series part only when its place in the series makes sense (3 to 5 ads).
+func validSeries(s *team.SeriesPart) *team.SeriesPart {
+	if s == nil || s.Total < 3 || s.Total > 5 || s.Index < 1 || s.Index > s.Total {
+		return nil
+	}
+	if s.Stage != team.StageReveal {
+		s.Stage = team.StageClue
+	}
+	return s
 }

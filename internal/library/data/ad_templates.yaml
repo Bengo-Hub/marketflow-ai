@@ -220,3 +220,46 @@ templates:
     cta: Name the product, the price from the facts and where to get it.
     honesty:
       - Show only the real product from the owner's photos or footage; never a generated product that looks different.
+
+  # Teaser series (owner, 2026-11-30): 3 to 5 linked short vertical ads, scheduled in order. The
+  # clues open a curiosity gap (Loewenstein's information gap: a moderate gap pulls hardest, a
+  # gap that is never closed or closed weakly costs trust) and an open loop each ad closes in the
+  # next; the reveal pays it off. Chosen by key from a series brief, so the keywords are narrow.
+  - key: teaser-clue
+    name: Teaser clue (part of a series, the offer stays hidden)
+    when_to_use: A launch or a new product is coming and the business wants people curious before the reveal ad; each clue shows a little more.
+    keywords: [teaser, coming soon, sneak peek, inakuja, karibuni hivi]
+    kinds: [template, presenter, ugc]
+    series_only: true
+    two_voice: false
+    requires: []
+    hook: Open on the clue itself (a covered shape, a texture, a sound, a moment) with one short question the viewer wants answered.
+    beats:
+      - "Hook: the clue named in the series plan, shown, not explained."
+      - One sensory detail (texture, light, colour, sound) that narrows the guess without giving it away.
+      - The last line points to the next ad by its day or date, for example "Clue 2 on Friday" or "The reveal is on 12 December".
+    cta: Point to the next clue or the reveal date, and follow the page to see it; never ask for a purchase in a clue.
+    honesty:
+      - Never name, show or describe the product, its brand name or its price before the reveal; the business's own name may appear.
+      - The clue must belong to the real product or launch, and nothing is shown that the reveal will not explain.
+      - No fake countdowns, invented waiting lists or scarcity; a launch date only when the series plan gives one.
+      - Keep the gap moderate, so the viewer can guess a little and never feels tricked.
+
+  - key: teaser-reveal
+    name: Teaser reveal (the last ad of a series)
+    when_to_use: The final ad of a teaser series, when the product is named and the curiosity the clues built is paid off.
+    keywords: [the reveal, big reveal, launch day, uzinduzi]
+    kinds: [template, presenter, ugc]
+    series_only: true
+    two_voice: false
+    requires: []
+    hook: Open by answering the question the clues asked, in a few words, as the product appears.
+    beats:
+      - "Hook: the answer, with the product shown from the owner's photo or footage."
+      - Tie back to the clues in one line (what the cloth, the texture or the moment was).
+      - The product name, its tagline and one true benefit from the facts.
+      - The launch date and the one next step (join the waitlist, order, book) from the series plan.
+    cta: Name the one next step and where (the waitlist link, the order channel), with the launch date when the plan gives one.
+    honesty:
+      - The reveal delivers what the clues promised; never a smaller product or an unrelated offer.
+      - Prices, dates and the waitlist only from the facts and the series plan.

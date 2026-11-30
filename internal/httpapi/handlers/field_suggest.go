@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-ai/internal/team"
@@ -39,6 +40,42 @@ func (h *OSHandler) FieldSuggest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "too many form fields")
 		return
 	}
+	h.suggestField(w, r, tenantID, req)
+}
+
+// internalFields are the fields marketflow-api's worker may ask for with the service key: the ad
+// material the auto-optimiser adds and the hashtags a post is tuned with.
+var internalFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true}
+
+// InternalFieldSuggest handles POST /api/v1/internal/os/field-suggest (service key) for a named
+// tenant: the same free-tier writer and checks as FieldSuggest, for the auto-optimiser and post
+// tuning (owner, 2026-11-30). Nothing is saved here.
+func (h *OSHandler) InternalFieldSuggest(w http.ResponseWriter, r *http.Request) {
+	if h.runtime == nil {
+		writeError(w, http.StatusServiceUnavailable, "the assistant is not configured")
+		return
+	}
+	var req struct {
+		fieldSuggestRequest
+		TenantID string `json:"tenant_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	tenantID, err := uuid.Parse(req.TenantID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "tenant_id is required")
+		return
+	}
+	if !internalFields[strings.TrimSpace(req.Field)] || len(req.Form) > 30 {
+		writeError(w, http.StatusBadRequest, "this field cannot be generated here")
+		return
+	}
+	h.suggestField(w, r, tenantID, req.fieldSuggestRequest)
+}
+
+func (h *OSHandler) suggestField(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, req fieldSuggestRequest) {
 	out, err := h.runtime.SuggestField(r.Context(), team.FieldSuggestRequest{
 		TenantID: tenantID, Field: strings.TrimSpace(req.Field), Form: req.Form, Language: req.Language,
 	})

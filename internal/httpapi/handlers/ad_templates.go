@@ -25,6 +25,9 @@ func (h *OSHandler) AdTemplates(w http.ResponseWriter, r *http.Request) {
 	list := h.lib.AdTemplates()
 	out := make([]adTemplateView, 0, len(list))
 	for _, t := range list {
+		if t.SeriesOnly {
+			continue // a teaser series picks its clue and reveal templates itself
+		}
 		out = append(out, adTemplateView{Key: t.Key, Name: t.Name, WhenToUse: t.WhenToUse, Kinds: t.Kinds,
 			TwoVoice: t.TwoVoice, Requires: t.Requires})
 	}

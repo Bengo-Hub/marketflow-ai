@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -63,6 +64,135 @@ type VideoScriptRequest struct {
 	Place PlaceFacts
 	// ActorPrompt is the presenter the owner described; presenter visuals and the actor line follow it.
 	ActorPrompt string
+	// Series is this ad's place in a teaser series (owner, 2026-11-30); nil for a single ad.
+	Series *SeriesPart
+}
+
+// SeriesPart is one ad of a teaser series: 3 to 5 short linked ads, the offer hidden until the
+// reveal, each ending with a line that points to the next.
+type SeriesPart struct {
+	Index int    `json:"index"` // 1-based
+	Total int    `json:"total"`
+	Stage string `json:"stage"` // clue or reveal
+	// Clue is what this ad shows, from the series plan (a covered object, a texture, a moment).
+	Clue string `json:"clue"`
+	// Next is the line that points to the next ad ("Clue 2 on Friday 5 December"), "" on the reveal.
+	Next string `json:"next,omitempty"`
+	// Launch, Tagline and CTA are the reveal's launch date, line under the name and next step.
+	Launch  string `json:"launch,omitempty"`
+	Tagline string `json:"tagline,omitempty"`
+	CTA     string `json:"cta,omitempty"`
+}
+
+// Series stages.
+const (
+	StageClue   = "clue"
+	StageReveal = "reveal"
+)
+
+// teaserSeconds bound a teaser series ad: short vertical ads of 6 to 15 seconds.
+const (
+	teaserMinSeconds = 6
+	teaserMaxSeconds = 15
+)
+
+// seriesTask tells the writer where this ad sits in its series and what it may not say.
+func seriesTask(s *SeriesPart, offering string) string {
+	if s == nil {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nThis is ad %d of %d in a teaser series. ", s.Index, s.Total)
+	if s.Stage == StageReveal {
+		b.WriteString("It is the reveal: answer the question the clues asked, show and name the offering, and tie back to the clues in one line.")
+		if s.Tagline != "" {
+			fmt.Fprintf(&b, " The line under the name: %s.", trimTo(s.Tagline, 120))
+		}
+		if s.Launch != "" {
+			fmt.Fprintf(&b, " Launch date: %s.", trimTo(s.Launch, 60))
+		}
+		if s.CTA != "" {
+			fmt.Fprintf(&b, " The one next step: %s.", trimTo(s.CTA, 120))
+		}
+		if s.Clue != "" {
+			fmt.Fprintf(&b, " What this ad shows: %s.", trimTo(s.Clue, 300))
+		}
+		b.WriteString("\n")
+		return b.String()
+	}
+	fmt.Fprintf(&b, "It is a clue, so the offering stays hidden: never say, show or spell %q, its brand name, its price or what it is; "+
+		"the business's own name may appear. Show only this clue: %s. ", trimTo(offering, 120), trimTo(s.Clue, 300))
+	if s.Next != "" {
+		fmt.Fprintf(&b, "The last voiceover line and the CTA point to the next ad: %q. ", trimTo(s.Next, 120))
+	}
+	b.WriteString("Ask for no purchase and give no price; the end card shows a question, not the product.\n")
+	return b.String()
+}
+
+// HideOffering takes the hidden offering's name out of a clue's hooks, voiceover, captions and
+// CTA ("it" in its place) and reports whether it had to. A name under four characters is left
+// alone, so a short common word never empties a line.
+func HideOffering(s *SeriesPart, offering string, v *VideoScript) bool {
+	if s == nil || s.Stage != StageClue || v == nil {
+		return false
+	}
+	name := strings.TrimSpace(offering)
+	if len([]rune(name)) < 4 {
+		return false
+	}
+	re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(name))
+	hit := false
+	fix := func(t *string) {
+		if re.MatchString(*t) {
+			*t, hit = strings.TrimSpace(re.ReplaceAllString(*t, "it")), true
+		}
+	}
+	fix(&v.CTA)
+	for i := range v.Hooks {
+		fix(&v.Hooks[i])
+	}
+	for i := range v.Scenes {
+		fix(&v.Scenes[i].Voiceover)
+		fix(&v.Scenes[i].Caption)
+	}
+	return hit
+}
+
+// audienceLine tells the writer who the ad is for. The Studio's "Who is it for?" takes several
+// audiences, sent joined with "; " (owner, 2026-11-30): the ad then speaks to what they share,
+// in words each group recognises, and never labels the viewer by group.
+func audienceLine(aud string) string {
+	aud = strings.TrimSpace(aud)
+	if aud == "" {
+		return ""
+	}
+	var list []string
+	for _, a := range strings.Split(aud, ";") {
+		if a = strings.TrimSpace(a); a != "" {
+			list = append(list, a)
+		}
+	}
+	if len(list) < 2 {
+		return "Audience: " + aud + ".\n"
+	}
+	return "Audiences: " + strings.Join(list, "; ") + ". Speak to the need they share, with one moment or detail each group " +
+		"recognises; never call the viewer by a group label.\n"
+}
+
+// seriesSeconds keeps a series ad between 6 and 15 seconds (10 when unset or out of range).
+func seriesSeconds(n int) int {
+	if n < teaserMinSeconds || n > teaserMaxSeconds {
+		return 10
+	}
+	return n
+}
+
+// seriesApproach is the template a series ad follows.
+func seriesApproach(s *SeriesPart) string {
+	if s.Stage == StageReveal {
+		return "teaser-reveal"
+	}
+	return "teaser-clue"
 }
 
 // DeliveryUGC is the creator-style delivery (media.DeliveryUGC; kept as a string here so the
@@ -168,7 +298,12 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	if strings.TrimSpace(in.Offering) == "" {
 		return nil, fmt.Errorf("team: the offering is required")
 	}
-	if in.Seconds < 15 || in.Seconds > 60 {
+	if in.Series != nil {
+		if in.Series.Stage != StageReveal {
+			in.Series.Stage = StageClue
+		}
+		in.Seconds, in.Approach = seriesSeconds(in.Seconds), seriesApproach(in.Series)
+	} else if in.Seconds < 15 || in.Seconds > 60 {
 		in.Seconds = 30
 	}
 	if in.Photos < 1 && in.Footage < 1 {
@@ -204,7 +339,7 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	tpl, note := r.lib.SelectAdTemplate(library.AdCriteria{Key: in.Approach, Kind: in.adKind(),
 		Text: strings.Join([]string{in.Objective, in.Audience, in.Offering}, " "), Has: adFacts(in, tc.MarketingContext)})
 	twoVoice := r.twoVoice[pb.Key] && tpl.TwoVoice
-	task := scriptTask(in) + approachTask(r.lib, tpl, in.Reviews, twoVoice)
+	task := scriptTask(in) + seriesTask(in.Series, in.Offering) + approachTask(r.lib, tpl, in.Reviews, twoVoice)
 	spec := &promptopt.TaskSpec{Playbook: pb.Key, Specialist: m.Key, OptimisedBrief: task, Original: task, Approach: tpl.Key,
 		Entities: promptopt.Entities{Offering: in.Offering, Objective: in.Objective, Audience: in.Audience, Language: in.Language}}
 	// The Strategist places the ad first; its brief reaches the writer as an earlier step.
@@ -237,6 +372,10 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	fitTemplate(&v, in.Photos, in.Footage, in.Presenter)
 	// Offers and calls to action the brief does not back are taken out and reported for review.
 	out.Findings = append(out.Findings, GuardOffers(&v, in.Offering+"\n"+in.Facts)...)
+	if HideOffering(in.Series, in.Offering, &v) {
+		out.Findings = append(out.Findings, Finding{Quote: in.Offering, Severity: "review",
+			Issue: "A teaser clue named the product before the reveal.", Fix: "The name was replaced with \"it\"; read the lines before you render."})
+	}
 	if _, ok := r.lib.AdTemplate(v.Approach); !ok {
 		v.Approach = tpl.Key
 	}
@@ -330,9 +469,7 @@ func scriptTask(in VideoScriptRequest) string {
 	if in.Objective != "" {
 		fmt.Fprintf(&b, "Objective: %s.\n", in.Objective)
 	}
-	if in.Audience != "" {
-		fmt.Fprintf(&b, "Audience: %s.\n", in.Audience)
-	}
+	b.WriteString(audienceLine(in.Audience))
 	b.WriteString("Shots available, and only these: product_clip shows one of the offering's own photos; " +
 		"b_roll shows the setting its visual line describes (a picture is made from that line, so describe a real scene with no writing in it); ")
 	if in.Footage > 0 {

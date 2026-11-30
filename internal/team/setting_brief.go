@@ -219,9 +219,7 @@ func settingTask(in VideoScriptRequest) string {
 	p := in.Place
 	var b strings.Builder
 	fmt.Fprintf(&b, "Write the setting brief for a video ad for: %s.\n", in.Offering)
-	if in.Audience != "" {
-		fmt.Fprintf(&b, "Audience: %s.\n", in.Audience)
-	}
+	b.WriteString(audienceLine(in.Audience))
 	if f := strings.TrimSpace(in.Facts); f != "" {
 		fmt.Fprintf(&b, "Offering facts:\n%s\n", trimTo(f, 800))
 	}

@@ -686,6 +686,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/triage", triageHandler.Triage)
 		r.Post("/os/daily-brief", osHandler.DailyBrief)
 		r.Post("/os/meeting-prep", osHandler.MeetingPrep)
+		// Ad material for the auto-optimiser and hashtags for post tuning (free class, owner 2026-11-30).
+		r.Post("/os/field-suggest", osHandler.InternalFieldSuggest)
 		r.Post("/os/whatsapp-ask", osHandler.WhatsAppAsk)
 		// Make-media for a named tenant, and the storyboard and finished-ad messages of a video
 		// made from a WhatsApp turn (marketflow-api sends them).

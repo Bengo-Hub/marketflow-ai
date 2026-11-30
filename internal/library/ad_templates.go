@@ -44,6 +44,9 @@ type AdTemplate struct {
 	Beats    []string `yaml:"beats" json:"beats"`
 	CTA      string   `yaml:"cta" json:"cta"`
 	Honesty  []string `yaml:"honesty" json:"honesty,omitempty"`
+	// SeriesOnly templates belong to a teaser series: chosen by key from a series brief only,
+	// never by keywords and never offered in the single ad picker.
+	SeriesOnly bool `yaml:"series_only" json:"series_only,omitempty"`
 }
 
 // Fits reports whether the template suits a video kind.
@@ -233,7 +236,7 @@ func (l *Library) matchAdTemplate(text string, allowed func(AdTemplate) bool) (A
 	bestScore := 0
 	for _, key := range l.adOrder {
 		t := l.adTemplates[key]
-		if !allowed(t) {
+		if t.SeriesOnly || !allowed(t) {
 			continue
 		}
 		score := 0

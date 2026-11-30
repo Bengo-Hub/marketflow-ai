@@ -8,7 +8,7 @@ import (
 func TestAdTemplatesLoad(t *testing.T) {
 	lib := MustLoad()
 	want := []string{"educate", "day-in-the-life", "routine", "problem-agitate-solve", "before-after",
-		"myth-fact", "founder-story", "testimonial", "comparison", "unboxing-demo"}
+		"myth-fact", "founder-story", "testimonial", "comparison", "unboxing-demo", "teaser-clue", "teaser-reveal"}
 	got := lib.AdTemplates()
 	if len(got) != len(want) {
 		t.Fatalf("%d templates, want %d", len(got), len(want))
