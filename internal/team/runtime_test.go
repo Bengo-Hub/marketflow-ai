@@ -207,6 +207,19 @@ func TestClarifyAndChatRoutes(t *testing.T) {
 	}
 }
 
+// An automatic agent run gets what the team knows: the brand context, capped, and the rules.
+func TestGroundingCarriesBrandContext(t *testing.T) {
+	tc := TenantContext{BusinessType: "generic", MarketingContext: "Shea butter from Kisumu. " + strings.Repeat("x", 5000)}
+	g := tc.Grounding()
+	if !strings.Contains(g, "BRAND CONTEXT") || !strings.Contains(g, "Shea butter from Kisumu") || !strings.Contains(g, "BUSINESS RULES") ||
+		strings.Count(g, "xxxxxxxxxx") > 400 { // the 5000-character context is cut to 4000
+		t.Fatalf("grounding (%d chars) = %.200q", len(g), g)
+	}
+	if strings.Contains(TenantContext{}.Grounding(), "BRAND CONTEXT") {
+		t.Fatal("no brand context, no block")
+	}
+}
+
 // BeforeWork (the deferred charge) is never called for a clarifying question or Vera's own
 // answer; team work calls it first, and its error stops the turn before any model call.
 func TestBeforeWorkOnlyForTeamWork(t *testing.T) {

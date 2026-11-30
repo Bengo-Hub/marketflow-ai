@@ -83,6 +83,21 @@ func (tc TenantContext) termsBlock() string {
 	return guardrail.TermsBlock(tc.PaymentMethods, tc.Glossary)
 }
 
+// Grounding is what the team knows about the business, for work done outside a team turn (an
+// automatic custom agent run, owner 2026-11-30: automations go through the same team): the
+// business type's rules, its payment terms and words, and its brand context. Specialists get the
+// same pieces in their own prompt (runStep).
+func (tc TenantContext) Grounding() string {
+	var b strings.Builder
+	b.WriteString(compliance.PromptRules(tc.BusinessType))
+	b.WriteString(tc.termsBlock())
+	if tc.MarketingContext != "" {
+		b.WriteString("\n\nBRAND CONTEXT (facts you may use):\n")
+		b.WriteString(trimTo(tc.MarketingContext, 4000))
+	}
+	return b.String()
+}
+
 // ContextSource loads the tenant context (marketflow-api owns the data).
 type ContextSource interface {
 	Load(ctx context.Context, tenantID uuid.UUID) (TenantContext, error)

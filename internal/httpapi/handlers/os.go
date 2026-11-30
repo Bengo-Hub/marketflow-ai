@@ -646,6 +646,16 @@ func (h *OSHandler) AgentRun(w http.ResponseWriter, r *http.Request) {
 	triggerText := guardrail.MaskPII(string(trigger))
 	tainted := guardrail.LooksInjected(string(trigger))
 	system := customAgentSystem + "\n" + guardrail.UntrustedRule
+	// The same grounding the Marketing team's specialists work with (owner 2026-11-30: automations
+	// go through the team): the business type's rules, its terms and its brand context. An
+	// unavailable context leaves the run as it was, never stops it.
+	if h.source != nil {
+		if tc, err := h.source.Load(r.Context(), tenantID); err == nil {
+			system += "\n" + tc.Grounding()
+		} else {
+			h.logger.Warn("agent run without the team's context", zap.String("run_id", req.RunID), zap.Error(err))
+		}
+	}
 	if s := strings.TrimSpace(req.SystemPrompt); s != "" {
 		system += "\n\nOWNER INSTRUCTIONS:\n" + s
 	}
