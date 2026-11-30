@@ -53,6 +53,11 @@ type AdScene struct {
 	// Speaker is who reads the scene in a two-voice ad ("" in a one-voice ad). With two or
 	// more speakers each scene voice is levelled to AudioMix.VoiceMatchLUFS before the join.
 	Speaker string `json:"speaker,omitempty"`
+	// FadeIn and FadeOut are the scene's transition fades in seconds, through FadeColour
+	// (black or white; motion.go applyTransitions).
+	FadeIn     float64 `json:"fade_in,omitempty"`
+	FadeOut    float64 `json:"fade_out,omitempty"`
+	FadeColour string  `json:"fade_colour,omitempty"`
 }
 
 // AssembleRequest is a whole ad.
@@ -80,6 +85,11 @@ type AssembleRequest struct {
 	// AINote, when set, is shown small for the whole ad, over the end card too: the disclosure
 	// required whenever a synthetic person appears.
 	AINote string
+	// Style is how the words come in and the scenes change (motion.go); the zero value is
+	// still words and hard cuts, as before J7.
+	Style MotionStyle
+	// Intro, when set, shows the brand and the ad's theme over the first introSeconds.
+	Intro *IntroCard
 }
 
 // AdStore keeps finished ads (httpware's video-drafts type).
@@ -155,7 +165,8 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 	}
 	defer os.RemoveAll(dir)
 
-	// 1. Each scene to the format, 30 fps, its exact length.
+	// 1. Each scene to the format, 30 fps, its exact length, with its transition fades.
+	applyTransitions(req.Scenes, req.Style)
 	var list strings.Builder
 	for i, s := range req.Scenes {
 		raw := filepath.Join(dir, fmt.Sprintf("raw%d", i))
@@ -185,6 +196,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 	type layer struct {
 		path       string
 		start, end float64
+		in         string // its entrance (motion.go); "" for none
 	}
 	var layers []layer
 	lines := 0
@@ -201,12 +213,33 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 			if err := writePNG(p, img); err != nil {
 				return nil, err
 			}
-			layers = append(layers, layer{p, l.Start, math.Min(l.End, total)})
+			layers = append(layers, layer{p, l.Start, math.Min(l.End, total), req.Style.CaptionIn})
 			lines++
 		}
 	}
+	// The intro (J7): the brand and the theme over the opening, in the scene captions' place, so
+	// the first scene's own caption waits until it has gone.
+	introEnd := 0.0
+	if req.Intro != nil && (strings.TrimSpace(req.Intro.Brand) != "" || strings.TrimSpace(req.Intro.Theme) != "") {
+		img, err := ComposeIntro(req.Format, *req.Intro)
+		if err != nil {
+			return nil, err
+		}
+		p := filepath.Join(dir, "intro.png")
+		if err := writePNG(p, img); err != nil {
+			return nil, err
+		}
+		introEnd = math.Min(introSeconds, total)
+		layers = append(layers, layer{p, 0, introEnd, req.Style.OnScreenIn})
+	}
 	for i, l := range req.SceneCaptions {
-		if l.Start >= total || strings.TrimSpace(l.Text) == "" {
+		if l.Start < introEnd {
+			if strings.EqualFold(strings.TrimSpace(l.Text), strings.TrimSpace(req.Intro.Theme)) {
+				continue // the intro already said it
+			}
+			l.Start = introEnd
+		}
+		if l.Start >= total || l.End-l.Start < captionMinSeconds || strings.TrimSpace(l.Text) == "" {
 			continue
 		}
 		img, err := ComposeSceneCaption(req.Format, l.Text)
@@ -217,7 +250,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		if err := writePNG(p, img); err != nil {
 			return nil, err
 		}
-		layers = append(layers, layer{p, l.Start, math.Min(l.End, total)})
+		layers = append(layers, layer{p, l.Start, math.Min(l.End, total), req.Style.OnScreenIn})
 	}
 	// The logo is read once; a missing or broken logo leaves it out quietly, never failing the ad.
 	var logo image.Image
@@ -251,7 +284,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 				kept = append(kept, l)
 			}
 		}
-		layers = append(kept, layer{p, start, total})
+		layers = append(kept, layer{p, start, total, ""})
 		logoUntil = start
 	}
 	if req.SceneLogo && logo != nil && logoUntil > 0 {
@@ -262,7 +295,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		if wm, err := ComposeWatermark(req.Format, logo, req.SceneLogoCorner, plate); err == nil && wm != nil {
 			p := filepath.Join(dir, "scenelogo.png")
 			if err := writePNG(p, wm); err == nil {
-				layers = append(layers, layer{p, 0, logoUntil})
+				layers = append(layers, layer{p, 0, logoUntil, ""})
 			}
 		}
 	}
@@ -276,7 +309,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		if err := writePNG(p, img); err != nil {
 			return nil, err
 		}
-		layers = append(layers, layer{p, 0, total})
+		layers = append(layers, layer{p, 0, total, ""})
 	}
 
 	// 3. Audio: the voice (each scene's own, laid end to end, or one voice-over) and the
@@ -337,7 +370,13 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 	v := "[0:v]"
 	for i, l := range layers {
 		outLabel := fmt.Sprintf("[v%d]", i)
-		graph = append(graph, fmt.Sprintf("%s[%d:v]overlay=0:0:format=auto:enable='between(t,%.3f,%.3f)'%s", v, next+i, l.start, l.end, outLabel))
+		if l.in == "" || l.in == TextNone {
+			graph = append(graph, fmt.Sprintf("%s[%d:v]overlay=0:0:format=auto:enable='between(t,%.3f,%.3f)'%s", v, next+i, l.start, l.end, outLabel))
+		} else {
+			// The entrance moves the layer for its first quarter second (eval=frame).
+			graph = append(graph, fmt.Sprintf("%s[%d:v]overlay=%s:eval=frame:format=auto:enable='between(t,%.3f,%.3f)'%s",
+				v, next+i, overlayPosition(l.in, l.start), l.start, l.end, outLabel))
+		}
 		v = outLabel
 	}
 	graph = append(graph, v+"format=yuv420p[vout]")
@@ -361,6 +400,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", strconv.Itoa(adFPS),
 		"-movflags", "+faststart", out)
 	if err := a.run(ctx, args...); err != nil {
+		stepFail(ctx, StepAssemble, err)
 		return nil, fmt.Errorf("media: assemble: %w", err)
 	}
 
@@ -368,10 +408,14 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 	if err != nil {
 		return nil, err
 	}
+	stepDone(ctx, StepAssemble)
+	stepStart(ctx, StepUpload, 0)
 	key, url, n, err := a.store.PutAd(ctx, req.TenantID, req.VersionID, out)
 	if err != nil {
+		stepFail(ctx, StepUpload, err)
 		return nil, fmt.Errorf("media: store ad: %w", err)
 	}
+	stepDone(ctx, StepUpload)
 	return &MediaResult{URL: url, Key: key, Bytes: n, Seconds: total, Width: size.X, Height: size.Y, SHA256: sum, CaptionLines: lines}, nil
 }
 
@@ -402,6 +446,11 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 		frame = fitFilter(w, h)
 	}
 	var args []string
+	// The transition fades run in this encode, after the clean timestamps (motion.go).
+	fades := ""
+	if f := fadeFilters(s); f != "" {
+		fades = "," + f
+	}
 	if s.VideoURL == "" {
 		frames := int(math.Ceil(s.Seconds * adFPS))
 		// zoompan turns the single input frame into exactly `frames` frames with
@@ -410,11 +459,11 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 		// each (slow), and leave timestamps that break the overlays' clock after
 		// the scenes are joined. The push-in works on a 2x frame so it does not judder.
 		zoomStep := 0.08 / float64(frames)
-		vf := fmt.Sprintf("%s,scale=%d:%d,zoompan=z='min(zoom+%.6f,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=%d:s=%dx%d:fps=%d,setsar=1,%s,%s",
-			frame, w*2, h*2, zoomStep, frames, w, h, adFPS, cleanPTS, sceneColour)
+		vf := fmt.Sprintf("%s,scale=%d:%d,zoompan=z='min(zoom+%.6f,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=%d:s=%dx%d:fps=%d,setsar=1,%s%s,%s",
+			frame, w*2, h*2, zoomStep, frames, w, h, adFPS, cleanPTS, fades, sceneColour)
 		args = []string{"-i", in, "-filter_complex", vf, "-frames:v", strconv.Itoa(frames)}
 	} else {
-		vf := fmt.Sprintf("%s,setsar=1,fps=%d,tpad=stop_mode=clone:stop_duration=%s,%s,%s", frame, adFPS, dur, cleanPTS, sceneColour)
+		vf := fmt.Sprintf("%s,setsar=1,fps=%d,tpad=stop_mode=clone:stop_duration=%s,%s%s,%s", frame, adFPS, dur, cleanPTS, fades, sceneColour)
 		args = []string{"-ss", strconv.FormatFloat(s.StartAt, 'f', 3, 64), "-i", in, "-filter_complex", vf, "-t", dur}
 	}
 	args = append(args, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", strconv.Itoa(adFPS))

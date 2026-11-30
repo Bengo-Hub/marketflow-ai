@@ -539,7 +539,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// A settled job is pushed to marketflow-api's job callback; its renderer
 		// polls only when a callback is overdue.
 		mediaJobs = media.NewJobs(redisClient, cfg.Redis.Namespace, logger).
-			WithNotify(media.NewJobCallback(cfg.AI.MarketFlowAPIURL, cfg.App.InternalServiceKey, logger))
+			WithNotify(media.NewJobCallback(cfg.AI.MarketFlowAPIURL, cfg.App.InternalServiceKey, logger)).
+			// A running render's steps go the same way, once per step (J6).
+			WithProgressPush(media.NewJobProgressPush(cfg.AI.MarketFlowAPIURL, cfg.App.InternalServiceKey, logger))
 		osHandler.SetVideo(mediaJobs, clips, ads, storyboards)
 	}
 	// Higgsfield pushes finished jobs to this service (signed); polling is the fallback.

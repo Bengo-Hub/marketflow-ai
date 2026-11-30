@@ -78,24 +78,30 @@ func CaptionLines(words []WordTiming) []CaptionLine {
 // two thirds of the width and the middle 62.5% of the height (a 720x1200 window in
 // 1080x1920, 1280x675 in 1920x1080), clear of the feed's own buttons and the end card's
 // band. Type is sized from the short side, so landscape captions match portrait ones.
+// Owner 2026-11-30 (J7): all words sit low and small, never over a presenter's face: the
+// spoken words end at 72% of the height (TikTok's own captions and buttons take the bottom sixth,
+// Reels ads ask for about a third, so 28% stays clear), and a scene's on-screen caption sits just
+// above them in the lower third (introBottom), where the intro also goes.
 const (
-	safeBandWidth   = 2.0 / 3
-	safeBandTop     = 0.1875
-	captionBottomY  = 0.70 // spoken-word captions end here, as in the bake-off cut
-	sceneCaptionTop = 0.20 // a scene's on-screen caption starts here
+	safeBandWidth  = 2.0 / 3
+	safeBandTop    = 0.1875
+	captionBottomY = 0.72 // spoken-word captions end here
+	// Type sizes: the short side divided by these (was 16 for both before J7).
+	captionDivisor      = 20
+	sceneCaptionDivisor = 22
 )
 
 // ComposeCaption draws one spoken-word caption on a transparent canvas of the format:
-// bold white text with a black outline, at most 2 lines, centred in the lower part of
-// the safe band.
+// bold white text with a black outline, at most 2 lines, centred low in the safe band.
 func ComposeCaption(format, text string) (*image.RGBA, error) {
-	return composeCaptionAt(format, text, captionBottomY, false)
+	return composeText(format, text, captionBottomY, false, captionDivisor)
 }
 
-// ComposeSceneCaption draws a scene's on-screen caption (the script's caption field) in
-// the same style near the top of the safe band, so it never covers the spoken words.
+// ComposeSceneCaption draws a scene's on-screen caption (the script's caption field) in the same
+// style, a little smaller, in the lower third just above the spoken words, so it covers neither
+// them nor a presenter's face.
 func ComposeSceneCaption(format, text string) (*image.RGBA, error) {
-	return composeCaptionAt(format, text, sceneCaptionTop, true)
+	return composeText(format, text, introBottom, false, sceneCaptionDivisor)
 }
 
 // noteTop places the AI disclosure between the spoken captions (which end at captionBottomY) and
@@ -106,12 +112,6 @@ const noteTop = 0.765
 // outlined style so it reads on any background.
 func ComposeNote(format, text string) (*image.RGBA, error) {
 	return composeText(format, text, noteTop, true, 40)
-}
-
-// composeCaptionAt lays the text out within the safe band's width, shrinking it to fit
-// two lines, and anchors its block at y (the bottom edge, or the top edge when fromTop).
-func composeCaptionAt(format, text string, y float64, fromTop bool) (*image.RGBA, error) {
-	return composeText(format, text, y, fromTop, 16)
 }
 
 // composeText draws text at width/divisor points, shrinking to fit two lines in the safe band.

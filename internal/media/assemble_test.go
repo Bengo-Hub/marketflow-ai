@@ -60,16 +60,21 @@ func TestCaptionLines(t *testing.T) {
 	}
 }
 
-// Captions are white with a black outline, at most two lines, inside the 9:16 safe band:
-// spoken words end at 70% of the height, a scene caption starts at 20%.
+// Captions are white with a black outline, at most two lines, inside the 9:16 safe band and low
+// in it (J7: never over a presenter's face): spoken words end at 72% of the height, a scene
+// caption sits just above them in the lower third, and neither reaches above 45%.
 func TestCaptionsStayInTheSafeBand(t *testing.T) {
+	intro := func(format, text string) (*image.RGBA, error) {
+		return ComposeIntro(format, IntroCard{Brand: "Amani Shea", Theme: text})
+	}
 	for _, c := range []struct {
 		name   string
 		draw   func(string, string) (*image.RGBA, error)
 		y0, y1 int
 	}{
-		{"spoken", ComposeCaption, 1920 * 50 / 100, 1920 * 70 / 100},
-		{"scene", ComposeSceneCaption, 1920 * 20 / 100, 1920 * 40 / 100},
+		{"spoken", ComposeCaption, 1920 * 55 / 100, 1920 * 72 / 100},
+		{"scene", ComposeSceneCaption, 1920 * 45 / 100, 1920 * 615 / 1000},
+		{"intro", intro, 1920 * 45 / 100, 1920 * 615 / 1000},
 		// The AI note sits under the spoken words and above the safe band's bottom (81.25%).
 		{"ai note", ComposeNote, 1920 * 765 / 1000, 1920*8125/10000 - 20},
 	} {

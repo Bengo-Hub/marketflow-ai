@@ -829,27 +829,47 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 			todo = append(todo, i)
 		}
 	}
+	// The render's real steps (J6), now that the plan says what will be made.
+	paidN := 0
+	for _, sp := range plan.Scenes {
+		if !sp.Cached && (sp.Work == WorkPresenter || sp.Work == WorkClip) {
+			paidN++
+		}
+	}
+	ProgressFrom(ctx).Plan(AdSteps(len(todo), paidN, true)...)
+	stepStart(ctx, StepVoice, len(todo))
+	// voiced reads one scene and ticks or fails the voice-over step.
+	voiced := func(i int, v string) error {
+		err := a.voiceScene(ctx, req, plan.Scenes[i], req.Scenes[i], v, &outs[i])
+		if err != nil {
+			stepFail(ctx, StepVoice, fmt.Errorf("scene %d voice-over: %w", i+1, err))
+			return err
+		}
+		stepTick(ctx, StepVoice)
+		return nil
+	}
 	if two {
 		if err := a.parallel(ctx, todo, func(i int) error {
-			return a.voiceScene(ctx, req, plan.Scenes[i], req.Scenes[i], cast[turns[i]], &outs[i])
+			return voiced(i, cast[turns[i]])
 		}); err != nil {
 			return nil, err
 		}
 	} else {
 		if len(todo) > 0 && voice == "" {
 			first := todo[0]
-			if err := a.voiceScene(ctx, req, plan.Scenes[first], req.Scenes[first], "", &outs[first]); err != nil {
+			if err := voiced(first, ""); err != nil {
 				return nil, err
 			}
 			voice = outs[first].cache.Voice
 			todo = todo[1:]
 		}
 		if err := a.parallel(ctx, todo, func(i int) error {
-			return a.voiceScene(ctx, req, plan.Scenes[i], req.Scenes[i], voice, &outs[i])
+			return voiced(i, voice)
 		}); err != nil {
 			return nil, err
 		}
 	}
+	stepDone(ctx, StepVoice)
 	for i := range outs {
 		outs[i].cache.Speaker = ""
 		if two {
@@ -887,14 +907,28 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	defer os.RemoveAll(dir)
 	// The sound cues and the music are made while the paid scenes render; they never fail
 	// the ad.
+	stepStart(ctx, StepSounds, 0)
 	snd := a.startSounds(ctx, req, plan, outs, total)
+	stepStart(ctx, StepVisuals, len(paid))
 	if err := a.parallel(ctx, paid, func(i int) error {
-		return a.visualScene(ctx, req, plan.Scenes[i], req.Scenes[i], dir, &outs[i])
+		err := a.visualScene(ctx, req, plan.Scenes[i], req.Scenes[i], dir, &outs[i])
+		if err != nil {
+			what := "clip"
+			if plan.Scenes[i].Work == WorkPresenter {
+				what = "presenter"
+			}
+			stepFail(ctx, StepVisuals, fmt.Errorf("scene %d %s: %w", i+1, what, err))
+			return err
+		}
+		stepTick(ctx, StepVisuals)
+		return nil
 	}); err != nil {
 		snd.wait()
 		return nil, err
 	}
+	stepDone(ctx, StepVisuals)
 	snd.wait()
+	stepDone(ctx, StepSounds)
 	extra := 0.0 // what the cues and the music made here cost
 	for i, r := range snd.cues {
 		if r != nil {
@@ -954,20 +988,31 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	}
 	logoCorner := a.sceneLogoCorner(ctx, req)
 	card := req.EndCard
+	// J7: the delivery picks how words and scenes move; the opening says whose ad it is and what
+	// about (the brand and the first scene's caption, which the writer makes the theme).
+	style := StyleFor(req.Delivery)
+	intro := &IntroCard{Brand: req.Brand, Theme: introTheme(req.Scenes, req.EndCard), Accent: req.EndCard.Accent}
 	assemble := func() (*MediaResult, error) {
 		c := card
+		sc := append([]AdScene(nil), scenes...)
 		return a.asm.Make(ctx, AssembleRequest{TenantID: req.TenantID, VersionID: req.VersionID, Format: req.Format,
-			Scenes: scenes, Words: words, Captions: true, SceneCaptions: sceneCaps, EndCard: &c, LogoURL: req.LogoURL,
-			MusicURL: musicURL, Mix: mix, AINote: adAINote(req), SceneLogo: req.LogoEveryScene, SceneLogoCorner: logoCorner})
+			Scenes: sc, Words: words, Captions: true, SceneCaptions: sceneCaps, EndCard: &c, LogoURL: req.LogoURL,
+			MusicURL: musicURL, Mix: mix, AINote: adAINote(req), SceneLogo: req.LogoEveryScene, SceneLogoCorner: logoCorner,
+			Style: style, Intro: intro})
 	}
+	stepStart(ctx, StepAssemble, 0)
 	res, err := assemble()
 	if err != nil {
+		stepFail(ctx, StepAssemble, err)
 		return nil, err
 	}
+	stepDone(ctx, StepAssemble)
 	// The self-review looks at a frame of every scene and at the end card. A badly laid out end
 	// card is laid out again for free; a clip with garbled writing or an unfitting scene is made
 	// once more while the ad stays under the per-video ceiling; then the ad is assembled again.
+	stepStart(ctx, StepReview, 0)
 	review := a.reviewAndRedo(ctx, req, plan, outs, scenes, &card, &cost, extra, dir, res)
+	stepDone(ctx, StepReview)
 	if review != nil && len(review.Fixed) > 0 {
 		if again, err := assemble(); err == nil {
 			res = again

@@ -500,10 +500,17 @@ func scriptTask(in VideoScriptRequest) string {
 	}
 	b.WriteString(actorNameRule(in.ActorNameStyle, in.ActorNames))
 	fmt.Fprintf(&b, "The voiceover of each scene is what the narrator says during it. Keep all the voiceover together under %d characters "+
-		"so the ad fits %d seconds, and keep each caption to a few words.", in.Seconds*14, in.Seconds)
+		"so the ad fits %d seconds. Each caption is at most 5 words: the scene's one idea, shown small near the bottom of the screen, "+
+		"never a repeat of the voiceover.", in.Seconds*14, in.Seconds)
+	// The opening (owner 2026-11-30, J7): the first second and a half shows the brand's name and the
+	// first caption as the ad's theme, so the first scene must say at once what the ad is about.
+	b.WriteString(" The first scene is the hook: its first sentence, about two seconds spoken, says what the ad is about in the buyer's terms, " +
+		"and the brand or product is named naturally in the first or second sentence (the opening screen also shows the brand's name small). " +
+		"The first scene's caption is the ad's theme in at most 5 words, such as the result or the offer, never the brand's name alone.")
 	b.WriteString(hookRule)
 	b.WriteString(" Set mood to a few words on how the background music should feel. Give a scene an sfx cue " +
-		"(at most 60 characters, a plain sound such as \"soft whoosh\") only where a sound lifts that moment; most scenes have none.")
+		"(at most 60 characters, a plain sound such as \"soft whoosh\") only where a sound lifts that moment; most scenes have none. " +
+		"The first scene may open on one short brand sting (a soft whoosh, a riser or a single chime) under the hook, never over the first words.")
 	return b.String()
 }
 

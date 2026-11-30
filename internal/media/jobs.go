@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -86,6 +87,8 @@ type Job struct {
 	Attempt   int    `json:"attempt"`
 	Refunded  bool   `json:"refunded"`
 	ChargeKey string `json:"-"`
+	// Steps are a render's real steps as they happen (progress.go); empty for other jobs.
+	Steps []JobStep `json:"steps,omitempty"`
 }
 
 type storedJob struct {
@@ -146,6 +149,8 @@ type Jobs struct {
 	// another pod) while the running ones finish.
 	draining atomic.Bool
 	notify func(versionID string, job Job)
+	// push sends a running render's steps to marketflow-api, one try, throttled (progress.go).
+	push   func(versionID string, job Job)
 	logger *zap.Logger
 	nowFn  func() time.Time
 }
@@ -163,6 +168,12 @@ func NewJobs(rdb *redis.Client, namespace string, logger *zap.Logger) *Jobs {
 // to poll Get.
 func (j *Jobs) WithNotify(fn func(versionID string, job Job)) *Jobs {
 	j.notify = fn
+	return j
+}
+
+// WithProgressPush sets who gets a running render's steps (nil: they stay in Redis only).
+func (j *Jobs) WithProgressPush(fn func(versionID string, job Job)) *Jobs {
+	j.push = fn
 	return j
 }
 
@@ -245,6 +256,32 @@ func (j *Jobs) Start(versionID string, credits, attempt int, chargeKey string, r
 		defer release()
 		ctx, cancel := context.WithTimeout(context.Background(), jobBudget)
 		defer cancel()
+		// mu guards state between the work's progress, the heartbeat and the final save.
+		var mu sync.Mutex
+		var lastPush time.Time
+		prog := NewProgress(func(steps []JobStep, urgent bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			state.Steps = steps
+			now := j.nowFn().UTC()
+			// A step finishing or failing goes out at once; a scene ticked at most every
+			// progressPushEvery (the heartbeat saves the rest).
+			if !urgent && now.Sub(lastPush) < progressPushEvery {
+				return
+			}
+			lastPush = now
+			snap := state
+			snap.Beat = now
+			if err := j.put(context.Background(), versionID, snap); err != nil {
+				j.logger.Debug("media job progress not saved", zap.String("version_id", versionID), zap.Error(err))
+			}
+			if j.push != nil && kind == "render" {
+				job := snap.Job
+				job.ChargeKey = ""
+				go j.push(versionID, job)
+			}
+		})
+		ctx = WithProgress(ctx, prog)
 		// The heartbeat stops before the final state is saved, so it never overwrites it.
 		beatDone := make(chan struct{})
 		beatStopped := make(chan struct{})
@@ -257,17 +294,33 @@ func (j *Jobs) Start(versionID string, credits, attempt int, chargeKey string, r
 				case <-beatDone:
 					return
 				case <-t.C:
+					mu.Lock()
 					beat := state
 					beat.Beat = j.nowFn().UTC()
-					if err := j.put(context.Background(), versionID, beat); err != nil {
+					err := j.put(context.Background(), versionID, beat)
+					mu.Unlock()
+					if err != nil {
 						j.logger.Warn("media job heartbeat not saved", zap.String("version_id", versionID), zap.Error(err))
 					}
 				}
 			}
 		}()
 		res, err := work(ctx)
+		if err != nil {
+			prog.FailRunning(err)
+		}
 		close(beatDone)
 		<-beatStopped
+		mu.Lock()
+		defer mu.Unlock()
+		state.Steps = prog.Steps()
+		if err == nil {
+			for i := range state.Steps {
+				if state.Steps[i].Status == StepRunning || state.Steps[i].Status == StepPending {
+					state.Steps[i].Status = StepDone
+				}
+			}
+		}
 		if err != nil {
 			j.logger.Warn("media job failed", zap.String("version_id", versionID), zap.Error(err))
 			if onFail != nil && chargeKey != "" {
@@ -347,6 +400,10 @@ func jobFailure(err error) string {
 		return "the video provider's safety check refused this scene; change the photo or the wording and try again; nothing was charged"
 	case errors.Is(err, ErrJobCanceled):
 		return "the video provider canceled the job; try again; nothing was charged"
+	}
+	// The provider's own words (J6): the owner sees what really went wrong, not only "try again".
+	if msg := ProviderMessage(err); msg != "" {
+		return "the video could not be made right now (" + msg + "); nothing was charged"
 	}
 	return "the video could not be made right now; nothing was charged"
 }

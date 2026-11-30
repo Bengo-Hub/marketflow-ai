@@ -52,6 +52,28 @@ func NewJobCallback(baseURL, serviceKey string, logger *zap.Logger) func(version
 	}
 }
 
+// NewJobProgressPush returns the push of a running render's steps (J6): the same route and body
+// as the settled callback with status "running", tried once (the next step, the heartbeat state
+// and the settled callback cover a lost one).
+func NewJobProgressPush(baseURL, serviceKey string, logger *zap.Logger) func(versionID string, job Job) {
+	if baseURL == "" || serviceKey == "" {
+		return nil
+	}
+	if logger == nil {
+		logger = zap.NewNop()
+	}
+	logger = logger.Named("media.jobprogress")
+	base := strings.TrimSuffix(baseURL, "/")
+	hc := &http.Client{Timeout: 10 * time.Second}
+	return func(versionID string, job Job) {
+		body, _ := json.Marshal(job)
+		vid, _ := JobVersion(versionID)
+		if _, err := postJobCallback(hc, base+"/api/v1/internal/creative/jobs/"+vid, serviceKey, body); err != nil {
+			logger.Debug("progress push not delivered", zap.String("version_id", versionID), zap.Error(err))
+		}
+	}
+}
+
 func postJobCallback(hc *http.Client, url, key string, body []byte) (final bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
