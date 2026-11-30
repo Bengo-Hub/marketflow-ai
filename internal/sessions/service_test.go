@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/google/uuid"
@@ -171,5 +174,75 @@ func TestRateTurn(t *testing.T) {
 	got, err := s.RateTurn(ctx, a, sid, 2, true)
 	if err != nil || got.Route != "kb_direct" || got.Intent != "faq" || got.Previous != "down" {
 		t.Fatalf("meta: %+v %v", got, err)
+	}
+}
+
+// A long conversation keeps its last messages word for word and the rest as a summary; turns
+// keep their numbers for ratings and deletes, and stored messages are cut to MaxChars.
+func TestCompactionSummarisesAndKeepsTurnNumbers(t *testing.T) {
+	db := openDB(t)
+	a, _ := twoTenants(t, db)
+	ctx := context.Background()
+	var seen []ai.Message
+	cfg := CompactConfig{After: 10, Keep: 4, HardCap: 20, MaxChars: 50, Timeout: 5 * time.Second, Workers: 1}
+	s := NewService(db, zap.NewNop()).WithCompaction(func(_ context.Context, prev string, older []ai.Message) (string, error) {
+		seen = older
+		return "summary of " + strconv.Itoa(len(older)) + " after " + prev, nil
+	}, cfg)
+	sid, err := s.CreateSession(ctx, a, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.ClearSession(context.Background(), a, sid) })
+	long := strings.Repeat("x", 80) // over MaxChars: stored cut
+	for i := 0; i < 6; i++ {
+		if err := s.AppendMessages(ctx, a, sid, ai.Message{Role: "user", Content: "q" + strconv.Itoa(i) + long}, ai.Message{Role: "assistant", Content: "a" + strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 12 messages is over After (10): the background compaction may already have run; running
+	// it here as well must leave the same result.
+	if err := s.Compact(ctx, a, sid); err != nil {
+		t.Fatal(err)
+	}
+	h, err := s.LoadHistory(ctx, a, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h) != 5 || h[0].Role != ai.SummaryRole || !strings.HasPrefix(h[0].Content, "summary of 8") || !strings.HasPrefix(h[1].Content, "q4") {
+		t.Fatalf("history after compaction = %+v (summarised %d)", h, len(seen))
+	}
+	if n := len([]rune(h[1].Content)); n != 51 {
+		t.Fatalf("message not cut to MaxChars: %d runes", n)
+	}
+	// Turn 5 (q5/a5) is still rated by its number from the start; turn 1 was summarised.
+	got, err := s.RateTurn(ctx, a, sid, 5, true)
+	if err != nil || got.Answer != "a5" {
+		t.Fatalf("rate turn 5: %+v %v", got, err)
+	}
+	if _, err := s.RateTurn(ctx, a, sid, 1, true); !errors.Is(err, ErrNoTurn) {
+		t.Fatalf("a summarised turn must be gone: %v", err)
+	}
+	if err := s.DeleteTurn(ctx, a, sid, 1); !errors.Is(err, ErrNoTurn) {
+		t.Fatalf("a summarised turn cannot be deleted: %v", err)
+	}
+	if err := s.DeleteTurn(ctx, a, sid, 4); err != nil {
+		t.Fatalf("delete turn 4: %v", err)
+	}
+	h, _ = s.LoadHistory(ctx, a, sid)
+	if len(h) != 3 || !strings.HasPrefix(h[1].Content, "q5") {
+		t.Fatalf("after deleting turn 4: %+v", h)
+	}
+}
+
+func TestCompactConfigKeepsPairsAndBounds(t *testing.T) {
+	env := map[string]string{"MF_CHAT_KEEP_MESSAGES": "7"}
+	cfg, err := CompactConfigFromEnv(func(k string) string { return env[k] })
+	if err != nil || cfg.Keep != 8 {
+		t.Fatalf("keep %d err %v", cfg.Keep, err)
+	}
+	env = map[string]string{"MF_CHAT_COMPACT_AFTER": "100", "MF_CHAT_HARD_CAP": "50"}
+	if cfg, err = CompactConfigFromEnv(func(k string) string { return env[k] }); err == nil || cfg != DefaultCompactConfig() {
+		t.Fatalf("after over hard cap accepted: %+v", cfg)
 	}
 }

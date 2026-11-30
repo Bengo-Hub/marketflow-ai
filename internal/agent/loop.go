@@ -121,17 +121,8 @@ func (l *Loop) Run(ctx context.Context, in Input) (*Result, error) {
 		return nil, fmt.Errorf("agent: client not configured")
 	}
 
-	messages := make([]ai.Message, 0, len(in.History)+3)
-	if in.SystemPrompt != "" {
-		messages = append(messages, ai.Message{Role: "system", Content: in.SystemPrompt})
-	}
-	// Keep last 6 turns of prior history.
-	start := 0
-	if len(in.History) > 6 {
-		start = len(in.History) - 6
-	}
-	messages = append(messages, in.History[start:]...)
-	messages = append(messages, ai.Message{Role: "user", Content: in.Question})
+	// The system prompt, the conversation's summary and its last turns (ai.Conversation).
+	messages := ai.Conversation(in.SystemPrompt, in.History, ai.DefaultReplayMessages, in.Question)
 
 	maxIters := l.maxIters
 	if in.MaxIters > 0 {
@@ -171,6 +162,8 @@ func (l *Loop) Run(ctx context.Context, in Input) (*Result, error) {
 			MaxTokens:   2048,
 			Tools:       defs,
 			ToolChoice:  toolChoice,
+			// Tools and the system prompt are the same on every iteration: cache them.
+			CacheSystem: true,
 		}
 		if len(defs) == 0 {
 			req.ToolChoice = ""

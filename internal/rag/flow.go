@@ -285,19 +285,12 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────
 	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks))
-	messages := make([]ai.Message, 0, len(input.History)+2)
-	messages = append(messages, ai.Message{Role: "system", Content: systemPrompt})
-	historyStart := 0
-	if len(input.History) > 6 {
-		historyStart = len(input.History) - 6
-	}
-	messages = append(messages, input.History[historyStart:]...)
-	messages = append(messages, ai.Message{Role: "user", Content: input.Question})
+	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// Provider fallback, breakers and metering live in the model router. When
 	// every model fails (or answers with nothing) the knowledge base answers.
 	resp, call, err := p.llm.Complete(ctx, answerClass(input), ai.ChatRequest{
-		Messages: messages, Temperature: 0.7, MaxTokens: 2048,
+		Messages: messages, Temperature: 0.7, MaxTokens: 2048, CacheSystem: true,
 	})
 	if err == nil && (len(resp.Choices) == 0 || strings.TrimSpace(resp.Choices[0].Message.Content) == "") {
 		err = fmt.Errorf("%s answered without text", call.Model)

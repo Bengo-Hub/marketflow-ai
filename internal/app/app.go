@@ -124,7 +124,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	router := ai.NewRouter(nanoLLM, cfg.AI.GroqRouterModel, logger)
 
 	// ── Chat Session Service ──────────────────────────────────────────────
-	sessionService := sessions.NewService(db, logger)
+	// Long conversations are summarised on the nano class and kept small (sessions/compact.go).
+	compactCfg, cerr := sessions.EnvCompactConfig()
+	if cerr != nil {
+		logger.Warn("chat memory settings invalid; defaults used", zap.Error(cerr))
+	}
+	sessionService := sessions.NewService(db, logger).WithCompaction(conversationSummariser(modelRouter), compactCfg)
 	// A platform owner on a tenant's pages names that tenant by slug only.
 	handlers.SetTenantSlugResolver(sessionService.ResolveTenantID)
 

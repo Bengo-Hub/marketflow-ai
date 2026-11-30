@@ -77,19 +77,12 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	}
 
 	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks))
-	messages := make([]ai.Message, 0, len(input.History)+2)
-	messages = append(messages, ai.Message{Role: "system", Content: systemPrompt})
-	historyStart := 0
-	if len(input.History) > 6 {
-		historyStart = len(input.History) - 6
-	}
-	messages = append(messages, input.History[historyStart:]...)
-	messages = append(messages, ai.Message{Role: "user", Content: input.Question})
+	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// The router opens the stream on the first healthy target of the class. No
 	// per-target timeout: the stream outlives this call.
 	rawCh, call, err := p.llm.Stream(ctx, answerClass(input), ai.ChatRequest{
-		Messages: messages, Temperature: 0.7, MaxTokens: 2048,
+		Messages: messages, Temperature: 0.7, MaxTokens: 2048, CacheSystem: true,
 	})
 	if err != nil {
 		p.logger.Warn("all models failed (stream); answering from the knowledge base", zap.Error(err))
