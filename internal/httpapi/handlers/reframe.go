@@ -14,6 +14,10 @@ type reframeRequest struct {
 	VersionID string `json:"version_id"`
 	SourceURL string `json:"source_url"`
 	Format    string `json:"format"`
+	// Encode is service_config media.encode (tenant over platform); nil keeps the defaults.
+	Encode *media.EncodeProfile `json:"encode,omitempty"`
+	// MaxBytes asks for a copy under a platform's file limit (WhatsApp 16 MB); 0 is none.
+	MaxBytes int64 `json:"max_bytes,omitempty"`
 }
 
 // Reframe handles POST /api/v1/internal/creative/reframe (service key): a finished ad copied into
@@ -46,8 +50,12 @@ func (h *OSHandler) Reframe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format must be "+media.FormatsText)
 		return
 	}
-	h.startJob(w, r, tid, media.ReframeJobID(req.VersionID, req.Format), false, nil, "reframe",
+	if req.MaxBytes < 0 || (req.MaxBytes > 0 && req.MaxBytes < 1<<20) {
+		writeError(w, http.StatusBadRequest, "max_bytes must be 0 or at least 1 MB")
+		return
+	}
+	h.startJob(w, r, tid, media.ReframeJobID(req.VersionID, media.VariantName(req.Format, req.MaxBytes)), false, nil, "reframe",
 		func(ctx context.Context) (*media.MediaResult, error) {
-			return h.ads.Reframe(ctx, tid, req.VersionID, req.SourceURL, req.Format)
+			return h.ads.Reframe(ctx, tid, req.VersionID, req.SourceURL, req.Format, req.Encode, req.MaxBytes)
 		})
 }

@@ -76,6 +76,8 @@ type ClipRequest struct {
 	// Scenario names the job for the routing policy: ScenarioAdClip for a video ad's scenes, else a
 	// motion poster.
 	Scenario string
+	// Encode is service_config media.encode; nil keeps the defaults (encodeprofile.go).
+	Encode *EncodeProfile
 }
 
 // VideoStore keeps finished clips (httpware/objectstore's video-drafts type).
@@ -93,11 +95,21 @@ type Clips struct {
 	ffmpeg string
 	logger *zap.Logger
 	posts  *Posters // logo download and the shared fetch rules
+	// threads is MF_MEDIA_FFMPEG_THREADS (0: ffmpeg's choice).
+	threads int
 	// estimate quotes Higgsfield routes (cached, short timeout).
 	estimate *Estimator
 }
 
 // NewClips builds the clip pipeline; ffmpeg is looked up on PATH once.
+// WithThreads caps the encoder threads of the text overlay (0 keeps ffmpeg's choice).
+func (c *Clips) WithThreads(n int) *Clips {
+	if n >= 0 {
+		c.threads = n
+	}
+	return c
+}
+
 func NewClips(keys KeySource, store VideoStore, posters *Posters, logger *zap.Logger) *Clips {
 	if logger == nil {
 		logger = zap.NewNop()
@@ -152,7 +164,7 @@ func (c *Clips) Make(ctx context.Context, req ClipRequest) (*MediaResult, error)
 		return nil, err
 	}
 	out := filepath.Join(dir, "clip.mp4")
-	if err := c.overlay(ctx, raw, overlayPath, out, size.X, size.Y, req.Seconds); err != nil {
+	if err := c.overlay(ctx, raw, overlayPath, out, size.X, size.Y, req.Seconds, DefaultEncodeProfile().With(req.Encode)); err != nil {
 		return nil, fmt.Errorf("media: text overlay: %w", err)
 	}
 	sum, err := fileSHA256(out)
@@ -445,12 +457,13 @@ func playlistFile(path string) bool {
 
 // overlay scales the clip to cover the format, lays the text layer on top and
 // encodes H.264 for every feed (yuv420p, fast start, no audio).
-func (c *Clips) overlay(ctx context.Context, raw, layer, out string, w, h, seconds int) error {
+func (c *Clips) overlay(ctx context.Context, raw, layer, out string, w, h, seconds int, enc EncodeProfile) error {
 	filter := fmt.Sprintf("[0:v]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,setsar=1[bg];[bg][1:v]overlay=0:0:format=auto,format=yuv420p[v]", w, h, w, h)
-	cmd := exec.CommandContext(ctx, c.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-		"-i", raw, "-i", layer, "-filter_complex", filter, "-map", "[v]", "-an",
-		"-t", strconv.Itoa(seconds), "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-		"-movflags", "+faststart", out)
+	args := []string{"-hide_banner", "-loglevel", "error", "-y",
+		"-i", raw, "-i", layer, "-filter_complex", filter, "-map", "[v]", "-an", "-t", strconv.Itoa(seconds)}
+	// The source clip's own frame rate is kept; the keyframe distance assumes the ad's 30 fps.
+	args = append(append(args, enc.VideoArgs(w, h, adFPS, c.threads)...), "-movflags", "+faststart", out)
+	cmd := exec.CommandContext(ctx, c.ffmpeg, args...)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, truncate(string(b), 300))
 	}

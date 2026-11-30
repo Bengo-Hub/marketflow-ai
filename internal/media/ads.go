@@ -178,6 +178,8 @@ type AdRequest struct {
 	CueWords map[string]string
 	// NoIntro leaves out the brand and theme opening (creative.video_intro off, J7).
 	NoIntro bool
+	// Encode is service_config media.encode; nil keeps the defaults (encodeprofile.go).
+	Encode *EncodeProfile
 	// Brand and Place tell the self-review whose ad it is and where the business is (review.go).
 	Brand string
 	Place string
@@ -238,11 +240,11 @@ func (a *Ads) WithFrames(store Store, posters *Posters) *Ads {
 // NewAds builds the ad pipeline with the default audio settings; sound cues and music use the
 // voices' keys and store.
 // Reframe stores a copy of a finished ad in another format (Assembler.Reframe).
-func (a *Ads) Reframe(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, format string) (*MediaResult, error) {
+func (a *Ads) Reframe(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, format string, encode *EncodeProfile, maxBytes int64) (*MediaResult, error) {
 	if a == nil || a.asm == nil {
 		return nil, ErrNoFFmpeg
 	}
-	return a.asm.Reframe(ctx, tenantID, versionID, sourceURL, format)
+	return a.asm.Reframe(ctx, tenantID, versionID, sourceURL, format, encode, maxBytes)
 }
 
 func NewAds(voices *Voices, asm *Assembler) *Ads {
@@ -1003,7 +1005,7 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 		return a.asm.Make(ctx, AssembleRequest{TenantID: req.TenantID, VersionID: req.VersionID, Format: req.Format,
 			Scenes: sc, Words: words, Captions: true, SceneCaptions: sceneCaps, EndCard: &c, LogoURL: req.LogoURL,
 			MusicURL: musicURL, Mix: mix, AINote: adAINote(req), SceneLogo: req.LogoEveryScene, SceneLogoCorner: logoCorner,
-			Style: style, Intro: intro})
+			Style: style, Intro: intro, Encode: req.Encode})
 	}
 	stepStart(ctx, StepAssemble, 0)
 	res, err := assemble()

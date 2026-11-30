@@ -88,6 +88,9 @@ type AssembleRequest struct {
 	// Style is how the words come in and the scenes change (motion.go); the zero value is
 	// still words and hard cuts, as before J7.
 	Style MotionStyle
+	// Encode is service_config media.encode from marketflow-api; nil keeps the defaults
+	// (encodeprofile.go).
+	Encode *EncodeProfile
 	// Intro, when set, shows the brand and the ad's theme over the first introSeconds.
 	Intro *IntroCard
 }
@@ -104,6 +107,16 @@ type Assembler struct {
 	ffmpeg string
 	posts  *Posters // logo download
 	logger *zap.Logger
+	// threads is MF_MEDIA_FFMPEG_THREADS, the encoder threads per run (0: ffmpeg's choice).
+	threads int
+}
+
+// WithThreads caps the encoder threads of every ffmpeg run (0 keeps ffmpeg's choice).
+func (a *Assembler) WithThreads(n int) *Assembler {
+	if n >= 0 {
+		a.threads = n
+	}
+	return a
 }
 
 // NewAssembler builds the assembler; ffmpeg is looked up on PATH once.
@@ -164,6 +177,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
+	enc := DefaultEncodeProfile().With(req.Encode)
 
 	// 1. Each scene to the format, 30 fps, its exact length, with its transition fades.
 	applyTransitions(req.Scenes, req.Style)
@@ -178,7 +192,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 			return nil, err
 		}
 		out := filepath.Join(dir, fmt.Sprintf("s%d.mp4", i))
-		if err := a.normalize(ctx, raw, out, s, size.X, size.Y); err != nil {
+		if err := a.normalize(ctx, raw, out, s, size.X, size.Y, enc); err != nil {
 			return nil, fmt.Errorf("media: scene %d: %w", i+1, err)
 		}
 		fmt.Fprintf(&list, "file '%s'\n", filepath.ToSlash(out))
@@ -392,13 +406,12 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 	out := filepath.Join(dir, "ad.mp4")
 	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", "[vout]")
 	if mixPath != "" {
-		args = append(args, "-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-ar", "48000")
+		args = append(append(args, "-map", "[aout]"), enc.AudioArgs()...)
 	} else {
 		args = append(args, "-an")
 	}
-	args = append(args, "-t", strconv.FormatFloat(total, 'f', 3, 64),
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-r", strconv.Itoa(adFPS),
-		"-movflags", "+faststart", out)
+	args = append(args, "-t", strconv.FormatFloat(total, 'f', 3, 64), "-r", strconv.Itoa(adFPS))
+	args = append(append(args, enc.VideoArgs(size.X, size.Y, adFPS, a.threads)...), "-movflags", "+faststart", out)
 	if err := a.run(ctx, args...); err != nil {
 		stepFail(ctx, StepAssemble, err)
 		return nil, fmt.Errorf("media: assemble: %w", err)
@@ -438,7 +451,7 @@ var sceneColourTags = []string{"-color_range", "tv", "-colorspace", "bt709", "-c
 // normalize turns one scene into a silent H.264 piece of the format: a clip is
 // cropped to cover (or fitted over a blurred fill) and held on its last frame
 // if it is short; a still gets a slow push-in.
-func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w, h int) error {
+func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w, h int, enc EncodeProfile) error {
 	dur := strconv.FormatFloat(s.Seconds, 'f', 3, 64)
 	// frame is the scene at w x h before the push-in or hold.
 	frame := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", w, h, w, h)
@@ -466,7 +479,7 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 		vf := fmt.Sprintf("%s,setsar=1,fps=%d,tpad=stop_mode=clone:stop_duration=%s,%s%s,%s", frame, adFPS, dur, cleanPTS, fades, sceneColour)
 		args = []string{"-ss", strconv.FormatFloat(s.StartAt, 'f', 3, 64), "-i", in, "-filter_complex", vf, "-t", dur}
 	}
-	args = append(args, "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", strconv.Itoa(adFPS))
+	args = append(append(args, "-an"), enc.SceneArgs(adFPS, a.threads)...)
 	args = append(append(args, sceneColourTags...), out)
 	return a.run(ctx, args...)
 }

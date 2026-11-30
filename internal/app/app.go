@@ -504,7 +504,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// Motion posters and template video ads: background jobs in Redis; ffmpeg
 		// draws the exact words and assembles the ads.
 		store := media.ObjectStore{S: mediaStore}
-		clips := media.NewClips(mediaKeySource(resolver), store, posters, logger)
+		// MF_MEDIA_FFMPEG_THREADS keeps several encodes from fighting over the pod's small CPU limit.
+		ffThreads, terr := media.EncodeThreadsFromEnv(os.Getenv)
+		if terr != nil {
+			logger.Warn("ffmpeg threads setting invalid; ffmpeg chooses", zap.Error(terr))
+		}
+		clips := media.NewClips(mediaKeySource(resolver), store, posters, logger).WithThreads(ffThreads)
 		if !clips.Ready() {
 			logger.Warn("ffmpeg not found; motion posters and video ads disabled")
 		}
@@ -532,7 +537,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		if aerr != nil {
 			logger.Warn("audio settings invalid; using defaults", zap.Error(aerr))
 		}
-		ads := media.NewAds(voices, media.NewAssembler(store, posters, logger)).
+		ads := media.NewAds(voices, media.NewAssembler(store, posters, logger).WithThreads(ffThreads)).
 			WithPresenters(media.NewPresenters(mediaKeySource(resolver), logger)).
 			WithClips(clips, store).WithFrames(store, posters).WithLogger(logger).WithAudio(audioCfg)
 		storyboards := media.NewStoryboards(mediaKeySource(resolver), store, posters, logger).WithEndpoints(imageEndpoints)

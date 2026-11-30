@@ -49,6 +49,8 @@ type clipRequest struct {
 	Charge    bool            `json:"charge"`
 	// LogoPlate is how the logo is backed (creative.logo_plate_* settings and the brand tint).
 	LogoPlate media.PlateStyle `json:"logo_plate"`
+	// Encode is service_config media.encode; nil keeps the defaults.
+	Encode *media.EncodeProfile `json:"encode,omitempty"`
 }
 
 // Clip handles POST /api/v1/internal/creative/clip (service key): starts a
@@ -102,7 +104,7 @@ func (h *OSHandler) Clip(w http.ResponseWriter, r *http.Request) {
 	}
 	creq := media.ClipRequest{
 		TenantID: tenantID, VersionID: req.VersionID, SceneURL: req.SceneURL, Prompt: strings.TrimSpace(req.Prompt),
-		Format: req.Format, Seconds: req.Seconds, Tier: req.Tier, LogoURL: req.LogoURL,
+		Format: req.Format, Seconds: req.Seconds, Tier: req.Tier, LogoURL: req.LogoURL, Encode: req.Encode,
 		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
 	}
 	price := func(reg registry.Registry) (int, error) { return reg.CreditsFor(output, req.Seconds) }
@@ -281,6 +283,9 @@ type adRequest struct {
 	AILabel *bool `json:"ai_label,omitempty"`
 	// VideoIntro opens the ad with the brand and theme (creative.video_intro, J7); unset is on.
 	VideoIntro *bool `json:"video_intro"`
+	// Encode is service_config media.encode (tenant over platform); nil keeps the measured
+	// defaults (media/encodeprofile.go).
+	Encode *media.EncodeProfile `json:"encode,omitempty"`
 }
 
 // noAILabel reports whether the owner turned the AI label off; a missing value keeps it on.
