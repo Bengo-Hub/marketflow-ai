@@ -28,33 +28,31 @@ func (p *Pipeline) cachedEmbed(ctx context.Context, question string) []float32 {
 	return emb
 }
 
-// cachedKBSearch returns pgvector results, preferring the L5 cache.
-func (p *Pipeline) cachedKBSearch(ctx context.Context, tenantID uuid.UUID, emb []float32, topK int) ([]SearchResult, error) {
-	if results, ok := p.cache.getKBResults(ctx, tenantID, emb); ok {
+// cachedKBSearch returns pgvector results, preferring the L5 cache. A public request (a visitor on
+// /p, /f, the widget or a lead reply) never sees the internal entries (kbaudience.InternalSources),
+// and its results are cached apart from the owner's.
+func (p *Pipeline) cachedKBSearch(ctx context.Context, input ChatInput, emb []float32, topK int) ([]SearchResult, error) {
+	aud := audienceOf(input)
+	if results, ok := p.cache.getKBResults(ctx, input.TenantID, aud, emb); ok {
 		return results, nil
 	}
-	results, err := p.searchPgVector(ctx, tenantID, emb, topK)
+	results, err := p.searchPgVector(ctx, input.TenantID, emb, topK, input.PublicMode)
 	if err != nil {
 		return nil, err
 	}
-	p.cache.setKBResults(ctx, tenantID, emb, results)
+	p.cache.setKBResults(ctx, input.TenantID, aud, emb, results)
 	return results, nil
 }
 
-// searchPgVector queries the knowledge_base_embeddings for similar chunks.
-func (p *Pipeline) searchPgVector(ctx context.Context, tenantID uuid.UUID, queryEmbedding []float32, topK int) ([]SearchResult, error) {
-	parts := make([]string, len(queryEmbedding))
-	for i, v := range queryEmbedding {
-		parts[i] = fmt.Sprintf("%f", v)
-	}
-	vectorStr := "[" + strings.Join(parts, ",") + "]"
-
+// kbSearchSQL is the similarity search over tenant and platform rows; public drops the internal
+// entries.
+func kbSearchSQL(public bool) string {
 	// Include tenant-private KB rows AND platform-shared KB rows (scope='platform').
 	// The FLP platform sets (catalogue, FAQ, business, compliance) reach FLP tenants only.
 	// Tenant rows remain isolated.
 	// The entry's own text comes back only when it is short enough to be a direct
 	// answer (see kbanswer.go), so long documents never ride along.
-	query := `
+	return `
 		SELECT e.entry_id, e.chunk_text, e.category, e.title, e.chunk_index,
 		       CASE WHEN length(kb.content) <= $4 THEN kb.content ELSE '' END,
 		       1 - (e.embedding <=> $1::vector) AS similarity
@@ -62,10 +60,20 @@ func (p *Pipeline) searchPgVector(ctx context.Context, tenantID uuid.UUID, query
 		JOIN knowledge_base_entries kb ON kb.id = e.entry_id
 		WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
 		  AND ` + kbaudience.Clause("kb", "$2") + `
+		  AND ` + kbaudience.PublicClause("kb", public) + `
 		ORDER BY e.embedding <=> $1::vector
 		LIMIT $3`
+}
 
-	rows, err := p.db.QueryContext(ctx, query, vectorStr, tenantID, topK, maxDirectAnswerLen)
+// searchPgVector queries the knowledge_base_embeddings for similar chunks.
+func (p *Pipeline) searchPgVector(ctx context.Context, tenantID uuid.UUID, queryEmbedding []float32, topK int, public bool) ([]SearchResult, error) {
+	parts := make([]string, len(queryEmbedding))
+	for i, v := range queryEmbedding {
+		parts[i] = fmt.Sprintf("%f", v)
+	}
+	vectorStr := "[" + strings.Join(parts, ",") + "]"
+
+	rows, err := p.db.QueryContext(ctx, kbSearchSQL(public), vectorStr, tenantID, topK, maxDirectAnswerLen)
 	if err != nil {
 		return nil, fmt.Errorf("pgvector search: %w", err)
 	}

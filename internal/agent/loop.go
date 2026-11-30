@@ -8,6 +8,7 @@ import (
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
+	"github.com/bengobox/marketflow-ai/internal/kbaudience"
 	"go.uber.org/zap"
 )
 
@@ -254,7 +255,12 @@ func (l *Loop) Run(ctx context.Context, in Input) (*Result, error) {
 				continue
 			}
 			started := time.Now()
-			out, err := tool.Invoke(ctx, in.TenantID, tc.Function.Arguments)
+			toolCtx := ctx
+			if in.PublicMode {
+				// The knowledge tools leave the owner's internal entries (market research) out.
+				toolCtx = kbaudience.WithPublic(ctx)
+			}
+			out, err := tool.Invoke(toolCtx, in.TenantID, tc.Function.Arguments)
 			latency := time.Since(started).Milliseconds()
 			rec := TraceToolCall{Name: tc.Function.Name, Args: tc.Function.Arguments, LatencyMs: latency}
 			if err != nil {

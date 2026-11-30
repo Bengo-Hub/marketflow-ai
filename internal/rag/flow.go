@@ -122,7 +122,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 			var ragCtx string
 			emb := p.cachedEmbed(ctx, input.Question)
 			if emb != nil {
-				if chunks, err := p.cachedKBSearch(ctx, input.TenantID, emb, 3); err == nil {
+				if chunks, err := p.cachedKBSearch(ctx, input, emb, 3); err == nil {
 					for _, c := range chunks {
 						ragCtx += fmt.Sprintf("[%s] %s: %s\n", c.Category, c.Title, c.ChunkText)
 					}
@@ -165,7 +165,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	var topSim float64
 	if embedding != nil {
 		var err error
-		contextChunks, err = p.cachedKBSearch(ctx, input.TenantID, embedding, 5)
+		contextChunks, err = p.cachedKBSearch(ctx, input, embedding, 5)
 		if err != nil {
 			p.logger.Warn("KB search failed", zap.Error(err))
 		}

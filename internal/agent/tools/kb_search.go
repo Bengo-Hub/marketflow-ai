@@ -82,6 +82,7 @@ func (t *KBSearcher) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON st
 		JOIN knowledge_base_entries kb ON kb.id = e.entry_id
 		WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
 		  AND ` + kbaudience.Clause("kb", "$2") + `
+		  AND ` + kbaudience.PublicClause("kb", kbaudience.Public(ctx)) + `
 		  AND ($3 = '' OR e.category = $3)
 		ORDER BY e.embedding <=> $1::vector
 		LIMIT $4`

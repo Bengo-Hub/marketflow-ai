@@ -64,7 +64,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	var contextChunks []SearchResult
 	if embedding != nil {
 		var err error
-		if contextChunks, err = p.cachedKBSearch(ctx, input.TenantID, embedding, 5); err != nil {
+		if contextChunks, err = p.cachedKBSearch(ctx, input, embedding, 5); err != nil {
 			p.logger.Warn("KB search failed (stream)", zap.Error(err))
 		}
 	}

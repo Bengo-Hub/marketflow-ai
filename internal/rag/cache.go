@@ -199,13 +199,16 @@ func (c *cacheLayer) setEmbedding(ctx context.Context, q string, emb []float32) 
 
 // ── L5: KB search result cache ──────────────────────────────────────────
 
-func (c *cacheLayer) kbKey(tenantID uuid.UUID, embHash string) string {
-	return c.namespace + ":kb:" + tenantID.String() + ":" + embHash
+// kbKey keeps the audiences apart: a public search leaves the internal entries out
+// (kbaudience.PublicClause), so it must never read an owner's cached results. The audience
+// segment also retires the older keys that had none.
+func (c *cacheLayer) kbKey(tenantID uuid.UUID, audience, embHash string) string {
+	return c.namespace + ":kb:" + audience + ":" + tenantID.String() + ":" + embHash
 }
 
-func (c *cacheLayer) getKBResults(ctx context.Context, tenantID uuid.UUID, emb []float32) ([]SearchResult, bool) {
+func (c *cacheLayer) getKBResults(ctx context.Context, tenantID uuid.UUID, audience string, emb []float32) ([]SearchResult, bool) {
 	h := sha256.Sum256([]byte(fmt.Sprintf("%v", emb[:min(8, len(emb))])))
-	key := c.kbKey(tenantID, hex.EncodeToString(h[:8]))
+	key := c.kbKey(tenantID, audience, hex.EncodeToString(h[:8]))
 	raw, err := c.redis.Get(ctx, key).Result()
 	if err != nil || raw == "" {
 		return nil, false
@@ -217,9 +220,9 @@ func (c *cacheLayer) getKBResults(ctx context.Context, tenantID uuid.UUID, emb [
 	return results, true
 }
 
-func (c *cacheLayer) setKBResults(ctx context.Context, tenantID uuid.UUID, emb []float32, results []SearchResult) {
+func (c *cacheLayer) setKBResults(ctx context.Context, tenantID uuid.UUID, audience string, emb []float32, results []SearchResult) {
 	h := sha256.Sum256([]byte(fmt.Sprintf("%v", emb[:min(8, len(emb))])))
-	key := c.kbKey(tenantID, hex.EncodeToString(h[:8]))
+	key := c.kbKey(tenantID, audience, hex.EncodeToString(h[:8]))
 	data, _ := json.Marshal(results)
 	_ = c.redis.Set(ctx, key, string(data), 1*time.Hour).Err()
 }
