@@ -706,6 +706,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/adintel/scan", adIntelHandler.Scan)
 		r.Get("/adintel/quota", adIntelHandler.Quota)
 		r.Post("/adintel/complaints", adIntelHandler.Complaints)
+		// The weekly research feed: what is new for the KB and brand suggestions (free class).
+		r.Post("/adintel/new-facts", adIntelHandler.NewFacts)
+		r.Post("/adintel/brand-suggest", adIntelHandler.BrandSuggest)
 		r.Post("/creative/poster", osHandler.Poster)
 		r.Post("/creative/clip", osHandler.Clip)
 		r.Post("/creative/script", osHandler.Script)
