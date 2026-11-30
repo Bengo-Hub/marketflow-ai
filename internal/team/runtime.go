@@ -106,7 +106,17 @@ type Request struct {
 	// Conversation is a short recap of this owner's conversation with the team so far
 	// (ai.Recap of the session), given to every step as context; empty for a first turn.
 	Conversation string
+	// BeforeWork, when set, runs once the request is understood and needs the team (a quote or
+	// specialist steps), before any of that work starts. The handler charges the turn there
+	// when Vera alone might have answered it inside the free chat allowance (owner 2026-12-01);
+	// an error (ErrNoCredits) stops the turn. Clarifying questions and Vera's own answers never
+	// call it.
+	BeforeWork func(ctx context.Context) error
 }
+
+// ErrNoCredits is BeforeWork's answer when the turn needs the team and the business has no AI
+// credits left.
+var ErrNoCredits = errors.New("team: AI credits are used up")
 
 // Step is one executed specialist step.
 type Step struct {
@@ -299,6 +309,11 @@ func (r *Runtime) Ask(ctx context.Context, req Request) (*Result, error) {
 	case spec.Playbook == promptopt.GeneralQuestion:
 		res.Route = RouteChat
 		return res, nil
+	}
+	if req.BeforeWork != nil {
+		if err := req.BeforeWork(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	if tier, isMedia := mediaPlaybooks[spec.Playbook]; isMedia {

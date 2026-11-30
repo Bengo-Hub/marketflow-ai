@@ -33,6 +33,8 @@ import (
 // optimiser preview, Creative Plan quotes, quick-start templates, the team
 // roster, custom-agent runs and the daily brief wording.
 type OSHandler struct {
+	// chatFree, when set, lets Vera's own answers use the free chat allowance (WithChatAllowance).
+	chatFree *chatAllowance
 	runtime  *team.Runtime
 	opt      *promptopt.Optimizer
 	lib      *library.Library
@@ -169,6 +171,9 @@ type askRequest struct {
 	// viaWhatsApp is set by the WhatsApp assistant, whose sender identity and role were
 	// verified upstream; it is never read from a request body.
 	viaWhatsApp bool
+	// deferredCharge: the turn was not charged up front; team work is charged before it starts
+	// and Vera's own answer counts against the free chat allowance (Ask). Never from a body.
+	deferredCharge bool
 	// userID, sender, tenantSlug and portalURL are kept with a media turn (osrun.Run): who
 	// asked, their verified WhatsApp number, and the portal links. Never read from a body.
 	userID, sender, tenantSlug, portalURL string
@@ -285,12 +290,63 @@ func (h *OSHandler) Ask(w http.ResponseWriter, r *http.Request) {
 		sink.done(out)
 		return
 	}
+	// Vera's own answers use the free chat allowance and team work costs credits (owner
+	// 2026-12-01). The route is known only after the request is read, so the turn is not charged
+	// up front: team work is charged just before it starts (BeforeWork), and Vera's answer counts
+	// against the allowance. Only a business with no allowance left and no credits is stopped here.
+	if h.chatFree != nil {
+		if !h.chatFree.left(r.Context(), tenantID) && h.balance(r.Context(), tenantID) == 0 {
+			writeJSON(w, http.StatusPaymentRequired, map[string]any{
+				"error": "credits_exhausted", "message": "AI credits are used up. Buy a bundle from your billing page to keep going.",
+			})
+			return
+		}
+		req.deferredCharge = true
+		sink, ctx := h.askSinkFor(w, r, req)
+		h.runTurn(ctx, r, tenantID, req, runID, "", sink)
+		return
+	}
 	turnKey, ok := h.charge(w, r, tenantID, 1, "os:"+runID+":turn", "Marketing team request")
 	if !ok {
 		return
 	}
 	sink, ctx := h.askSinkFor(w, r, req)
 	h.runTurn(ctx, r, tenantID, req, runID, turnKey, sink)
+}
+
+// chatAllowance is the free daily chat allowance as the team sees it (ChatHandler.FreeTurnLeft
+// and CountChatTurn).
+type chatAllowance struct {
+	left  func(ctx context.Context, tenantID uuid.UUID) bool
+	count func(ctx context.Context, tenantID uuid.UUID) bool
+}
+
+// WithChatAllowance makes Vera's own answers use the chat page's free daily allowance.
+func (h *OSHandler) WithChatAllowance(left, count func(ctx context.Context, tenantID uuid.UUID) bool) *OSHandler {
+	if left != nil && count != nil {
+		h.chatFree = &chatAllowance{left: left, count: count}
+	}
+	return h
+}
+
+// chargeTeamWork charges one credit for a turn that needs the team: no error and an empty key
+// for an exempt business, ErrNoCredits when refused, and the error itself when credits cannot
+// be checked (fail closed).
+func (h *OSHandler) chargeTeamWork(ctx context.Context, tenantID uuid.UUID, key string) (string, error) {
+	if h.credits == nil {
+		return "", nil
+	}
+	dec, err := h.spend(ctx, tenantID, 1, key, "Marketing team request")
+	if err != nil {
+		return "", fmt.Errorf("credits could not be checked: %w", err)
+	}
+	if !dec.Allowed {
+		return "", team.ErrNoCredits
+	}
+	if dec.Exempt {
+		return "", nil
+	}
+	return key, nil
 }
 
 // askSinkFor answers as server-sent events when the request asked for a stream and the writer
@@ -318,11 +374,23 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 	// The owner's conversation with the team: Vera's own answers see it word for word, the
 	// specialists get a short recap (team_conversation.go).
 	sid, channel, history := h.teamConversation(ctx, tenantID, req)
-	res, err := h.runtime.Ask(ctx, team.Request{
+	treq := team.Request{
 		TenantID: tenantID, Text: req.Text, ApprovePlan: req.ApprovePlan,
 		Tier: req.Tier, Platforms: req.Platforms, CreditsAvailable: available, Playbook: req.Playbook,
 		Conversation: ai.Recap(history, recapMessages, recapPerMsg, recapMax),
-	})
+	}
+	if req.deferredCharge {
+		treq.BeforeWork = func(ctx context.Context) error {
+			key, err := h.chargeTeamWork(ctx, tenantID, "os:"+runID+":turn")
+			turnKey = key
+			return err
+		}
+	}
+	res, err := h.runtime.Ask(ctx, treq)
+	if errors.Is(err, team.ErrNoCredits) {
+		sink.fail(http.StatusPaymentRequired, "AI credits are used up. Buy a bundle from your billing page to keep going.")
+		return
+	}
 	if errors.Is(err, team.ErrBadPlaybook) {
 		h.refundUnlessPaid(r, tenantID, turnKey, meter)
 		sink.fail(http.StatusBadRequest, err.Error())
@@ -361,6 +429,13 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 		}
 		out.Answer = chat.Response
 		out.AnswerReviewNotes = chat.ReviewNotes
+		// Vera answered alone: the free chat allowance applies, as on the chat page; past it,
+		// the same price as a chat turn.
+		if req.deferredCharge && h.chatFree != nil && !h.chatFree.count(ctx, tenantID) {
+			if key, ok := h.chargeQuiet(ctx, tenantID, 1, "os:"+runID+":chat", "Marketing team request"); ok {
+				turnKey = key
+			}
+		}
 	}
 	if turnKey != "" {
 		out.CreditsCharged = 1

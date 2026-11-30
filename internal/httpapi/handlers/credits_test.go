@@ -10,8 +10,10 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-ai/internal/library"
 	"github.com/bengobox/marketflow-ai/internal/llm"
 	"github.com/bengobox/marketflow-ai/internal/rag"
+	"github.com/bengobox/marketflow-ai/internal/team"
 )
 
 type fakeSpender struct {
@@ -105,5 +107,44 @@ func TestRefundableOnlyFlaggedAndUnpaid(t *testing.T) {
 	}
 	if refundable(&rag.ChatResult{Model: "llama3.1:8b"}, free) {
 		t.Fatal("a free model's answer is charged")
+	}
+}
+
+// emptyWallet is a spender with a known balance of zero.
+type emptyWallet struct{ fakeSpender }
+
+func (emptyWallet) Balance(context.Context, uuid.UUID) (int64, bool, error) { return 0, false, nil }
+
+// Team work is charged just before it starts: refused is ErrNoCredits, exempt costs nothing, and
+// a credit service that cannot answer fails closed.
+func TestChargeTeamWork(t *testing.T) {
+	tid := uuid.New()
+	h := &OSHandler{credits: &fakeSpender{decision: CreditDecision{Allowed: true}}, logger: zap.NewNop()}
+	if key, err := h.chargeTeamWork(context.Background(), tid, "os:r1:turn"); err != nil || key != "os:r1:turn" {
+		t.Fatalf("allowed: %q %v", key, err)
+	}
+	h.credits = &fakeSpender{decision: CreditDecision{Allowed: true, Exempt: true}}
+	if key, err := h.chargeTeamWork(context.Background(), tid, "k"); err != nil || key != "" {
+		t.Fatalf("exempt: %q %v", key, err)
+	}
+	h.credits = &fakeSpender{decision: CreditDecision{Allowed: false}}
+	if _, err := h.chargeTeamWork(context.Background(), tid, "k"); !errors.Is(err, team.ErrNoCredits) {
+		t.Fatalf("refused: %v", err)
+	}
+	h.credits = &fakeSpender{err: errors.New("down")}
+	if _, err := h.chargeTeamWork(context.Background(), tid, "k"); err == nil || errors.Is(err, team.ErrNoCredits) {
+		t.Fatalf("unreachable credits must fail closed: %v", err)
+	}
+}
+
+// With the chat allowance on, a business with no free turn left and no credits is stopped before
+// any work; nothing is charged.
+func TestAskWithoutAllowanceOrCredits(t *testing.T) {
+	w := &emptyWallet{}
+	h := (&OSHandler{lib: library.MustLoad(), credits: w, logger: zap.NewNop()}).
+		WithChatAllowance(func(context.Context, uuid.UUID) bool { return false }, func(context.Context, uuid.UUID) bool { return false })
+	rec := askCall(t, h, map[string]any{"text": "what are my best selling products?"})
+	if rec.Code != http.StatusPaymentRequired || w.spent != 0 {
+		t.Fatalf("status %d spent %d: %s", rec.Code, w.spent, rec.Body.String())
 	}
 }

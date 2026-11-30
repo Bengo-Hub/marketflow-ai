@@ -69,6 +69,26 @@ func (h *ChatHandler) turnIsFree(ctx context.Context, tenantID uuid.UUID) bool {
 	return !h.allowance.NeedsCreditFor(ctx, tenantID, time.Now(), free)
 }
 
+// FreeTurnLeft reports, without counting a turn, whether today's free chat allowance still has a
+// turn for this business (its plan's free turns, else the default).
+func (h *ChatHandler) FreeTurnLeft(ctx context.Context, tenantID uuid.UUID) bool {
+	if h.allowance == nil {
+		return false
+	}
+	free := 0
+	if h.planTurns != nil {
+		free = h.planTurns(ctx, tenantID)
+	}
+	return h.allowance.Status(ctx, tenantID, time.Now(), free).FreeLeft > 0
+}
+
+// CountChatTurn counts one chat turn against the allowance and reports whether it is free (inside
+// the allowance or an already paid block of turns). The Marketing team uses it for the turns
+// Vera answers herself, so a question costs the same on the chat page and the team page.
+func (h *ChatHandler) CountChatTurn(ctx context.Context, tenantID uuid.UUID) bool {
+	return h.turnIsFree(ctx, tenantID)
+}
+
 // WithFAQSuggester turns answers rated helpful into FAQ suggestions for the owner.
 func (h *ChatHandler) WithFAQSuggester(f func(ctx context.Context, tenantID uuid.UUID, question, answer string) error) *ChatHandler {
 	h.suggestFAQ = f

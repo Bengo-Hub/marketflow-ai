@@ -207,6 +207,32 @@ func TestClarifyAndChatRoutes(t *testing.T) {
 	}
 }
 
+// BeforeWork (the deferred charge) is never called for a clarifying question or Vera's own
+// answer; team work calls it first, and its error stops the turn before any model call.
+func TestBeforeWorkOnlyForTeamWork(t *testing.T) {
+	calls := 0
+	before := func(context.Context) error { calls++; return nil }
+	spec := ugcSpec()
+	spec.MissingFields, spec.ClarifyingQuestion = []string{"offering"}, "Which product?"
+	rt, _ := newRuntime(spec, func(string, string) string { return "" }, fitDecider{})
+	_, _ = rt.Ask(context.Background(), Request{TenantID: uuid.New(), Text: "x", BeforeWork: before})
+	spec = ugcSpec()
+	spec.MissingFields, spec.Playbook, spec.Specialist = nil, promptopt.GeneralQuestion, "manager"
+	rt, _ = newRuntime(spec, func(string, string) string { return "" }, fitDecider{})
+	_, _ = rt.Ask(context.Background(), Request{TenantID: uuid.New(), Text: "x", BeforeWork: before})
+	if calls != 0 {
+		t.Fatalf("BeforeWork ran %d times for a question and a chat answer", calls)
+	}
+
+	spec = promptopt.TaskSpec{Playbook: "marketing-plan", Specialist: "manager", Complexity: "campaign", OptimisedBrief: "plan", Original: "plan"}
+	rt, f := newRuntime(spec, func(string, string) string { return "## plan" }, fitDecider{})
+	_, err := rt.Ask(context.Background(), Request{TenantID: uuid.New(), Text: "plan", CreditsAvailable: -1,
+		BeforeWork: func(context.Context) error { calls++; return ErrNoCredits }})
+	if !errors.Is(err, ErrNoCredits) || calls != 1 || len(f.systems) != 0 {
+		t.Fatalf("team work must charge first and stop without credits: err %v calls %d model calls %d", err, calls, len(f.systems))
+	}
+}
+
 func TestManagerPlanSkipsMediaAndRunsSteps(t *testing.T) {
 	spec := promptopt.TaskSpec{Playbook: "marketing-plan", Specialist: "manager", Complexity: "campaign", OptimisedBrief: "Get 100 customers in 90 days", Original: "plan"}
 	rt, f := newRuntime(spec, func(sys, _ string) string {

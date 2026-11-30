@@ -449,7 +449,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		osHandler.SetMeetingPrep(meetingPrep)
 	}
 	// WhatsApp assistant (Sprint 17): the same decider, so Jev with the free fallback model.
-	osHandler.WithGate(assistgate.New(decider)).WithSessions(sessionService)
+	osHandler.WithGate(assistgate.New(decider)).WithSessions(sessionService).
+		// Vera's own answers use the chat page's free daily allowance; team work costs credits
+		// (owner 2026-12-01).
+		WithChatAllowance(chatHandler.FreeTurnLeft, chatHandler.CountChatTurn)
 	// Kept media turns, WhatsApp approval codes and make-media (Sprint 15 #134/#138, Sprint 17):
 	// MF_OS_RUN_TTL, MF_OS_APPROVAL_CODE_TTL and MF_OS_APPROVAL_CODE_ATTEMPTS, defaults in osrun;
 	// MF_OS_OTP_CREDIT_THRESHOLD and MF_OS_OTP_TTL for the one-time code above a spend, and
