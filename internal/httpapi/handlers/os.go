@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/assistgate"
 	"net/http"
 	"strconv"
@@ -162,6 +163,9 @@ type askRequest struct {
 	// Stream answers as server-sent events: one progress event per stage, then
 	// the same response as the JSON reply in a final "result" event.
 	Stream bool `json:"stream"`
+	// SessionID continues a conversation the client keeps; empty continues the user's own
+	// conversation with the team (team_conversation.go).
+	SessionID string `json:"session_id"`
 	// viaWhatsApp is set by the WhatsApp assistant, whose sender identity and role were
 	// verified upstream; it is never read from a request body.
 	viaWhatsApp bool
@@ -233,6 +237,8 @@ type askResponse struct {
 	// AnswerReviewNotes are the marketing-law notes on Answer (advice only, rag.ChatResult).
 	AnswerReviewNotes []string `json:"answer_review_notes,omitempty"`
 	CreditsCharged    int      `json:"credits_charged"`
+	// SessionID is the conversation this turn was kept in; send it back to continue it.
+	SessionID string `json:"session_id,omitempty"`
 }
 
 // Ask handles POST /api/v1/os/ask: one request to the Marketing Manager.
@@ -309,9 +315,13 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 	available := h.balance(ctx, tenantID)
 	meter := &llm.Meter{}
 	ctx = llm.WithMeter(ctx, meter)
+	// The owner's conversation with the team: Vera's own answers see it word for word, the
+	// specialists get a short recap (team_conversation.go).
+	sid, channel, history := h.teamConversation(ctx, tenantID, req)
 	res, err := h.runtime.Ask(ctx, team.Request{
 		TenantID: tenantID, Text: req.Text, ApprovePlan: req.ApprovePlan,
 		Tier: req.Tier, Platforms: req.Platforms, CreditsAvailable: available, Playbook: req.Playbook,
+		Conversation: ai.Recap(history, recapMessages, recapPerMsg, recapMax),
 	})
 	if errors.Is(err, team.ErrBadPlaybook) {
 		h.refundUnlessPaid(r, tenantID, turnKey, meter)
@@ -332,9 +342,18 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 		}
 	}
 	out := askResponse{RunID: runID, Result: res}
+	if sid != uuid.Nil {
+		out.SessionID = sid.String()
+	}
 	if res.Route == team.RouteChat && h.pipeline != nil {
+		// Vera answers herself, with the conversation so far, when no specialist is needed.
 		sink.progress(team.Progress{Stage: "answering", Member: "manager", Label: "Looking up the answer"})
-		chat, err := h.pipeline.Chat(ctx, rag.ChatInput{TenantID: tenantID, SessionID: uuid.New(), Question: req.Text, BusinessType: h.chatBusinessType(ctx, tenantID)})
+		chatSID := sid
+		if chatSID == uuid.Nil {
+			chatSID = uuid.New()
+		}
+		chat, err := h.pipeline.Chat(ctx, rag.ChatInput{TenantID: tenantID, SessionID: chatSID, Question: req.Text,
+			History: history, BusinessType: h.chatBusinessType(ctx, tenantID)})
 		if err != nil {
 			h.refundUnlessPaid(r, tenantID, turnKey, meter)
 			sink.fail(http.StatusInternalServerError, "AI processing failed")
@@ -355,6 +374,9 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 		}
 	}
 	h.keepRun(ctx, tenantID, req, runID, res)
+	if !req.viaWhatsApp { // WhatsApp turns are kept by the WhatsApp handlers (recordWhatsApp)
+		h.recordTurn(ctx, tenantID, sid, channel, req.Text, turnAnswer(out), string(res.Route))
+	}
 	sink.done(out)
 }
 

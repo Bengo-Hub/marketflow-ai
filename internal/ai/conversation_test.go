@@ -27,6 +27,21 @@ func TestConversationKeepsTheLastTurnsAndFoldsTheSummaryIntoTheSystem(t *testing
 	}
 }
 
+func TestRecapIsBoundedAndKeepsTheNewest(t *testing.T) {
+	if Recap(nil, 4, 100, 500) != "" {
+		t.Fatal("no history must give no recap")
+	}
+	hist := []Message{{Role: SummaryRole, Content: "Sells shea butter."}, {Role: "user", Content: "old"}, {Role: "assistant", Content: "older answer"},
+		{Role: "user", Content: "Make a poster " + strings.Repeat("long ", 50)}, {Role: "assistant", Content: "Done."}}
+	got := Recap(hist, 2, 20, 500)
+	if !strings.HasPrefix(got, "Summary: Sells shea butter.") || strings.Contains(got, "old\n") || !strings.Contains(got, "Owner: Make a poster long l…") || !strings.HasSuffix(got, "Assistant: Done.") {
+		t.Fatalf("recap = %q", got)
+	}
+	if got := Recap(hist, 4, 0, 30); len([]rune(got)) != 31 || !strings.HasSuffix(got, "Done.") {
+		t.Fatalf("max not kept: %q", got)
+	}
+}
+
 func TestConversationWithoutSystemOrSummary(t *testing.T) {
 	got := Conversation("", []Message{{Role: "user", Content: "hi"}, {Role: "assistant", Content: "hello"}}, 6, "ok")
 	if len(got) != 3 || got[0].Role != "user" {

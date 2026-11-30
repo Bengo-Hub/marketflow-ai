@@ -60,6 +60,8 @@ type TenantContext struct {
 	BusinessTypeChosen bool `json:"business_type_chosen,omitempty"`
 
 	MarketingContext string           `json:"marketing_context"` // JSON or text, size-capped by the API
+	// conversation is Request.Conversation, set by Ask for the steps (never loaded).
+	conversation string
 	Offerings        []string         `json:"offerings"`
 	Members          []MemberOverride `json:"members"`
 	Features         map[string]bool  `json:"features,omitempty"`
@@ -101,6 +103,9 @@ type Request struct {
 	// the brand interview). Media playbooks cannot be pinned: they always go
 	// through the Creative Plan quote and approval.
 	Playbook string
+	// Conversation is a short recap of this owner's conversation with the team so far
+	// (ai.Recap of the session), given to every step as context; empty for a first turn.
+	Conversation string
 }
 
 // Step is one executed specialist step.
@@ -260,6 +265,7 @@ func (r *Runtime) Ask(ctx context.Context, req Request) (*Result, error) {
 			r.logger.Warn("tenant context unavailable", zap.Error(err))
 		}
 	}
+	tc.conversation = req.Conversation
 	report(ctx, Progress{Stage: "understanding", Label: "Reading your request"})
 	spec, err := r.opt.Optimize(ctx, req.TenantID.String(), req.Text, promptopt.Context{Offerings: tc.Offerings})
 	if err != nil {
@@ -534,6 +540,13 @@ func (r *Runtime) runStep(ctx context.Context, tenantID uuid.UUID, st plannedSte
 			user.WriteString(kb)
 			user.WriteString("\n\n")
 		}
+	}
+	if tc.conversation != "" {
+		// What the owner asked and was told before this request, so "shorter" or "the same for
+		// TikTok" lands on the right work. Context only: the TASK below is what to do.
+		user.WriteString("CONVERSATION SO FAR (context only; do the TASK below):\n")
+		user.WriteString(trimTo(tc.conversation, 2000))
+		user.WriteString("\n\n")
 	}
 	if earlier != "" {
 		user.WriteString("EARLIER STEPS:\n")
