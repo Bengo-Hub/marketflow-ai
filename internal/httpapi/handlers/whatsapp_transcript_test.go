@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/bengobox/marketflow-ai/internal/team"
@@ -44,5 +45,21 @@ func TestTurnAnswer(t *testing.T) {
 	}
 	if turnAnswer(askResponse{}) != "" {
 		t.Fatal("nothing to keep")
+	}
+}
+
+// A chat view gets plain words: written work as is, structured work as a pointer to review it.
+func TestChatReply(t *testing.T) {
+	res := &team.Result{Steps: []team.Step{
+		{Member: "strategist", Text: "## 90-day plan\n- Week 1"},
+		{Member: "content", Output: json.RawMessage(`{"items":[]}`)},
+		{Member: "seo", Error: "skipped"},
+	}}
+	got := chatReply(askResponse{Result: res})
+	if !strings.HasPrefix(got, "## 90-day plan") || !strings.Contains(got, "Marketing team page") || strings.Contains(got, "items") {
+		t.Fatalf("reply = %q", got)
+	}
+	if chatReply(askResponse{Answer: "Hi"}) != "Hi" || chatReply(askResponse{Result: &team.Result{Question: "Which?"}}) != "Which?" {
+		t.Fatal("answer and question pass through")
 	}
 }

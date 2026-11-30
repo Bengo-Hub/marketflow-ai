@@ -96,6 +96,46 @@ func (h *OSHandler) recordTurn(ctx context.Context, tenantID, sid uuid.UUID, cha
 	}
 }
 
+// chatReply is a team turn in plain words for a chat view: Vera's answer or question, else each
+// specialist's written work under their name; structured work (ad variants, calendars) and a
+// plan waiting for approval point to the Marketing team page, where they are reviewed.
+func chatReply(out askResponse) string {
+	if out.Answer != "" {
+		return out.Answer
+	}
+	res := out.Result
+	if res == nil {
+		return ""
+	}
+	if res.Question != "" {
+		return res.Question
+	}
+	var b strings.Builder
+	structured := false
+	for _, st := range res.Steps {
+		switch {
+		case st.Error != "":
+		case strings.TrimSpace(st.Text) != "":
+			if b.Len() > 0 {
+				b.WriteString("\n\n")
+			}
+			b.WriteString(strings.TrimSpace(st.Text))
+		case st.Output != nil:
+			structured = true
+		}
+	}
+	if res.Plan != nil && len(res.Steps) == 0 {
+		return "Your marketing team worked out a Creative Plan for this. Open the Marketing team page to see what your budget and credits cover and approve it."
+	}
+	if structured {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString("Your marketing team prepared the rest for review. Open the Marketing team page to see it and approve what should go out.")
+	}
+	return strings.TrimSpace(b.String())
+}
+
 // turnAnswer is what the conversation keeps of a team turn: the answer, the clarifying
 // question, or the steps' outputs in short.
 func turnAnswer(out askResponse) string {

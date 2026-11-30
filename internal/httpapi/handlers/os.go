@@ -244,6 +244,9 @@ type askResponse struct {
 	CreditsCharged    int      `json:"credits_charged"`
 	// SessionID is the conversation this turn was kept in; send it back to continue it.
 	SessionID string `json:"session_id,omitempty"`
+	// Reply is the turn in plain words for a chat view (chatReply): Vera's answer, her question,
+	// the specialists' written work, or where to review structured work.
+	Reply string `json:"reply,omitempty"`
 }
 
 // Ask handles POST /api/v1/os/ask: one request to the Marketing Manager.
@@ -449,6 +452,7 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 		}
 	}
 	h.keepRun(ctx, tenantID, req, runID, res)
+	out.Reply = chatReply(out)
 	if !req.viaWhatsApp { // WhatsApp turns are kept by the WhatsApp handlers (recordWhatsApp)
 		h.recordTurn(ctx, tenantID, sid, channel, req.Text, turnAnswer(out), string(res.Route))
 	}
