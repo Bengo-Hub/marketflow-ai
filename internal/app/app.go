@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -545,7 +546,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		if aerr != nil {
 			logger.Warn("audio settings invalid; using defaults", zap.Error(aerr))
 		}
-		ads := media.NewAds(voices, media.NewAssembler(store, posters, logger).WithThreads(ffThreads)).
+		uploadMax, _ := strconv.Atoi(strings.TrimSpace(os.Getenv("MF_UPLOAD_MAX_SECONDS")))
+		ads := media.NewAds(voices, media.NewAssembler(store, posters, logger).WithThreads(ffThreads).WithUploadMaxSeconds(uploadMax)).
 			WithPresenters(media.NewPresenters(mediaKeySource(resolver), logger)).
 			WithClips(clips, store).WithFrames(store, posters).WithLogger(logger).WithAudio(audioCfg)
 		storyboards := media.NewStoryboards(mediaKeySource(resolver), store, posters, logger).WithEndpoints(imageEndpoints)
@@ -734,6 +736,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/creative/ad/quote", osHandler.AdQuote)
 		// A finished ad in another shape for a platform (9:16 Shorts and Reels); local ffmpeg, free.
 		r.Post("/creative/reframe", osHandler.Reframe)
+		r.Post("/creative/transcode", osHandler.Transcode)
 		r.Post("/creative/storyboard", osHandler.Storyboard)
 		r.Post("/creative/end-card-preview", osHandler.EndCardPreview)
 		// The ad templates for the Studio's picker (owner, 2026-11-14).

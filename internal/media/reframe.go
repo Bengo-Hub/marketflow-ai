@@ -99,9 +99,16 @@ const (
 
 var durationRe = regexp.MustCompile(`Duration: (\d+):(\d+):(\d+(?:\.\d+)?)`)
 
-// probeSeconds reads a file's length from ffmpeg's own header report (no ffprobe needed).
+// runReport is ffmpeg's header report of a file (ffmpeg -i with no output), which lists its
+// length, streams, sizes and rotation; no ffprobe needed. ffmpeg exits non-zero without an
+// output file, so only the text matters.
+func runReport(ctx context.Context, ffmpeg, path string) ([]byte, error) {
+	return exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-i", path).CombinedOutput()
+}
+
+// probeSeconds reads a file's length from ffmpeg's own header report.
 func (a *Assembler) probeSeconds(ctx context.Context, path string) (float64, error) {
-	b, _ := exec.CommandContext(ctx, a.ffmpeg, "-hide_banner", "-i", path).CombinedOutput()
+	b, _ := runReport(ctx, a.ffmpeg, path)
 	m := durationRe.FindSubmatch(b)
 	if m == nil {
 		return 0, fmt.Errorf("media: the video length could not be read")

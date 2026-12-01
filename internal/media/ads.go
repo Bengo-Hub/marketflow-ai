@@ -240,6 +240,14 @@ func (a *Ads) WithFrames(store Store, posters *Posters) *Ads {
 // NewAds builds the ad pipeline with the default audio settings; sound cues and music use the
 // voices' keys and store.
 // Reframe stores a copy of a finished ad in another format (Assembler.Reframe).
+// Transcode encodes an owner's uploaded video for delivery (Assembler.Transcode).
+func (a *Ads) Transcode(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, sourceKey string, encode *EncodeProfile) (*MediaResult, error) {
+	if a == nil || a.asm == nil {
+		return nil, ErrNoFFmpeg
+	}
+	return a.asm.Transcode(ctx, tenantID, versionID, sourceURL, sourceKey, encode)
+}
+
 func (a *Ads) Reframe(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, format string, encode *EncodeProfile, maxBytes int64) (*MediaResult, error) {
 	if a == nil || a.asm == nil {
 		return nil, ErrNoFFmpeg

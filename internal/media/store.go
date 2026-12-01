@@ -120,6 +120,14 @@ func (o ObjectStore) Exists(ctx context.Context, key string) bool {
 	return err == nil && ok
 }
 
+// DeleteKey implements SourceDeleter: an uploaded original goes once its copy is stored.
+func (o ObjectStore) DeleteKey(ctx context.Context, key string) error {
+	if o.S == nil || !o.S.Enabled() || key == "" {
+		return nil
+	}
+	return o.S.Delete(ctx, key)
+}
+
 // Copy implements SceneFiles: the file at key, which must be this tenant's, streamed to a
 // sibling key named name (same media type and folder, same extension).
 func (o ObjectStore) Copy(ctx context.Context, tenantID uuid.UUID, key, name string) (string, string, error) {

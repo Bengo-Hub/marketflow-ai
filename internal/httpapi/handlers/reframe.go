@@ -20,6 +20,43 @@ type reframeRequest struct {
 	MaxBytes int64 `json:"max_bytes,omitempty"`
 }
 
+type transcodeRequest struct {
+	TenantID  string               `json:"tenant_id"`
+	VersionID string               `json:"version_id"`
+	SourceURL string               `json:"source_url"`
+	SourceKey string               `json:"source_key"`
+	Encode    *media.EncodeProfile `json:"encode,omitempty"`
+}
+
+// Transcode handles POST /api/v1/internal/creative/transcode (service key): an owner's uploaded
+// video encoded for delivery as a media job of its version (media.Assembler.Transcode). The job
+// is the version's own, so marketflow-api's job callback and poll settle it like any render.
+// Local ffmpeg; nothing is charged. The original is deleted once the copy is stored.
+func (h *OSHandler) Transcode(w http.ResponseWriter, r *http.Request) {
+	if h.ads == nil || !h.jobs.Ready() {
+		writeError(w, http.StatusServiceUnavailable, "video is not available on this server yet")
+		return
+	}
+	var req transcodeRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	tid, err := uuid.Parse(req.TenantID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "tenant_id must be a UUID")
+		return
+	}
+	if _, err := uuid.Parse(req.VersionID); err != nil {
+		writeError(w, http.StatusBadRequest, "version_id must be a UUID")
+		return
+	}
+	h.startJob(w, r, tid, req.VersionID, false, nil, "upload",
+		func(ctx context.Context) (*media.MediaResult, error) {
+			return h.ads.Transcode(ctx, tid, req.VersionID, req.SourceURL, req.SourceKey, req.Encode)
+		})
+}
+
 // Reframe handles POST /api/v1/internal/creative/reframe (service key): a finished ad copied into
 // another format for a platform that needs another shape (media.Assembler.Reframe). It runs as a
 // media job (owner 2026-11-29: heavy media never on a held request): the first call starts it and

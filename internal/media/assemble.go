@@ -109,6 +109,8 @@ type Assembler struct {
 	logger *zap.Logger
 	// threads is MF_MEDIA_FFMPEG_THREADS, the encoder threads per run (0: ffmpeg's choice).
 	threads int
+	// uploadMax is the longest uploaded video accepted, in seconds (transcode.go).
+	uploadMax int
 }
 
 // WithThreads caps the encoder threads of every ffmpeg run (0 keeps ffmpeg's choice).
