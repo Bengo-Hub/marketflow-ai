@@ -453,7 +453,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	osHandler.WithGate(assistgate.New(decider)).WithSessions(sessionService).
 		// Vera's own answers use the chat page's free daily allowance; team work costs credits
 		// (owner 2026-12-01).
-		WithChatAllowance(chatHandler.FreeTurnLeft, chatHandler.CountChatTurn)
+		WithChatAllowance(chatHandler.FreeTurnLeft, chatHandler.CountChatTurn).
+		// "Describe your agent" drafts an agent on the nano class (agent_draft.go).
+		WithRouter(modelRouter)
 	// Kept media turns, WhatsApp approval codes and make-media (Sprint 15 #134/#138, Sprint 17):
 	// MF_OS_RUN_TTL, MF_OS_APPROVAL_CODE_TTL and MF_OS_APPROVAL_CODE_ATTEMPTS, defaults in osrun;
 	// MF_OS_OTP_CREDIT_THRESHOLD and MF_OS_OTP_TTL for the one-time code above a spend, and
@@ -680,6 +682,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			r.Use(mw.PublicChatLimits(ratelimit.NewLimiter(redisClient, logger, "marketflow-ai-os"), sessionService.ResolveTenantID, 30, 120, 0))
 			r.Post("/ask", osHandler.Ask)
 			r.Post("/optimize", osHandler.Optimize)
+			r.Post("/agent-draft", osHandler.AgentDraft)
 			// "Generate with AI" for one profile or brand-context field (free model tier).
 			r.Post("/field-suggest", osHandler.FieldSuggest)
 			r.Post("/plan/quote", osHandler.Quote)

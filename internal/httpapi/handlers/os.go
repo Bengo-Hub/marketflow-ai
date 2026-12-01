@@ -35,7 +35,9 @@ import (
 type OSHandler struct {
 	// chatFree, when set, lets Vera's own answers use the free chat allowance (WithChatAllowance).
 	chatFree *chatAllowance
-	runtime  *team.Runtime
+	// router serves small drafting calls (agent_draft.go); nil turns them off.
+	router  *llm.Router
+	runtime *team.Runtime
 	opt      *promptopt.Optimizer
 	lib      *library.Library
 	source   team.ContextSource
