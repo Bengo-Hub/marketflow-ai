@@ -7,6 +7,7 @@ package chatallowance
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,12 +24,18 @@ const (
 // paid from the first one.
 const NoFreeTurns = -1
 
-// PlanFreeTurns is the free turns a day to pass for a business: its plan's chat_turns_daily, or
-// NoFreeTurns when it has a plan that includes none (PowerSuite Basic: chat is paid from bought
-// credits, owner 2026-11-14), or 0 (the default) when its plan is unknown. The platform owner's
-// own tenant is exempt from AI charges, so its turns are never charged anyway.
+// Unlimited passed as freePerDay means every turn is free: the platform owner's own tenant, and a
+// plan whose chat_turns_daily is -1 (owner, 2026-12-01).
+const Unlimited = math.MaxInt32
+
+// PlanFreeTurns is the free turns a day to pass for a business: Unlimited for the platform
+// owner's tenant (exempt) or a plan that sets chat_turns_daily to -1, the plan's own number when
+// it sets one, NoFreeTurns when it has a plan that includes none (PowerSuite Basic: chat is paid
+// from bought credits, owner 2026-11-14), or 0 (the default) when its plan is unknown.
 func PlanFreeTurns(hasPlan, exempt bool, chatTurnsDaily int) int {
 	switch {
+	case exempt || chatTurnsDaily < 0:
+		return Unlimited
 	case chatTurnsDaily > 0:
 		return chatTurnsDaily
 	case hasPlan && !exempt:
@@ -95,7 +102,12 @@ type Status struct {
 	FreeLeft       int64     `json:"free_turns_left"`
 	TurnsPerCredit int64     `json:"turns_per_credit"`
 	ResetsAt       time.Time `json:"resets_at"`
+	// Unlimited means every turn is free; FreePerDay and FreeLeft then read -1.
+	Unlimited bool `json:"unlimited,omitempty"`
 }
+
+// HasFreeTurn reports whether the next turn today is still free.
+func (s Status) HasFreeTurn() bool { return s.Unlimited || s.FreeLeft > 0 }
 
 // Status reads today's count without counting a turn. The day is a UTC day, so it resets at
 // midnight UTC (03:00 in Nairobi). Without Redis the count reads as zero.
@@ -117,6 +129,10 @@ func (a *Allowance) Status(ctx context.Context, tenantID uuid.UUID, now time.Tim
 		if n, err := a.rdb.Get(ctx, key).Int64(); err == nil {
 			st.UsedToday = n
 		}
+	}
+	if freePerDay >= Unlimited {
+		st.Unlimited, st.FreePerDay, st.FreeLeft = true, -1, -1
+		return st
 	}
 	st.FreeLeft = max(0, st.FreePerDay-st.UsedToday)
 	return st

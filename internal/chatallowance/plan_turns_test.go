@@ -20,7 +20,9 @@ func TestPlanFreeTurns(t *testing.T) {
 	}{
 		{"plan sets turns", true, false, 60, 60},
 		{"plan sets none", true, false, 0, NoFreeTurns},
-		{"platform owner", true, true, 0, 0},
+		// Owner, 2026-12-01: the platform owner gets everything, and a plan's -1 means unlimited.
+		{"platform owner", true, true, 0, Unlimited},
+		{"plan unlimited", true, false, -1, Unlimited},
 		{"plan unknown", false, false, 0, 0},
 	}
 	for _, c := range cases {
@@ -49,5 +51,25 @@ func TestNoFreeTurnsChargesFromTheFirstTurn(t *testing.T) {
 	}
 	if st := a.Status(ctx, tid, day, NoFreeTurns); st.FreePerDay != 0 || st.FreeLeft != 0 {
 		t.Fatalf("status with no free turns: %+v", st)
+	}
+}
+
+func TestUnlimitedTurnsAreNeverCharged(t *testing.T) {
+	mr := miniredis.RunT(t)
+	a := New(redis.NewClient(&redis.Options{Addr: mr.Addr()}), "mf", DefaultFreePerDay, 5)
+	ctx := context.Background()
+	tid := uuid.New()
+	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	for i := 0; i < DefaultFreePerDay+20; i++ {
+		if a.NeedsCreditFor(ctx, tid, day, Unlimited) {
+			t.Fatalf("turn %d of an unlimited plan was charged", i+1)
+		}
+	}
+	st := a.Status(ctx, tid, day, Unlimited)
+	if !st.Unlimited || st.FreePerDay != -1 || st.FreeLeft != -1 || !st.HasFreeTurn() || st.UsedToday != int64(DefaultFreePerDay+20) {
+		t.Fatalf("status of an unlimited plan: %+v", st)
+	}
+	if st := a.Status(ctx, tid, day, 10); st.Unlimited || st.HasFreeTurn() {
+		t.Fatalf("a used-up allowance has no free turn: %+v", st)
 	}
 }

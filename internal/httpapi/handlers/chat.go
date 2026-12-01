@@ -80,7 +80,7 @@ func (h *ChatHandler) FreeTurnLeft(ctx context.Context, tenantID uuid.UUID) bool
 	if h.planTurns != nil {
 		free = h.planTurns(ctx, tenantID)
 	}
-	return h.allowance.Status(ctx, tenantID, time.Now(), free).FreeLeft > 0
+	return h.allowance.Status(ctx, tenantID, time.Now(), free).HasFreeTurn()
 }
 
 // CountChatTurn counts one chat turn against the allowance and reports whether it is free (inside
