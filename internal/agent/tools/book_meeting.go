@@ -30,6 +30,7 @@ import (
 type BookMeeting struct {
 	apiBaseURL string
 	apiKey     string
+	serviceKey string
 	http       *http.Client
 	logger     *zap.Logger
 }
@@ -38,6 +39,9 @@ type BookMeeting struct {
 type BookMeetingConfig struct {
 	APIBaseURL string
 	APIKey     string
+	// ServiceKey is the shared INTERNAL_SERVICE_KEY: the visitor's lead is captured through
+	// marketflow-api /api/v1/internal/leads before the call is booked. Empty skips the capture.
+	ServiceKey string
 	Logger     *zap.Logger
 }
 
@@ -45,6 +49,7 @@ func NewBookMeeting(cfg BookMeetingConfig) *BookMeeting {
 	return &BookMeeting{
 		apiBaseURL: strings.TrimSuffix(cfg.APIBaseURL, "/"),
 		apiKey:     cfg.APIKey,
+		serviceKey: cfg.ServiceKey,
 		http:       serviceHTTP(15 * time.Second),
 		logger:     cfg.Logger.Named("tool.book_meeting"),
 	}
@@ -53,7 +58,7 @@ func NewBookMeeting(cfg BookMeetingConfig) *BookMeeting {
 func (*BookMeeting) Name() string { return "book_meeting" }
 
 func (*BookMeeting) Description() string {
-	return "Books a meeting with the FBO for the lead. The meeting is created in marketflow-api and pushed to the tenant's Google Calendar (if linked). A Google Meet link is generated automatically unless meeting_url is provided. Call this when the user asks to schedule a call / demo / consultation and you have collected: their email, name, a desired start datetime (ISO 8601), and the meeting topic."
+	return "Books a meeting with the FBO for the lead. The meeting is created in marketflow-api and pushed to the tenant's Google Calendar (if linked). A Google Meet link is generated automatically unless meeting_url is provided. Call this when the user asks to schedule a call / demo / consultation and you have collected: their email AND phone number (both required: ask for whichever is missing before calling), name, a desired start datetime (ISO 8601), and the meeting topic."
 }
 
 func (*BookMeeting) Schema() map[string]any {
@@ -63,6 +68,10 @@ func (*BookMeeting) Schema() map[string]any {
 			"attendee_email": map[string]any{
 				"type":        "string",
 				"description": "Lead's email address for the calendar invite",
+			},
+			"attendee_phone": map[string]any{
+				"type":        "string",
+				"description": "Lead's phone number as they typed it, Kenyan (0712 345 678) or international (+254 712 345 678). Required: ask for it before booking.",
 			},
 			"attendee_name": map[string]any{
 				"type":        "string",
@@ -95,7 +104,7 @@ func (*BookMeeting) Schema() map[string]any {
 				"description": "Optional MarketFlow lead UUID to attach the meeting to",
 			},
 		},
-		"required": []string{"attendee_email", "starts_at"},
+		"required": []string{"attendee_email", "attendee_phone", "starts_at"},
 	}
 }
 
@@ -110,6 +119,7 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 	var args struct {
 		AttendeeEmail   string `json:"attendee_email"`
 		AttendeeName    string `json:"attendee_name"`
+		AttendeePhone   string `json:"attendee_phone"`
 		StartsAt        string `json:"starts_at"`
 		DurationMinutes int    `json:"duration_minutes"`
 		MeetingType     string `json:"meeting_type"`
@@ -126,8 +136,23 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 	if msg := checkBooking(ctx, args.AttendeeEmail, args.StartsAt, &args.DurationMinutes, &args.MeetingType, time.Now()); msg != "" {
 		return fmt.Sprintf(`{"error":%q}`, msg), nil
 	}
+	// Email AND phone on every booking (owner, 2026-12-01).
+	if msg := checkPhone(ctx, args.AttendeePhone); msg != "" {
+		return fmt.Sprintf(`{"error":%q}`, msg), nil
+	}
 	starts, _ := time.Parse(time.RFC3339, args.StartsAt)
 	args.Notes = trimText(args.Notes, 500)
+
+	// The visitor becomes a lead through marketflow-api's one capture path first (attribution,
+	// lead.created, alerts, conversions), and the meeting is booked on that lead, which
+	// marketflow-api then qualifies like a booking page lead.
+	if args.LeadID == "" {
+		id, refused := t.captureLead(ctx, tenantID, args.AttendeeEmail, args.AttendeePhone, args.AttendeeName, args.Reason)
+		if refused != "" {
+			return fmt.Sprintf(`{"error":%q}`, refused), nil
+		}
+		args.LeadID = id
+	}
 
 	body := map[string]any{
 		"scheduled_at":     starts.UTC().Format(time.RFC3339),
@@ -154,13 +179,17 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 
 	// Where the visitor came from (the widget's page tags), kept on the meeting like a funnel
 	// lead's attribution.
-	if a := AttributionFrom(ctx); len(a) > 0 {
-		md := map[string]any{"source": "assistant"}
-		for k, v := range a {
-			md[k] = v
-		}
-		body["metadata"] = md
+	// "source": "assistant" marks a call a visitor booked (marketflow-api's booking alert tells the
+	// team about those); a signed-in person booking for a lead is "assistant_team".
+	src := "assistant"
+	if a, ok := guardrail.ActorFrom(ctx); ok && a.Origin != guardrail.OriginPublic {
+		src = "assistant_team"
 	}
+	md := map[string]any{"source": src}
+	for k, v := range AttributionFrom(ctx) {
+		md[k] = v
+	}
+	body["metadata"] = md
 
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
@@ -191,12 +220,12 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 	var m map[string]any
 	_ = json.Unmarshal(respBody, &m)
 	summary := map[string]any{
-		"success":        true,
-		"meeting_id":     m["id"],
-		"scheduled_at":   m["scheduled_at"],
-		"meeting_url":    m["meeting_url"],
-		"calendar_link":  m["google_event_link"],
-		"duration_mins":  m["duration_minutes"],
+		"success":       true,
+		"meeting_id":    m["id"],
+		"scheduled_at":  m["scheduled_at"],
+		"meeting_url":   m["meeting_url"],
+		"calendar_link": m["google_event_link"],
+		"duration_mins": m["duration_minutes"],
 	}
 	out, _ := json.Marshal(summary)
 	t.logger.Info("meeting booked via agent tool", zap.String("tenant", tenantID.String()))
@@ -246,4 +275,135 @@ func checkBooking(ctx context.Context, email, startsAt string, duration *int, me
 		return "meeting_type must be product_demo, business_opportunity, follow_up or onboarding"
 	}
 	return ""
+}
+
+// checkPhone is the phone rule of a booking: required, a Kenyan (0712 345 678) or international
+// (+254 712 345 678) number, and on the public widget one the visitor typed (its digits appear in
+// what they wrote), like the email. It returns a message for the model, "" when fine.
+func checkPhone(ctx context.Context, phone string) string {
+	phone = strings.TrimSpace(phone)
+	if phone == "" {
+		return "ask the visitor for their phone number: a booking needs both their email and phone number"
+	}
+	if !validPhone(phone) {
+		return "attendee_phone is not a valid phone number; ask the visitor for it again, like 0712 345 678 or +254 712 345 678"
+	}
+	if a, ok := guardrail.ActorFrom(ctx); ok && a.Origin == guardrail.OriginPublic {
+		d := phoneDigits(phone)
+		if len(d) > 9 {
+			d = d[len(d)-9:]
+		}
+		if !strings.Contains(phoneDigits(a.Said), d) {
+			return "ask the visitor to type the phone number to reach them on"
+		}
+	}
+	return ""
+}
+
+// validPhone matches marketflow-api's leads.ValidPhone: digits with optional spaces, dashes,
+// dots and brackets and a leading +; a local number starting with 0 has 10 digits, any other
+// 9 to 15.
+func validPhone(p string) bool {
+	plus := strings.HasPrefix(p, "+")
+	if plus {
+		p = p[1:]
+	}
+	digits, first := 0, rune(0)
+	for _, r := range p {
+		switch {
+		case r >= '0' && r <= '9':
+			if digits == 0 {
+				first = r
+			}
+			digits++
+		case r == ' ' || r == '-' || r == '.' || r == '(' || r == ')':
+		default:
+			return false
+		}
+	}
+	if !plus && first == '0' {
+		return digits == 10
+	}
+	return digits >= 9 && digits <= 15
+}
+
+func phoneDigits(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// captureLead saves the visitor as a lead through marketflow-api's capture path
+// (POST /api/v1/internal/leads, require_contact) and returns its id. refused is the message for
+// the model when marketflow-api turned the details down (400); any other failure is logged and the
+// call is still booked without a lead id, because the visitor asked for the call.
+func (t *BookMeeting) captureLead(ctx context.Context, tenantID uuid.UUID, email, phone, name, reason string) (id, refused string) {
+	if t.serviceKey == "" {
+		return "", ""
+	}
+	body := map[string]any{
+		"service_origin":  "marketflow-ai",
+		"source":          "assistant_booking",
+		"email":           strings.TrimSpace(email),
+		"phone":           strings.TrimSpace(phone),
+		"require_contact": true,
+	}
+	if n := strings.TrimSpace(name); n != "" {
+		first, last, _ := strings.Cut(n, " ")
+		body["first_name"] = first
+		if last = strings.TrimSpace(last); last != "" {
+			body["last_name"] = last
+		}
+	}
+	if r := strings.TrimSpace(reason); r != "" && reasonKeyRe.MatchString(r) {
+		body["interest"] = strings.ReplaceAll(r, "_", " ")
+	}
+	md := map[string]any{"captured_via": "assistant_book_meeting"}
+	for k, v := range AttributionFrom(ctx) {
+		md[k] = v
+	}
+	body["metadata"] = md
+	payload, _ := json.Marshal(body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.apiBaseURL+"/api/v1/internal/leads", bytes.NewReader(payload))
+	if err != nil {
+		return "", ""
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-Key", t.serviceKey)
+	req.Header.Set("X-Tenant-ID", tenantID.String())
+	resp, err := t.http.Do(req)
+	if err != nil {
+		t.logger.Warn("book_meeting lead capture failed", zap.Error(err))
+		return "", ""
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	var out struct {
+		Lead *struct {
+			ID string `json:"id"`
+		} `json:"lead"`
+		Message string `json:"error"` // marketflow-api puts the plain message under "error", the code under "code"
+	}
+	_ = json.Unmarshal(raw, &out)
+	if resp.StatusCode == http.StatusBadRequest {
+		msg := out.Message
+		if msg == "" {
+			msg = "the email or phone number was not accepted"
+		}
+		return "", "ask the visitor again: " + msg
+	}
+	if resp.StatusCode >= 300 {
+		t.logger.Warn("book_meeting lead capture refused", zap.Int("status", resp.StatusCode))
+		return "", ""
+	}
+	if out.Lead != nil {
+		if _, err := uuid.Parse(out.Lead.ID); err == nil {
+			return out.Lead.ID, ""
+		}
+	}
+	return "", ""
 }

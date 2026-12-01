@@ -56,7 +56,7 @@ The model proposes; code decides.
   - Launching an ad and publishing a page stay human actions. Automatic custom agents never get either tool.
 - **Bounded arguments.**
   - `create_deal`: ids must be UUIDs, the value is bounded.
-  - `book_meeting`: the time must fall in the next 90 days; length and type come from fixed lists.
+  - `book_meeting`: the time must fall in the next 90 days; length and type come from fixed lists. It needs both an email and a phone number (owner, 2026-12-01); on the public widget each must be one the visitor typed. The visitor is captured as a lead through marketflow-api `/api/v1/internal/leads` with `require_contact` before the call is booked on that lead.
   - On the public widget, a booking goes only to an email the visitor typed. An address found in a web page is refused.
   - `generate_links` takes the distributor id, store and (for the public) the WhatsApp number from the tenant's own profile, never from the model.
 - **Money paths keep their codes.**

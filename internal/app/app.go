@@ -259,6 +259,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 				agenttools.NewBookMeeting(agenttools.BookMeetingConfig{
 					APIBaseURL: cfg.AI.MarketFlowAPIURL,
 					APIKey:     cfg.AI.MarketFlowAPIKey,
+					// The visitor's lead is captured through /internal/leads before booking.
+					ServiceKey: cfg.App.InternalServiceKey,
 					Logger:     logger,
 				}),
 				// The business's booking reasons and free times, read before book_meeting.
