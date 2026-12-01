@@ -74,6 +74,16 @@ var FieldSpecs = map[string]FieldSpec{
 	"post_hashtags": {Label: "Hashtags", Ask: "hashtags for a social post about the offer in the form: each starts with #, has no spaces, mixes " +
 		"one or two about the product or service, one about the place (town or country) and one about the buyer's interest; plain words people " +
 		"search, never a competitor's name or a trademark that is not the business's own, never a health or income claim", MaxChars: 40, MaxItems: 8},
+	// Performance Max search themes for one offering (marketflow-api adsetup/themes.go, owner
+	// 2026-12-01): the phrases buyers type into Google, never the product's own brand name. The api
+	// ranks them by Keyword Planner's monthly searches and drops avoided words.
+	"search_theme": {Label: "Search themes", Ask: "Google search themes for the one offering in the form (FORM offer and FORM description): " +
+		"the phrases a buyer in this market really types into Google when looking for this kind of product or service. Use the category and " +
+		"the problem it solves (for example accounting software, invoicing software, weighbridge software, axle load management, point of sale system), " +
+		"mix short popular phrases with specific longer ones, and use the words the knowledge base and the market give. Start with any FORM " +
+		"search_terms. Never the offering's brand name alone, never a page or menu word (pricing, about, login, careers), never a word in FORM " +
+		"avoid_words, never a phrase about a different kind of product than the description, never a competitor's name, no superlatives " +
+		"(best, cheapest), no place names (they are added later)", MaxChars: 80, MaxItems: 15},
 	"banned_claims": {Label: "Claims never to make", Ask: "claims this kind of business must never make in ads (for example health cures or guaranteed income), one per line", MaxChars: 120, MaxItems: 6},
 	// The social inbox's automatic answer (Sprint 22), written as the Content Creator would. The
 	// owner edits it and switching the automatic reply on with it is the approval.
@@ -112,7 +122,8 @@ Plain, warm, specific language. No emojis and no em dashes. No hashtags unless t
 // adFields are the fields written for ads and posts: they also get the market (winning ads,
 // complaints) and the owner's own knowledge base, market research included (an owner-side
 // caller only, never the public assistant).
-var adFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true}
+var adFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true,
+	"search_theme": true}
 
 // SuggestField generates one field.
 func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*FieldSuggestion, error) {

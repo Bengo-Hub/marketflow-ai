@@ -123,3 +123,24 @@ func TestSuggestLearningsFromCompetitors(t *testing.T) {
 		t.Fatal("competitor names must not reach the ad writers")
 	}
 }
+
+// Search themes for one offering (owner, 2026-12-01): the prompt carries the offering's own
+// description and its avoided words, and asks for what buyers search, not the brand name.
+func TestSuggestSearchThemes(t *testing.T) {
+	var gotSystem, gotUser string
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(system, user string) string {
+		gotSystem, gotUser = system, user
+		return `{"items":["weighbridge software","axle load management system","portable axle weighing scales"]}`
+	}, nil)
+	out, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "search_theme",
+		Form: map[string]string{"offer": "TruLoad", "description": "Axle-load management with portable weighing and weighbridges", "avoid_words": "books"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Items) != 3 || out.Items[0] != "weighbridge software" {
+		t.Fatalf("themes: %+v", out)
+	}
+	if !strings.Contains(gotSystem, "brand name alone") || !strings.Contains(gotUser, "Axle-load management") || !strings.Contains(gotUser, "avoid_words: books") {
+		t.Fatalf("prompt:\nSYSTEM %s\nUSER %s", gotSystem, gotUser)
+	}
+}

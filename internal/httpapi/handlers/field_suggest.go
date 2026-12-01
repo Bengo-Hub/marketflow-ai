@@ -45,7 +45,8 @@ func (h *OSHandler) FieldSuggest(w http.ResponseWriter, r *http.Request) {
 
 // internalFields are the fields marketflow-api's worker may ask for with the service key: the ad
 // material the auto-optimiser adds and the hashtags a post is tuned with.
-var internalFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true}
+var internalFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true,
+	"search_theme": true}
 
 // InternalFieldSuggest handles POST /api/v1/internal/os/field-suggest (service key) for a named
 // tenant: the same free-tier writer and checks as FieldSuggest, for the auto-optimiser and post
