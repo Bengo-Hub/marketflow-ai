@@ -273,6 +273,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 				agenttools.NewGenerateLinks(logger, profileTool),
 				agenttools.NewCreateCampaign(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger),
 				agenttools.NewCreateFunnel(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger),
+				// Sprint 20 #83: campaign figures (read only) for custom agents.
+				agenttools.NewGetCampaignInsights(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger),
 				agenttools.NewCalculateCost(registrySource.Get, logger),
 				// Sprint 10: CRM agent tools
 				agenttools.NewCreateDeal(agenttools.CreateDealConfig{
@@ -326,6 +328,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 				}),
 				meetingPrep,
 			)
+			// Sprint 20 #83: tools that only save a proposal a person approves in the portal.
+			tools = append(tools, agenttools.NewProposalTools(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger)...)
 			// search_images ran on Google's Custom Search JSON API, which shuts down on
 			// 2027-01-01, so it went with that API; product photos come from the catalogue.
 		} else {
@@ -706,6 +710,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/triage", triageHandler.Triage)
 		r.Post("/os/daily-brief", osHandler.DailyBrief)
 		r.Post("/os/meeting-prep", osHandler.MeetingPrep)
+		// A content_planner agent's weekly calendar (Sprint 20 #84); it only plans.
+		r.Post("/os/content-calendar", osHandler.InternalContentCalendar)
 		// Ad material for the auto-optimiser and hashtags for post tuning (free class, owner 2026-11-30).
 		r.Post("/os/field-suggest", osHandler.InternalFieldSuggest)
 		r.Post("/os/whatsapp-ask", osHandler.WhatsAppAsk)

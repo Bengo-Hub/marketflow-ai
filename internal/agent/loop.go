@@ -34,6 +34,14 @@ var publicTools = map[string]bool{
 	"check_availability":   true, // read only: the business's own booking reasons and free times
 }
 
+// agentRunOnly are the proposal tools (Sprint 20 #83): only a custom agent run whose
+// allowed_tools name them may call them, never the portal chat or WhatsApp, which have no
+// AllowedTools of their own.
+var agentRunOnly = map[string]bool{
+	"generate_ad_brief": true, "generate_script": true, "render_creative": true,
+	"schedule_publish": true, "launch_campaign": true, "pause_campaign": true,
+}
+
 // PublicTool reports whether the public widget may call a tool.
 func PublicTool(name string) bool { return publicTools[name] }
 
@@ -56,6 +64,9 @@ func (l *Loop) allowedFor(in Input) map[string]bool {
 			continue
 		}
 		if restrict != nil && !restrict[name] {
+			continue
+		}
+		if restrict == nil && agentRunOnly[name] {
 			continue
 		}
 		out[name] = true

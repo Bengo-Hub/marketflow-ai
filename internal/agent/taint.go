@@ -18,6 +18,14 @@ var writingTools = map[string]bool{
 	"create_ticket":       true,
 	"request_integration": true,
 	"book_meeting":        true,
+	// Proposal tools only save a proposal a person approves, but an injected instruction must not
+	// fill the owner's approval list either.
+	"generate_ad_brief": true,
+	"generate_script":   true,
+	"render_creative":   true,
+	"schedule_publish":  true,
+	"launch_campaign":   true,
+	"pause_campaign":    true,
 }
 
 // taintingTools return text written by people outside the business: search results, CRM notes

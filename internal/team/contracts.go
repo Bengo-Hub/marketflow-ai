@@ -116,6 +116,9 @@ type CalendarItem struct {
 	Hook        string `json:"hook"`
 	CTA         string `json:"cta"`
 	AdCandidate bool   `json:"ad_candidate"`
+	// Offering names the catalogue item a promotional slot is about (Sprint 20 #84): an approved
+	// calendar hands its ad candidates to an ad autopilot by this name. Empty for other slots.
+	Offering string `json:"offering,omitempty"`
 }
 
 // ContentCalendar is the content_calendar contract.
@@ -157,7 +160,7 @@ var contractShapes = map[string]string{
 	"video_script":     `{"format":"","approach":"","hooks":["","",""],"scenes":[{"id":"s1","duration_s":3,"shot":"presenter|product_clip|owner_footage|end_card|b_roll","asset":1,"visual":"","setting":"","voiceover":"","caption":"","sfx":"","speaker":"male|female|"}],"cta":"","mood":"","actor":"","strategy":{"pattern":"","flip":"","fix":"","hypothesis":""}}`,
 	"poster_brief":     `{"headline":"","subline":"","cta":"","layout":"","image_prompt":"","sizes":["1080x1080","1080x1350","1080x1920"]}`,
 	"social_posts":     `{"posts":[{"platform":"","hook":"","text":"","visual":""}]}`,
-	"content_calendar": `{"pillars":[""],"items":[{"day":"","platform":"","pillar":"","format":"","hook":"","cta":"","ad_candidate":false}]}`,
+	"content_calendar": `{"pillars":[""],"items":[{"day":"","platform":"","pillar":"","format":"","hook":"","cta":"","ad_candidate":false,"offering":""}]}`,
 	"brand_context":    `{"positioning":"","audience":[""],"offers":[""],"proof":[""],"voice":"","voice_examples":[""],"banned_claims":[""],"learnings":[]}`,
 	"setting_brief":    `{"home_base":{"place":"","neighbourhood":"","vibe":"","people":"","props":""},"look":"","settings":[{"key":"","place":"","neighbourhood":"","vibe":"","people":"","props":"","fits":"presenter|product|b_roll|end_card"}]}`,
 	"review_findings":  `{"findings":[{"quote":"","issue":"","severity":"high|review|low","fix":""}],"verdict":""}`,

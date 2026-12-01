@@ -15,6 +15,7 @@ import (
 	"github.com/Bengo-Hub/httpware"
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-ai/internal/agent"
+	"github.com/bengobox/marketflow-ai/internal/agent/tools"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
 	"github.com/bengobox/marketflow-ai/internal/library"
 	"github.com/bengobox/marketflow-ai/internal/llm"
@@ -687,6 +688,8 @@ func (h *OSHandler) AgentRun(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	allowed := agentRunTools(req.AllowedTools)
 	ctx = guardrail.WithActor(ctx, guardrail.Actor{Origin: guardrail.OriginAgentRun})
+	// The proposal tools save their proposal against this run (Sprint 20 #83).
+	ctx = tools.WithRunID(ctx, req.RunID)
 	res, err := h.agent.Run(ctx, agent.Input{
 		TenantID:     tenantID,
 		SystemPrompt: system,

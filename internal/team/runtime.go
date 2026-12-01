@@ -212,6 +212,7 @@ var readOnlyTools = map[string]bool{
 	"kb_search": true, "get_product": true, "get_faq": true, "get_compliance_rules": true,
 	"web_search": true, "search_images": true, "generate_links": true, "query_service_data": true,
 	"calculate_ad_cost": true, "check_integrations": true, "get_contact_360": true, "meeting_prep": true,
+	"get_campaign_insights": true,
 }
 
 // New builds a Runtime.
