@@ -152,6 +152,16 @@ func (t *BookMeeting) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON s
 		body["reason"] = r
 	}
 
+	// Where the visitor came from (the widget's page tags), kept on the meeting like a funnel
+	// lead's attribution.
+	if a := AttributionFrom(ctx); len(a) > 0 {
+		md := map[string]any{"source": "assistant"}
+		for k, v := range a {
+			md[k] = v
+		}
+		body["metadata"] = md
+	}
+
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		t.apiBaseURL+"/api/v1/meetings", bytes.NewReader(payload))

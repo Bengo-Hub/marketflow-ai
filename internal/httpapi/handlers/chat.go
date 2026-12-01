@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/bengobox/marketflow-ai/internal/agent/tools"
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/chatallowance"
 	"github.com/bengobox/marketflow-ai/internal/compliance"
@@ -231,6 +232,9 @@ type chatRequest struct {
 	SessionID    string `json:"session_id"`
 	Stream       bool   `json:"stream"`
 	BusinessType string `json:"business_type"` // a compliance business type key, "cafe", "codevertex" or "" (auto-detect); the tenant's own type wins
+	// Attribution is the visit's utm_* tags and ad click ids (the public widget); a meeting the
+	// assistant books keeps them (tools.WithAttribution).
+	Attribution map[string]string `json:"attribution,omitempty"`
 }
 
 // Chat handles POST /api/v1/chat
@@ -328,6 +332,8 @@ func (h *ChatHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The visit's attribution reaches the tools (a meeting the assistant books keeps it).
+	r = r.WithContext(tools.WithAttribution(r.Context(), req.Attribution))
 	// Every model call of this message is metered, so a refund is only given when
 	// no paid model was used (see refundable).
 	meter := &llm.Meter{}
