@@ -156,6 +156,10 @@ type scriptRequest struct {
 	ActorPrompt string `json:"actor_prompt"`
 	// Series is the ad's place in a teaser series (owner, 2026-11-30); nil for a single ad.
 	Series *team.SeriesPart `json:"series,omitempty"`
+	// Tactics are the marketing moves the owner chose (team.Tactics keys); Remix is the structure
+	// and style of a working ad to follow (owner, 2026-12-02).
+	Tactics []string         `json:"tactics,omitempty"`
+	Remix   *team.RemixStyle `json:"remix,omitempty"`
 }
 
 // Script handles POST /api/v1/internal/creative/script (service key): the
@@ -210,7 +214,8 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		Presenter:   req.Kind == media.AdPresenter || req.Kind == media.AdPresenterPremium,
 		BrandPhotos: req.BrandPhotos, ActorNameStyle: req.ActorNameStyle, ActorNames: req.ActorNames,
 		Delivery: req.Delivery, Approach: req.Approach, Reviews: req.Reviews, PresenterSpeaker: req.PresenterSpeaker,
-		Place: req.Place, ActorPrompt: req.ActorPrompt, Series: validSeries(req.Series)})
+		Place: req.Place, ActorPrompt: req.ActorPrompt, Series: validSeries(req.Series),
+		Tactics: team.ValidTactics(req.Tactics), Remix: req.Remix})
 	if err != nil {
 		h.refundKey(tenantID, chargeKey)
 		if errors.Is(err, team.ErrScriptBlocked) {

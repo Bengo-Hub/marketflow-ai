@@ -66,6 +66,11 @@ type VideoScriptRequest struct {
 	ActorPrompt string
 	// Series is this ad's place in a teaser series (owner, 2026-11-30); nil for a single ad.
 	Series *SeriesPart
+	// Tactics are the catalogue keys the owner chose for this ad (tactics.go); none lets the
+	// playbook and template choose.
+	Tactics []string
+	// Remix is the structure and style of a working ad to follow (owner, 2026-12-02); nil for none.
+	Remix *RemixStyle
 }
 
 // SeriesPart is one ad of a teaser series: 3 to 5 short linked ads, the offer hidden until the
@@ -339,7 +344,8 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	tpl, note := r.lib.SelectAdTemplate(library.AdCriteria{Key: in.Approach, Kind: in.adKind(),
 		Text: strings.Join([]string{in.Objective, in.Audience, in.Offering}, " "), Has: adFacts(in, tc.MarketingContext)})
 	twoVoice := r.twoVoice[pb.Key] && tpl.TwoVoice
-	task := scriptTask(in) + seriesTask(in.Series, in.Offering) + approachTask(r.lib, tpl, in.Reviews, twoVoice)
+	task := scriptTask(in) + seriesTask(in.Series, in.Offering) + approachTask(r.lib, tpl, in.Reviews, twoVoice) +
+		tacticsTask(in.Tactics) + remixTask(in.Remix)
 	spec := &promptopt.TaskSpec{Playbook: pb.Key, Specialist: m.Key, OptimisedBrief: task, Original: task, Approach: tpl.Key,
 		Entities: promptopt.Entities{Offering: in.Offering, Objective: in.Objective, Audience: in.Audience, Language: in.Language}}
 	// The Strategist places the ad first; its brief reaches the writer as an earlier step.

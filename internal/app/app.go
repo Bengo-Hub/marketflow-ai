@@ -689,6 +689,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			r.Post("/ask", osHandler.Ask)
 			r.Post("/optimize", osHandler.Optimize)
 			r.Post("/agent-draft", osHandler.AgentDraft)
+			// Remix: read a working post's structure and style from its link; the tactics catalogue.
+			r.Post("/remix", osHandler.RemixAnalyze)
+			r.Get("/tactics", osHandler.Tactics)
 			// "Generate with AI" for one profile or brand-context field (free model tier).
 			r.Post("/field-suggest", osHandler.FieldSuggest)
 			r.Post("/plan/quote", osHandler.Quote)
