@@ -19,8 +19,9 @@ type fieldSuggestRequest struct {
 }
 
 // FieldSuggest handles POST /api/v1/os/field-suggest: "Generate with AI" for one field of the
-// public profile or brand context (owner, 2026-11-11). It runs on the free model tier and the
-// OS route's per-user rate limit, so it spends no AI credits; nothing is saved.
+// public profile or brand context (owner, 2026-11-11). It runs on the free model tier and counts
+// against the business's free daily AI allowance, then a credit (takeAITurn, owner 2026-12-02);
+// nothing is saved.
 func (h *OSHandler) FieldSuggest(w http.ResponseWriter, r *http.Request) {
 	tenantID, status, msg := tenantFromAuth(r)
 	if status != 0 {
@@ -38,6 +39,9 @@ func (h *OSHandler) FieldSuggest(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Form) > 30 {
 		writeError(w, http.StatusBadRequest, "too many form fields")
+		return
+	}
+	if !h.takeAITurn(w, r, tenantID, "Generate with AI") {
 		return
 	}
 	h.suggestField(w, r, tenantID, req)

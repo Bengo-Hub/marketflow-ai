@@ -55,7 +55,8 @@ var hhmmRe = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 // AgentDraft handles POST /api/v1/os/agent-draft {text, tools, events}.
 func (h *OSHandler) AgentDraft(w http.ResponseWriter, r *http.Request) {
-	if _, status, msg := tenantFromAuth(r); status != 0 {
+	tenantID, status, msg := tenantFromAuth(r)
+	if status != 0 {
 		writeError(w, status, msg)
 		return
 	}
@@ -75,6 +76,9 @@ func (h *OSHandler) AgentDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	if blocked, reply := guardrail.ScreenInput(req.Text); blocked {
 		writeError(w, http.StatusBadRequest, reply)
+		return
+	}
+	if !h.takeAITurn(w, r, tenantID, "Agent draft") {
 		return
 	}
 	user := "TOOLS: " + strings.Join(req.Tools, ", ") + "\nEVENTS: " + strings.Join(req.Events, ", ") +

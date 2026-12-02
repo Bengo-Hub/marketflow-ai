@@ -67,7 +67,8 @@ Answer with JSON only: {"format":..., "hook_type":..., "pacing":..., "shot_order
 
 // RemixAnalyze handles POST /api/v1/os/remix {url, notes}.
 func (h *OSHandler) RemixAnalyze(w http.ResponseWriter, r *http.Request) {
-	if _, status, msg := tenantFromAuth(r); status != 0 {
+	tenantID, status, msg := tenantFromAuth(r)
+	if status != 0 {
 		writeError(w, status, msg)
 		return
 	}
@@ -92,6 +93,9 @@ func (h *OSHandler) RemixAnalyze(w http.ResponseWriter, r *http.Request) {
 	}
 	if blocked, reply := guardrail.ScreenInput(req.Notes); blocked {
 		writeError(w, http.StatusBadRequest, reply)
+		return
+	}
+	if !h.takeAITurn(w, r, tenantID, "Read an ad to remix") {
 		return
 	}
 	preview, ok := fetchRemixPreview(r.Context(), req.URL)
