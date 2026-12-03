@@ -50,7 +50,7 @@ func (h *PublicFormsHandler) profileConfig(r *http.Request, slug string) widgetC
 	target := h.marketflowURL + "/api/v1/public/profile/" + url.PathEscape(slug)
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
 	if err != nil {
-		return widgetConfig{}
+		return widgetConfig{SiteChat: true}
 	}
 	req.Header.Set("Accept", "application/json")
 	if ip := remoteIP(r); ip != "" {
@@ -59,24 +59,25 @@ func (h *PublicFormsHandler) profileConfig(r *http.Request, slug string) widgetC
 	resp, err := h.http.Do(req)
 	if err != nil {
 		h.logger.Warn("widget config: profile unreachable", zap.String("tenant", slug), zap.Error(err))
-		return widgetConfig{}
+		return widgetConfig{SiteChat: true}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxUpstreamBody))
-		return widgetConfig{}
+		return widgetConfig{SiteChat: true}
 	}
 	var profile struct {
 		WhiteLabel bool   `json:"white_label"`
+		SiteChat   *bool  `json:"site_chat"`
 		Name       string `json:"name"`
 		Metadata   struct {
 			LogoURL string `json:"logo_url"`
 		} `json:"metadata"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxUpstreamBody)).Decode(&profile); err != nil {
-		return widgetConfig{}
+		return widgetConfig{SiteChat: true}
 	}
-	out := widgetConfig{WhiteLabel: profile.WhiteLabel, Name: strings.TrimSpace(profile.Name)}
+	out := widgetConfig{WhiteLabel: profile.WhiteLabel, Name: strings.TrimSpace(profile.Name), SiteChat: profile.SiteChat == nil || *profile.SiteChat}
 	if len([]rune(out.Name)) > 80 {
 		out.Name = string([]rune(out.Name)[:80])
 	}
