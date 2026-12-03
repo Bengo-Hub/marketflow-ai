@@ -221,7 +221,7 @@ func reviewItems(st *Step) []reviewItem {
 	case "poster_brief":
 		var v PosterBrief
 		if json.Unmarshal(st.Output, &v) == nil {
-			items = append(items, reviewItem{id: "poster", text: v.Headline + "\n" + v.Subline + "\n" + v.CTA})
+			items = append(items, reviewItem{id: "poster", text: strings.Join(append([]string{v.Headline, v.Subline, v.CTA}, v.Points...), "\n")})
 		}
 	case "social_posts":
 		var v SocialPosts

@@ -45,6 +45,8 @@ type PosterRequest struct {
 	// Brand and Place tell the self-review whose poster it is and where the business is.
 	Brand string
 	Place string
+	// Audience is who the offering is for; the scene shows them (decisions log 164).
+	Audience string
 	// plainPhoto asks for a picture with no room kept for words (picture.go).
 	plainPhoto bool
 }
@@ -260,7 +262,7 @@ type imagesOut struct {
 // scene runs one route and returns the generated image's URL.
 func (p *Posters) scene(ctx context.Context, rt Route, req PosterRequest) (string, error) {
 	key := p.keys(ctx, rt.Provider)
-	prompt := scenePrompt(req.Prompt)
+	prompt := posterScenePrompt(req)
 	if req.plainPhoto {
 		prompt = picturePrompt(req.Prompt)
 	}

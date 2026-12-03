@@ -64,6 +64,14 @@ type Overlay struct {
 	Plate PlateStyle
 	// Strong draws a taller, darker band under the words (a layout retry for legibility).
 	Strong bool
+	// Layout picks how the words are laid out (poster_layout.go): "" is the band layout, else
+	// event, list, benefits, teaser or hero. Points are the event, list or benefit rows.
+	Layout string
+	Points []string
+	// AccentWord is one headline word drawn on a soft highlight in the brand colour.
+	AccentWord string
+	// fit shrinks the rows and drops the subline when the words would climb into the logo's row.
+	fit int
 }
 
 // Logo corners.
@@ -143,6 +151,24 @@ func drawOverlay(canvas *image.RGBA, o Overlay) error {
 	if pageOf(o.Contacts) != "" && !pageFits(W, H, o) {
 		o = o.withoutPage()
 	}
+	o = fitLayout(W, H, o)
+	bandUnderWords(canvas, o)
+
+	if o.Logo != nil {
+		// One logo helper for posters, motion posters, end cards and scene logos (logo_plate.go).
+		info := analyseLogo(o.Logo)
+		o.Logo = info.img
+		placeLogo(canvas, info, logoCorner(canvas, o, margin, U), margin, U, o.Plate)
+	}
+
+	drawWords(canvas, bold, reg, o)
+	return nil
+}
+
+// bandUnderWords darkens the canvas under where the words go and returns that area.
+func bandUnderWords(canvas *image.RGBA, o Overlay) image.Rectangle {
+	W, H := canvas.Bounds().Dx(), canvas.Bounds().Dy()
+	margin := layoutUnit(W, H) * 6 / 100
 
 	// The dark band follows the words (owner 2026-12-03: a long headline started above a band
 	// fixed at 55% and sat white on a light wall). It is fully dark from just above the first line
@@ -172,16 +198,7 @@ func drawOverlay(canvas *image.RGBA, o Overlay) error {
 			break
 		}
 	}
-
-	if o.Logo != nil {
-		// One logo helper for posters, motion posters, end cards and scene logos (logo_plate.go).
-		info := analyseLogo(o.Logo)
-		o.Logo = info.img
-		placeLogo(canvas, info, logoCorner(canvas, o, margin, U), margin, U, o.Plate)
-	}
-
-	drawWords(canvas, bold, reg, o)
-	return nil
+	return words
 }
 
 // minTextContrast is the least contrast of white words against what is behind them (WCAG AA for
@@ -211,22 +228,26 @@ func WhiteTextContrast(img *image.RGBA, r image.Rectangle) float64 {
 	}
 	step := max(1, max(r.Dx(), r.Dy())/120)
 	var lum []float64
-	lin := func(v uint8) float64 {
-		c := float64(v) / 255
-		if c <= 0.04045 {
-			return c / 12.92
-		}
-		return math.Pow((c+0.055)/1.055, 2.4)
-	}
 	for y := r.Min.Y; y < r.Max.Y; y += step {
 		for x := r.Min.X; x < r.Max.X; x += step {
-			c := img.RGBAAt(x, y)
-			lum = append(lum, 0.2126*lin(c.R)+0.7152*lin(c.G)+0.0722*lin(c.B))
+			lum = append(lum, relLuminance(img.RGBAAt(x, y)))
 		}
 	}
 	sort.Float64s(lum)
 	l := lum[len(lum)*9/10]
 	return 1.05 / (l + 0.05)
+}
+
+// relLuminance is a colour's WCAG relative luminance (0 black, 1 white).
+func relLuminance(c color.RGBA) float64 {
+	lin := func(v uint8) float64 {
+		x := float64(v) / 255
+		if x <= 0.04045 {
+			return x / 12.92
+		}
+		return math.Pow((x+0.055)/1.055, 2.4)
+	}
+	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
 // wordsTop is where the words begin, measured on a scratch canvas.
@@ -269,6 +290,9 @@ func pageFits(W, H int, o Overlay) bool {
 // drawWords lays the words out bottom-up: the lead page, the contacts, the call to action as words,
 // then price, subline and headline above it. Nothing is drawn as a button. It returns the top.
 func drawWords(canvas *image.RGBA, bold, reg *opentype.Font, o Overlay) int {
+	if o.Layout != "" {
+		return drawLayout(canvas, bold, reg, o)
+	}
 	W, H := canvas.Bounds().Dx(), canvas.Bounds().Dy()
 	U := layoutUnit(W, H)
 	margin := U * 6 / 100
@@ -294,7 +318,7 @@ func drawWords(canvas *image.RGBA, bold, reg *opentype.Font, o Overlay) int {
 		y -= H * 1 / 100
 	}
 	if head := strings.TrimSpace(o.Headline); head != "" {
-		y = drawBlock(canvas, bold, head, margin, y, textW, float64(U)/13, 3, color.White)
+		y = drawHeadline(canvas, bold, head, margin, y, textW, float64(U)/13, 3, o.AccentWord, o.Accent, false)
 	}
 	return y
 }
@@ -322,6 +346,18 @@ func cover(dst *image.RGBA, src image.Image) {
 // drawBlock draws wrapped text whose last line ends at baselineBottom, shrinking
 // the size until it fits in maxLines; it returns the top of the block.
 func drawBlock(dst *image.RGBA, f *opentype.Font, text string, x, baselineBottom, width int, size float64, maxLines int, c color.Color) int {
+	lines, fc, size := fitLines(f, text, width, size, maxLines)
+	lineH := int(size * 1.18)
+	top := baselineBottom - lineH*len(lines)
+	for i, l := range lines {
+		drawLine(dst, fc, l, x, top+lineH*(i+1)-int(size*0.22), size, c)
+	}
+	return top
+}
+
+// fitLines wraps text to width, shrinking the size until it fits in maxLines (the last line is
+// cut with "..." at the smallest size); it returns the lines, the face and the size used.
+func fitLines(f *opentype.Font, text string, width int, size float64, maxLines int) ([]string, font.Face, float64) {
 	var lines []string
 	var fc font.Face
 	for ; size >= 14; size *= 0.9 {
@@ -335,22 +371,20 @@ func drawBlock(dst *image.RGBA, f *opentype.Font, text string, x, baselineBottom
 		lines = lines[:maxLines]
 		lines[maxLines-1] = ellipsize(fc, lines[maxLines-1], width)
 	}
-	lineH := int(size * 1.18)
-	top := baselineBottom - lineH*len(lines)
-	// A soft shadow under each line keeps the words apart from a busy photo (owner, 2026-12-03).
+	return lines, fc, size
+}
+
+// drawLine draws one line of text at the baseline with a soft shadow under it, which keeps the
+// words apart from a busy photo (owner, 2026-12-03).
+func drawLine(dst *image.RGBA, fc font.Face, l string, x, base int, size float64, c color.Color) {
 	off := max(1, int(size/22))
 	shadow := &font.Drawer{Dst: dst, Src: image.NewUniform(color.RGBA{0, 0, 0, 0x8c}), Face: fc}
-	d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: fc}
-	for i, l := range lines {
-		base := top + lineH*(i+1) - int(size*0.22)
-		for _, p := range [][2]int{{off, off}, {off / 2, off}, {off, off / 2}} {
-			shadow.Dot = fixed.P(x+p[0], base+p[1])
-			shadow.DrawString(l)
-		}
-		d.Dot = fixed.P(x, base)
-		d.DrawString(l)
+	for _, p := range [][2]int{{off, off}, {off / 2, off}, {off, off / 2}} {
+		shadow.Dot = fixed.P(x+p[0], base+p[1])
+		shadow.DrawString(l)
 	}
-	return top
+	d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: fc, Dot: fixed.P(x, base)}
+	d.DrawString(l)
 }
 
 // drawChip draws a small accent label (the price) ending at bottom.
@@ -442,7 +476,6 @@ func skinTone(c color.RGBA) bool {
 	mx, mn := max(r, g, b), min(r, g, b)
 	return r > 95 && g > 40 && b > 20 && mx-mn > 15 && r-g > 15 && r > b
 }
-
 
 func wrap(fc font.Face, text string, width int) []string {
 	var lines []string

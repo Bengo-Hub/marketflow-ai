@@ -187,7 +187,8 @@ func TestPosterDefaultRouteSendsTheDocumentedShape(t *testing.T) {
 	if in == nil {
 		t.Fatalf("with product photos the edit endpoint must be used: %v", f.inputs)
 	}
-	if !strings.Contains(in["prompt"].(string), "no text") || len(in["image_urls"].([]any)) != 1 {
+	// With the owner's photo the pack keeps its own label and logo; nothing else is written (decisions log 164).
+	if p := in["prompt"].(string); !strings.Contains(p, "label and logo") || !strings.Contains(p, "no other text") || len(in["image_urls"].([]any)) != 1 {
 		t.Fatalf("seedream input = %v", in)
 	}
 	size := in["image_size"].(map[string]any)

@@ -183,6 +183,9 @@ type AdRequest struct {
 	// Brand and Place tell the self-review whose ad it is and where the business is (review.go).
 	Brand string
 	Place string
+	// Palette and Audience are named in the clip prompts (decisions log 164); optional.
+	Palette  [][3]int
+	Audience string
 }
 
 // MusicCache is one version's generated music, kept for its revisions.
@@ -599,7 +602,7 @@ func (a *Ads) priceScene(ctx context.Context, req AdRequest, s ScriptScene, sp *
 			return fmt.Errorf("%w: no clip route is available", ErrNoRoute)
 		}
 		sp.Route, sp.CostUSD, sp.Estimated = route, usd, est
-		sp.Prompt = clipPrompt(sceneText(s))
+		sp.Prompt = clipPrompt(withBrandCues(sceneText(s), req.Palette, req.Audience))
 		if rt, ok := clipRoute(sp.Route); ok && rt.NegativePrompt {
 			sp.NegativePrompt = clipNegativePrompt
 		}
@@ -1260,7 +1263,8 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 			prompt += ". Slow, steady camera with little movement; the banner and its logo stay still and sharp."
 		}
 		_, rt, _, err := a.clips.Animate(ctx, ClipRequest{TenantID: req.TenantID, VersionID: req.VersionID, SceneURL: frame,
-			Prompt: prompt, Seconds: secs, Tier: sceneTier(req, sp), Format: req.Format, AvoidText: sp.AvoidText, Scenario: ScenarioAdClip}, path)
+			Prompt: prompt, Seconds: secs, Tier: sceneTier(req, sp), Format: req.Format, AvoidText: sp.AvoidText, Scenario: ScenarioAdClip,
+			Palette: req.Palette, Audience: req.Audience}, path)
 		if err != nil {
 			return fmt.Errorf("media: clip scene %s: %w", sp.SceneID, err)
 		}

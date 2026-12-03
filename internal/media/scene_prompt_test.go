@@ -1,0 +1,56 @@
+package media
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestPosterScenePromptKeepsTheLabelAndNamesTheColours(t *testing.T) {
+	req := PosterRequest{Prompt: "Kids coding in a bright classroom. ", Palette: [][3]int{{0x6d, 0x28, 0xd9}, {0xf5, 0xc5, 0x18}, {0x70, 0x20, 0xd0}}}
+	p := posterScenePrompt(req)
+	if !strings.Contains(p, "purple and yellow") || !strings.Contains(p, "No text, no letters") || strings.Contains(p, "..") {
+		t.Fatalf("no photo: %q", p)
+	}
+	req.PhotoURLs = []string{"https://example.com/aloe.jpg"}
+	p = posterScenePrompt(req)
+	if !strings.Contains(p, "label and logo") || strings.Contains(p, "no logos,") {
+		t.Fatalf("with photo: %q", p)
+	}
+	if !strings.Contains(posterExpect(req), "not wrong_brand") || posterExpect(PosterRequest{Prompt: "x"}) != "x" {
+		t.Fatal("expect")
+	}
+	if paletteNames(nil) != "" {
+		t.Fatal("empty palette")
+	}
+}
+
+func TestScenePromptAudienceAndLayout(t *testing.T) {
+	req := PosterRequest{Prompt: "A jar of shea butter on a wooden table", Audience: "mothers of young children in Kisumu."}
+	p := posterScenePrompt(req)
+	if !strings.Contains(p, "Show the people it is for: mothers of young children in Kisumu.") || !strings.Contains(p, "lower third") {
+		t.Fatalf("audience: %q", p)
+	}
+	req.Overlay = Overlay{Layout: LayoutHero}
+	if p := posterScenePrompt(req); strings.Contains(p, "Show the people") || !strings.Contains(p, "product is the hero") {
+		t.Fatalf("hero: %q", p)
+	}
+	req.Overlay = Overlay{Layout: LayoutList, Points: []string{"one", "two"}}
+	if p := posterScenePrompt(req); !strings.Contains(p, "lower half") {
+		t.Fatalf("rows need the lower half: %q", p)
+	}
+}
+
+func TestClipPromptNamesBrandColoursAndAudience(t *testing.T) {
+	p := clipPrompt(withBrandCues("Slow pan over the jar", [][3]int{{0x6d, 0x28, 0xd9}}, "busy mothers"))
+	for _, want := range []string{"Slow pan over the jar", "purple", "busy mothers", "Keep the product unchanged."} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("missing %q in %q", want, p)
+		}
+	}
+	if withBrandCues("x", nil, " ") != "x" {
+		t.Fatal("no palette and no audience leave the prompt as it is")
+	}
+	if p := withBrandCues("", nil, "students"); !strings.HasPrefix(p, defaultMotion) {
+		t.Fatalf("empty motion keeps the default: %q", p)
+	}
+}

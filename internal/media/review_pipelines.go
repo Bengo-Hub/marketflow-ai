@@ -23,7 +23,7 @@ func timeFor(ctx context.Context, need time.Duration) bool {
 
 // overlayWords are the exact words an overlay draws, for the reviewer.
 func overlayWords(o Overlay) string {
-	parts := []string{o.Headline, o.Subline, o.Price, o.CTA}
+	parts := append([]string{o.Headline, o.Subline, o.Price, o.CTA}, o.Points...)
 	for _, c := range CleanContacts(o.Contacts) {
 		parts = append(parts, c.Value)
 	}
@@ -46,6 +46,17 @@ func allHigh(v ReviewVerdict) []ReviewIssue {
 	var out []ReviewIssue
 	for _, list := range highIssues(v) {
 		out = append(out, list...)
+	}
+	return out
+}
+
+// redoable drops the issues a redraw cannot fix (a wrong name in the given words).
+func redoable(issues []ReviewIssue) []ReviewIssue {
+	var out []ReviewIssue
+	for _, is := range issues {
+		if is.Kind != IssueWrongName {
+			out = append(out, is)
+		}
 	}
 	return out
 }
@@ -81,7 +92,7 @@ func (p *Posters) reviewPoster(ctx context.Context, rt Route, req PosterRequest,
 		if err != nil {
 			break
 		}
-		v, err := r.Review(ctx, brief, []ReviewFrame{{Label: "poster", Image: img, Expect: req.Prompt}})
+		v, err := r.Review(ctx, brief, []ReviewFrame{{Label: "poster", Image: img, Expect: posterExpect(req)}})
 		rep.Rounds++
 		if err != nil {
 			rep.Skipped = "the reviewer did not answer"
@@ -89,7 +100,9 @@ func (p *Posters) reviewPoster(ctx context.Context, rt Route, req PosterRequest,
 			break
 		}
 		rep.Model, rep.CostUSD, rep.Issues, rep.Passed = v.Model, rep.CostUSD+v.CostUSD, v.Issues, v.Pass
-		high := allHigh(v)
+		// A wrong name is in the words we were given: a new scene or layout cannot fix it, so it is
+		// reported to the owner and not redrawn.
+		high := redoable(allHigh(v))
 		if v.Pass || round >= s.MaxRetries || len(high) == 0 {
 			break
 		}

@@ -169,3 +169,18 @@ func TestPictureOnlyDropsOverlayWords(t *testing.T) {
 		t.Fatalf("a plain action changed: %q", v)
 	}
 }
+
+// A name on the poster that does not match the brief is reported and kept as its own kind, but is
+// not redrawn: it is in the words we were given.
+func TestReviewWrongName(t *testing.T) {
+	v, err := parseVerdict(`{"pass":false,"issues":[{"frame":"poster","kind":"wrong_name","severity":"high","note":"Agnes Ndemo, brief says Agnes Moraa"}]}`)
+	if err != nil || v.Pass || len(v.Issues) != 1 || v.Issues[0].Kind != IssueWrongName {
+		t.Fatalf("verdict = %+v, %v", v, err)
+	}
+	if len(redoable(allHigh(v))) != 0 {
+		t.Fatal("a wrong name is not redrawn")
+	}
+	if !strings.Contains(defaultReviewPrompt, "wrong_name") || !strings.Contains(defaultReviewPrompt, "Agnes Moraa") {
+		t.Fatal("the reviewer is not asked to check names")
+	}
+}

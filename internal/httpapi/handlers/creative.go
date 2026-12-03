@@ -49,6 +49,12 @@ type posterRequest struct {
 	Cues *media.CueRules `json:"local_cues"`
 	// TextCard asks for a branded text card (media/text_card.go): no image model, never a charge.
 	TextCard bool `json:"text_card"`
+	// Layout, Points and AccentWord pick the compositor layout (media/poster_layout.go); Audience
+	// is who the offering is for, shown in the scene (decisions log 164).
+	Layout     string   `json:"layout"`
+	Points     []string `json:"points"`
+	AccentWord string   `json:"accent_word"`
+	Audience   string   `json:"audience"`
 }
 
 // posterBudget sits under the internal route's 120 s request timeout.
@@ -137,8 +143,9 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := h.posters.Make(ctx, media.PosterRequest{
 		TenantID: tenantID, VersionID: req.VersionID, Prompt: media.NeutralPrompt(req.Prompt, req.Cues), PhotoURLs: req.PhotoURLs,
-		Format: req.Format, Tier: req.Tier, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL, Brand: req.Brand, Place: req.Place,
-		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
+		Format: req.Format, Tier: req.Tier, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL, Brand: req.Brand, Place: req.Place, Audience: req.Audience,
+		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate,
+			Layout: req.Layout, Points: req.Points, AccentWord: req.AccentWord},
 	})
 	if err != nil {
 		h.refund(r, tenantID, chargeKey)
@@ -226,7 +233,8 @@ func (h *OSHandler) recompose(w http.ResponseWriter, r *http.Request, tenantID u
 	defer cancel()
 	res, err := h.posters.Recompose(ctx, media.PosterRequest{
 		TenantID: tenantID, VersionID: req.VersionID, Format: req.Format, LogoURL: req.LogoURL,
-		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
+		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate,
+			Layout: req.Layout, Points: req.Points, AccentWord: req.AccentWord},
 	}, req.SceneURL)
 	if err != nil {
 		h.logger.Warn("recompose failed", zap.String("version_id", req.VersionID), zap.Error(err))
@@ -315,6 +323,6 @@ func parseHexColor(s string) (color.RGBA, error) {
 type reviewFacts struct {
 	// LogoPlate is how logos are backed (creative.logo_plate_* settings and the brand colours).
 	LogoPlate media.PlateStyle `json:"logo_plate"`
-	Brand string `json:"brand"`
-	Place string `json:"place"`
+	Brand     string           `json:"brand"`
+	Place     string           `json:"place"`
 }

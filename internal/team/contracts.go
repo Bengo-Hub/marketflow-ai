@@ -90,6 +90,10 @@ type PosterBrief struct {
 	Subline     string   `json:"subline"`
 	CTA         string   `json:"cta"`
 	Layout      string   `json:"layout"`
+	// Points are the event, list or benefit rows (at most 5); AccentWord is one headline word drawn in
+	// the brand colour (media/poster_layout.go).
+	Points     []string `json:"points,omitempty"`
+	AccentWord string   `json:"accent_word,omitempty"`
 	ImagePrompt string   `json:"image_prompt"`
 	Sizes       []string `json:"sizes"`
 }
@@ -158,7 +162,7 @@ type ReviewFindings struct {
 var contractShapes = map[string]string{
 	"ad_copy_batch":    `{"variants":[{"id":"v1","format":"","angle":"","hook":"","headline":"","primary_text":"","cta":"","hypothesis":"","source":""}]}`,
 	"video_script":     `{"format":"","approach":"","hooks":["","",""],"scenes":[{"id":"s1","duration_s":3,"shot":"presenter|product_clip|owner_footage|end_card|b_roll","asset":1,"visual":"","setting":"","voiceover":"","caption":"","sfx":"","speaker":"male|female|"}],"cta":"","mood":"","actor":"","strategy":{"pattern":"","flip":"","fix":"","hypothesis":""}}`,
-	"poster_brief":     `{"headline":"","subline":"","cta":"","layout":"","image_prompt":"","sizes":["1080x1080","1080x1350","1080x1920"]}`,
+	"poster_brief":     `{"headline":"","subline":"","cta":"","layout":"","points":[],"accent_word":"","image_prompt":"","sizes":["1080x1080","1080x1350","1080x1920"]}`,
 	"social_posts":     `{"posts":[{"platform":"","hook":"","text":"","visual":""}]}`,
 	"content_calendar": `{"pillars":[""],"items":[{"day":"","platform":"","pillar":"","format":"","hook":"","cta":"","ad_candidate":false,"offering":""}]}`,
 	"brand_context":    `{"positioning":"","audience":[""],"offers":[""],"proof":[""],"voice":"","voice_examples":[""],"banned_claims":[""],"learnings":[]}`,
@@ -294,8 +298,11 @@ func parseContract(contract, reply string, n int) (json.RawMessage, error) {
 		if err := json.Unmarshal([]byte(body), &v); err != nil || v.Headline == "" {
 			return nil, fmt.Errorf("poster_brief: invalid")
 		}
-		if tooLong(v.Headline, v.Subline, v.CTA, v.ImagePrompt) {
+		if tooLong(append([]string{v.Headline, v.Subline, v.CTA, v.ImagePrompt, v.Layout, v.AccentWord}, v.Points...)...) {
 			return nil, fmt.Errorf("poster_brief: oversized field")
+		}
+		if len(v.Points) > 5 {
+			v.Points = v.Points[:5]
 		}
 		return json.Marshal(v)
 	case "social_posts":

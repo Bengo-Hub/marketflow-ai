@@ -78,6 +78,9 @@ type ClipRequest struct {
 	Scenario string
 	// Encode is service_config media.encode; nil keeps the defaults (encodeprofile.go).
 	Encode *EncodeProfile
+	// Palette and Audience are named in the clip prompt (withBrandCues); optional.
+	Palette  [][3]int
+	Audience string
 }
 
 // VideoStore keeps finished clips (httpware/objectstore's video-drafts type).
@@ -247,7 +250,7 @@ func (c *Clips) animate(ctx context.Context, rt Route, req ClipRequest) (string,
 // OpenAPI (Hailuo 2.3, Kling turbo), its CLI schemas and /estimate validation; fal shapes
 // from its published schemas.
 func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
-	prompt := clipPrompt(req.Prompt)
+	prompt := clipPrompt(withBrandCues(req.Prompt, req.Palette, req.Audience))
 	switch rt.Key {
 	case "fal/hailuo-2.3-fast":
 		d := "6"
@@ -369,10 +372,34 @@ func showsWriting(visual string) bool {
 // silentPeople is the rule for people in every picture and clip that is not a lip-synced presenter.
 const silentPeople = "Anyone in view is busy with what they are doing, looking at their work or each other, mouth closed, not talking and not looking at the camera."
 
+// defaultMotion is the motion when a scene gives none.
+const defaultMotion = "Slow, smooth camera push-in; subtle natural motion in the scene"
+
+// withBrandCues adds the brand colours and the people the offering is for to a clip's motion, as
+// the poster scene prompt does (decisions log 164); with neither it returns p unchanged.
+func withBrandCues(p string, palette [][3]int, audience string) string {
+	names := paletteNames(palette)
+	audience = strings.TrimRight(strings.TrimSpace(audience), ". ")
+	if names == "" && audience == "" {
+		return p
+	}
+	if strings.TrimSpace(p) == "" {
+		p = defaultMotion
+	}
+	p = strings.TrimRight(strings.TrimSpace(p), ". ")
+	if names != "" {
+		p += ". The brand's " + names + " stay in the set, props and clothing, natural and not overdone"
+	}
+	if audience != "" {
+		p += ". The people in view are the ones it is for: " + truncate(audience, 160)
+	}
+	return p
+}
+
 // clipPrompt keeps the motion gentle and the frame free of text: our words go on top.
 func clipPrompt(p string) string {
 	if p == "" {
-		p = "Slow, smooth camera push-in; subtle natural motion in the scene"
+		p = defaultMotion
 	}
 	// Image-to-video models invent subtitles and signage even when told "no text" (2026-11-19
 	// audit: garbled captions in Hailuo clips), so the ban names each kind of writing.
