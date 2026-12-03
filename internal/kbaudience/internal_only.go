@@ -44,5 +44,8 @@ func PublicClause(alias string, public bool) string {
 		}
 		list += "'" + s + "'"
 	}
-	return fmt.Sprintf("COALESCE(%s->>'source', '') NOT IN (%s)", col, list)
+	// An entry flagged metadata.internal = true is internal whatever its source: the shared FLP
+	// market research seed (api seed_sets.go) carries the flag and no source, and was readable by
+	// the public assistant on every FLP /p page (2026-12-03, six entries on prod).
+	return fmt.Sprintf("(COALESCE(%s->>'source', '') NOT IN (%s) AND COALESCE(%s->>'internal', '') <> 'true')", col, list, col)
 }

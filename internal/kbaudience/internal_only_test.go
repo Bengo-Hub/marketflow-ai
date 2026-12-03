@@ -14,7 +14,7 @@ func TestPublicClause(t *testing.T) {
 	if !strings.Contains(got, "kb.metadata->>'source'") || !strings.Contains(got, "'market_research'") || !strings.Contains(got, "NOT IN") {
 		t.Fatalf("public clause = %q", got)
 	}
-	if got := PublicClause("", true); !strings.HasPrefix(got, "COALESCE(metadata->>'source'") {
+	if got := PublicClause("", true); !strings.HasPrefix(got, "(COALESCE(metadata->>'source'") || !strings.Contains(got, "metadata->>'internal', '') <> 'true'") {
 		t.Fatalf("no alias clause = %q", got)
 	}
 }
