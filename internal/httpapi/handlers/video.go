@@ -97,6 +97,11 @@ func (h *OSHandler) Clip(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "accent must be a #rrggbb colour")
 		return
 	}
+	// A moving poster's words pass the same review as a poster's before anything is charged
+	// (decisions log 177): a poster made before the review, or words changed since, are caught here.
+	if !h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA, Kind: team.CopyVideo}) {
+		return
+	}
 	// The platform owner's tenant gets the premium motion route by default (routing policy).
 	req.Tier = h.premiumTier(r.Context(), tenantID, req.Tier)
 	output := registry.MotionPoster

@@ -283,6 +283,13 @@ const copyReviewBudget = 15 * time.Second
 // copy_review with a plain message and the suggested honest lines; nothing is made or charged.
 // Without the team or the tenant's facts the words pass, as before.
 func (h *OSHandler) posterCopyPasses(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, req posterRequest) bool {
+	return h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA})
+}
+
+// copyPasses is the words review for posters, moving posters and video ads' on-screen words
+// (decisions log 177): one small model call before anything is made or charged, the same 422
+// copy_review answer on a failing claim.
+func (h *OSHandler) copyPasses(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, versionID string, lines team.CopyLines) bool {
 	if h.runtime == nil || h.source == nil {
 		return true
 	}
@@ -290,10 +297,10 @@ func (h *OSHandler) posterCopyPasses(w http.ResponseWriter, r *http.Request, ten
 	defer cancel()
 	tc, err := h.source.Load(ctx, tenantID)
 	if err != nil {
-		h.logger.Warn("poster copy review skipped: no tenant facts", zap.String("version_id", req.VersionID), zap.Error(err))
+		h.logger.Warn("copy review skipped: no tenant facts", zap.String("version_id", versionID), zap.Error(err))
 		return true
 	}
-	v := h.runtime.ReviewCopy(ctx, tc, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA})
+	v := h.runtime.ReviewCopy(ctx, tc, lines)
 	if v.OK {
 		return true
 	}

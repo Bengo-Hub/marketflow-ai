@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -51,12 +52,14 @@ const tplVideoReady = "video_ready"
 
 // videoReadyButton is the dynamic suffix of mf_video_ready's URL button. The template's base URL
 // is fixed in Meta, so only this suffix can carry the Video ad tab and where the owner came from
-// (studioVideoPath, the same as the in-window Studio links).
+// It is a path, not "?make=video&from=whatsapp": Meta asks senders to percent-encode a suffix's
+// special characters, and an encoded "?" no longer starts a query, so the Studio's
+// /studio/<id>/video route opens the Video ad tab from WhatsApp instead (decisions log 179).
 func videoReadyButton(tenantSlug, briefID string) string {
 	if briefID == "" {
 		return tenantSlug + "/studio"
 	}
-	return tenantSlug + studioVideoPath(briefID, "whatsapp")
+	return tenantSlug + "/studio/" + url.PathEscape(briefID) + "/video"
 }
 
 // afterApproval runs a redeemed approval: first a one-time code when the spend reaches the

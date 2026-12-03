@@ -449,7 +449,7 @@ func TestStudioVideoPath(t *testing.T) {
 		t.Fatalf("whatsapp path = %q", got)
 	}
 	// The video-ready template's URL button suffix opens the same tab (its base URL is fixed in Meta).
-	if got := videoReadyButton("acme", "b1"); got != "acme/studio/b1?make=video&from=whatsapp" {
+	if got := videoReadyButton("acme", "b1"); got != "acme/studio/b1/video" {
 		t.Fatalf("template button = %q", got)
 	}
 	if got := videoReadyButton("acme", ""); got != "acme/studio" {

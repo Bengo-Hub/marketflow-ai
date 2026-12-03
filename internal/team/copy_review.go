@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
@@ -21,16 +22,29 @@ import (
 // the model's doubt refuse only together: a law finding the model does not confirm, or a model
 // that does not answer, lets the words through, as the laws are advice elsewhere.
 
-// CopyLines are the words printed on a poster.
+// CopyLines are the words printed on a poster, or shown in a video: a moving poster's words, a
+// video ad's on-screen captions and its end card (decisions log 177).
 type CopyLines struct {
 	Headline string `json:"headline"`
 	Subline  string `json:"subline"`
 	CTA      string `json:"cta"`
+	// Captions are a video ad's on-screen captions; the honest suggestion covers the headline,
+	// subline and cta only, and the failing claim names the caption.
+	Captions []string `json:"-"`
+	// Kind is CopyVideo for a video's words; "" is a poster. It only changes the message.
+	Kind string `json:"-"`
 }
+
+// CopyVideo marks a video's words in CopyLines.Kind.
+const CopyVideo = "video"
+
+// maxReviewCaptions bounds the captions sent in the one review call.
+const maxReviewCaptions = 12
 
 func (c CopyLines) text() string {
 	var parts []string
-	for _, s := range []string{c.Headline, c.Subline, c.CTA} {
+	lines := append([]string{c.Headline, c.Subline, c.CTA}, c.Captions...)
+	for _, s := range lines {
 		if s = strings.TrimSpace(s); s != "" {
 			parts = append(parts, s)
 		}
@@ -48,7 +62,7 @@ type CopyVerdict struct {
 	Message string    `json:"message,omitempty"`
 }
 
-const copyReviewPrompt = `You check the words a business owner typed for a poster before it is printed, against the business's facts.
+const copyReviewPrompt = `You check the words a business owner's poster or video will show (a video also has on-screen captions) before it is made, against the business's facts.
 A claim fails when the facts do not support it: a result, cure, guarantee, number, ranking ("best", "No. 1"), deadline, stock level or earlier price that is not in the facts, or anything listed under RULE ISSUES.
 Answer with JSON only: {"pass": true|false, "claim": "the exact failing words", "reason": "one plain sentence a business owner understands", "headline": "...", "subline": "...", "cta": "..."}.
 When pass is false, headline, subline and cta are the owner's lines rewritten honestly: keep their idea, length and language, change only what fails. When pass is true leave them empty.`
@@ -92,7 +106,7 @@ func (r *Runtime) ReviewCopy(ctx context.Context, tc TenantContext, in CopyLines
 	if v.Claim == "" && len(laws) > 0 {
 		v.Claim = laws[0].Quote
 	}
-	v.Message = copyMessage(v, laws)
+	v.Message = copyMessage(v, laws, in.Kind)
 	return v
 }
 
@@ -115,6 +129,12 @@ func (r *Runtime) copyModel(ctx context.Context, tc TenantContext, in CopyLines,
 	b.WriteString(guardrail.Quote("headline", in.Headline) + "\n")
 	b.WriteString(guardrail.Quote("subline", in.Subline) + "\n")
 	b.WriteString(guardrail.Quote("cta", in.CTA) + "\n")
+	for i, c := range in.Captions {
+		if i == maxReviewCaptions {
+			break
+		}
+		b.WriteString(guardrail.Quote(fmt.Sprintf("on-screen caption %d", i+1), c) + "\n")
+	}
 	resp, _, err := r.router.Complete(ctx, llm.Nano, ai.ChatRequest{
 		Messages:       []ai.Message{{Role: "system", Content: copyReviewPrompt}, {Role: "user", Content: b.String()}},
 		Temperature:    0.2,
@@ -150,9 +170,13 @@ func (r *Runtime) copyModel(ctx context.Context, tc TenantContext, in CopyLines,
 }
 
 // copyMessage is the plain message the owner reads.
-func copyMessage(v CopyVerdict, laws []compliance.LawFinding) string {
+func copyMessage(v CopyVerdict, laws []compliance.LawFinding, kind string) string {
 	var b strings.Builder
-	b.WriteString("Before I make this poster: ")
+	if kind == CopyVideo {
+		b.WriteString("Before I make this video: ")
+	} else {
+		b.WriteString("Before I make this poster: ")
+	}
 	if v.Claim != "" {
 		b.WriteString("\"" + v.Claim + "\" ")
 	}

@@ -90,6 +90,9 @@ type StoryboardRequest struct {
 	Face *Face
 	// Cues are the local cue rules (cues.go); nil draws no cue.
 	Cues *CueRules
+	// Palette and Audience are named in the generated stills' prompts (withStillCues); optional.
+	Palette  [][3]int
+	Audience string
 	// brand is the prepared placements (PrepareBranding).
 	brand *brandPlan
 }
@@ -202,7 +205,7 @@ func (s *Storyboards) Plan(req StoryboardRequest) (stills []Still, generated int
 				// Added after the picture-only filter, which would drop a banner (branding.go).
 				visual += ". In the scene: " + p.Surface
 			}
-			st.Prompt = StillPrompt(req.Format, req.Delivery, visual)
+			st.Prompt = StillPrompt(req.Format, req.Delivery, withStillCues(visual, req.Palette, req.Audience))
 			if c, ok := req.brand.cue(sc.ID); ok {
 				st.plainPrompt, st.Prompt, st.Cue = st.Prompt, withCue(st.Prompt, c), strings.TrimSpace(c.Text)
 			}

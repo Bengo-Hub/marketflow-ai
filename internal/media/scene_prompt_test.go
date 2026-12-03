@@ -54,3 +54,23 @@ func TestClipPromptNamesBrandColoursAndAudience(t *testing.T) {
 		t.Fatalf("empty motion keeps the default: %q", p)
 	}
 }
+
+// Storyboard stills name the brand colours and the audience, the same way in the storyboard and
+// in the render's plan, so a kept still's prompt matches.
+func TestStoryboardStillsCarryBrandCues(t *testing.T) {
+	pal := [][3]int{{0x6d, 0x28, 0xd9}, {0xf5, 0xc5, 0x18}}
+	if p := withStillCues("a mother at a market stall.", nil, ""); p != "a mother at a market stall." {
+		t.Fatalf("no cues changes nothing: %q", p)
+	}
+	p := StillPrompt("1080x1920", "", withStillCues("a mother at a market stall.", pal, "young mothers in Kisumu."))
+	if !strings.Contains(p, "purple and yellow") || !strings.Contains(p, "young mothers in Kisumu") || strings.Contains(p, "..") {
+		t.Fatalf("still prompt: %q", p)
+	}
+	s := &Storyboards{}
+	req := StoryboardRequest{Format: "1080x1920", Scenes: []ScriptScene{{ID: "s1", Shot: ShotBRoll, Visual: "a mother at a market stall"}},
+		Palette: pal, Audience: "young mothers"}
+	stills, generated := s.Plan(req)
+	if generated != 1 || len(stills) != 1 || !strings.Contains(stills[0].Prompt, "purple and yellow") || !strings.Contains(stills[0].Prompt, "young mothers") {
+		t.Fatalf("storyboard still prompt lacks the brand cues: %d %+v", generated, stills)
+	}
+}

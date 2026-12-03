@@ -233,6 +233,17 @@ func (h *OSHandler) adPlan(w http.ResponseWriter, r *http.Request, areq media.Ad
 	return plan, true
 }
 
+// sceneCaptions are a script's on-screen captions, in scene order, empty ones left out.
+func sceneCaptions(scenes []media.ScriptScene) []string {
+	var out []string
+	for _, s := range scenes {
+		if c := strings.TrimSpace(s.Caption); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // Ad handles POST /api/v1/internal/creative/ad (service key): starts a video ad job, or
 // reports the one already running or done for this version without charging again.
 func (h *OSHandler) Ad(w http.ResponseWriter, r *http.Request) {
@@ -251,6 +262,12 @@ func (h *OSHandler) Ad(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusAccepted
 		}
 		writeJSON(w, status, prev)
+		return
+	}
+	// The on-screen captions and end card words pass the words review before anything is charged
+	// (decisions log 177): one small call; a failing claim is the poster's 422 copy_review.
+	if !h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA,
+		Captions: sceneCaptions(req.Scenes), Kind: team.CopyVideo}) {
 		return
 	}
 	plan, ok := h.adPlan(w, r, areq)
@@ -366,6 +383,9 @@ type storyboardRequest struct {
 	Face *media.Face `json:"face"`
 	// Cues are the local cue rules (creative.local_cues).
 	Cues *media.CueRules `json:"local_cues"`
+	// Palette and Audience name the brand colours and who it is for in the still prompts.
+	Palette  posterPalette `json:"palette"`
+	Audience string        `json:"audience"`
 }
 
 // Storyboard handles POST /api/v1/internal/creative/storyboard (service key): starts the
@@ -400,7 +420,8 @@ func (h *OSHandler) Storyboard(w http.ResponseWriter, r *http.Request) {
 	sreq := media.StoryboardRequest{TenantID: tenantID, VersionID: req.VersionID, Format: req.Format, Kind: req.Kind,
 		Scenes: req.Scenes, Photos: req.PhotoURLs, PhotoInfo: req.PhotoInfo, Actor: req.Actor, ActorPrompt: req.ActorPrompt, Delivery: req.Delivery,
 		Tier: h.premiumTier(r.Context(), tenantID, media.TierStandard), Brand: req.Brand, Place: req.Place, Previous: req.PreviousStills, Branding: req.Branding,
-		Screens: req.Screens, Screenshots: req.Screenshots, Face: req.Face, Cues: req.Cues}
+		Screens: req.Screens, Screenshots: req.Screenshots, Face: req.Face, Cues: req.Cues,
+		Palette: [][3]int(req.Palette), Audience: req.Audience}
 	sreq.Scenes = media.NeutralScenes(sreq.Scenes, req.Cues, req.PhotoURLs, nil, req.PhotoInfo)
 	if accent, err := parseHexColor(req.Accent); err == nil && strings.TrimSpace(req.Headline+req.CTA) != "" {
 		sreq.EndCard = &media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate}

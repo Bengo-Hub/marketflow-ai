@@ -24,32 +24,104 @@ import (
 //   - benefits: 3 to 5 rows, each with a check mark
 //   - teaser: a centred minimal headline and one call to action on a pill
 //   - hero: the product as the hero with the brand and a few words only
+//   - combo: 2 to 3 products, each with a short callout, and a small "How to use" box (decisions
+//     log 175). Points are the products ("Aloe Vera Gel - daily gut support"); a point that starts
+//     with "Use:" or "How to use:" goes in the box.
+//   - keyword_dm: a paper note saying "DM me the word" and the keyword (the accent word), for a
+//     comment or DM keyword campaign (decisions log 176)
 //
 // "" keeps the band layout every poster had before.
 
 // Layout names.
 const (
-	LayoutEvent    = "event"
-	LayoutList     = "list"
-	LayoutBenefits = "benefits"
-	LayoutTeaser   = "teaser"
-	LayoutHero     = "hero"
+	LayoutEvent     = "event"
+	LayoutList      = "list"
+	LayoutBenefits  = "benefits"
+	LayoutTeaser    = "teaser"
+	LayoutHero      = "hero"
+	LayoutCombo     = "combo"
+	LayoutKeywordDM = "keyword_dm"
+)
+
+// maxComboProducts and maxComboUse are how many products and "How to use" rows a combo draws.
+const (
+	maxComboProducts = 3
+	maxComboUse      = 2
+	// maxKeyword is the longest keyword the note draws.
+	maxKeyword = 20
+)
+
+// dmLead is the note's first line above the keyword.
+const dmLead = "DM me the word"
+
+// Paper note colours: a warm cream paper with near-black words (far above 4.5:1).
+var (
+	noteFill  = color.RGBA{0xfb, 0xf3, 0xd9, 0xff}
+	noteFold  = color.RGBA{0xe6, 0xda, 0xb8, 0xff}
+	noteInk   = color.RGBA{0x22, 0x22, 0x22, 0xff}
+	noteShade = color.RGBA{0, 0, 0, 0x55}
 )
 
 // maxPoints is how many rows a layout draws.
 const maxPoints = 5
 
+// maxFit is how many steps fitLayout may take to keep the words below the logo row: steps 1 to 3
+// shrink the rows (step 3 also drops the subline); a combo then drops its How to use box (4) and
+// keeps 2 products (5).
+const maxFit = 6
+
 // CleanLayout keeps a known layout ("product_hero" reads as hero); anything else is "".
 func CleanLayout(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "product_hero" {
+	switch s {
+	case "product_hero":
 		s = LayoutHero
+	case "keyword dm", "keyword-dm", "keyworddm", "dm_keyword":
+		s = LayoutKeywordDM
 	}
 	switch s {
-	case LayoutEvent, LayoutList, LayoutBenefits, LayoutTeaser, LayoutHero:
+	case LayoutEvent, LayoutList, LayoutBenefits, LayoutTeaser, LayoutHero, LayoutCombo, LayoutKeywordDM:
 		return s
 	}
 	return ""
+}
+
+// useRe marks a combo point that belongs in the "How to use" box.
+var useRe = regexp.MustCompile(`(?i)^\s*(how to use|use|directions)\s*[:\-–]\s*`)
+
+// comboParts splits a combo's points into up to 3 products and up to 2 "How to use" rows.
+func comboParts(points []string) (products, use []string) {
+	for _, p := range points {
+		if loc := useRe.FindStringIndex(p); loc != nil {
+			if u := strings.TrimSpace(p[loc[1]:]); u != "" && len(use) < maxComboUse {
+				use = append(use, u)
+			}
+			continue
+		}
+		if len(products) < maxComboProducts {
+			products = append(products, p)
+		}
+	}
+	return products, use
+}
+
+// splitCallout splits "Aloe Vera Gel - daily gut support" into the name and its callout.
+func splitCallout(p string) (string, string) {
+	for _, sep := range []string{" - ", " – ", " — ", ": "} {
+		if i := strings.Index(p, sep); i > 0 {
+			return strings.TrimSpace(p[:i]), strings.TrimSpace(p[i+len(sep):])
+		}
+	}
+	return p, ""
+}
+
+// dmKeyword is the note's keyword: the accent word, one short word in capitals, or "".
+func dmKeyword(o Overlay) string {
+	k := strings.ToUpper(strings.Trim(strings.TrimSpace(o.AccentWord), `"'“”‘’`))
+	if k == "" || len([]rune(k)) > maxKeyword || strings.ContainsAny(k, " \n\r\t") {
+		return ""
+	}
+	return k
 }
 
 // rowsLayout reports whether a layout draws the rows.
@@ -77,11 +149,17 @@ func fitLayout(W, H int, o Overlay) Overlay {
 	if rowsLayout(o.Layout) && len(o.Points) == 0 {
 		o.Layout = "" // a list with no rows is the band layout
 	}
+	if products, _ := comboParts(o.Points); o.Layout == LayoutCombo && len(products) == 0 {
+		o.Layout = "" // a combo with no products is the band layout
+	}
+	if o.Layout == LayoutKeywordDM && dmKeyword(o) == "" {
+		o.Layout = "" // no keyword, no note
+	}
 	if o.Layout == "" {
 		return o
 	}
 	limit := layoutUnit(W, H)*6/100 + H/9
-	for o.fit = 0; o.fit < 4; o.fit++ {
+	for o.fit = 0; o.fit < maxFit; o.fit++ {
 		if wordsTop(W, H, o) >= limit {
 			break
 		}
@@ -134,7 +212,25 @@ func drawLayout(canvas *image.RGBA, bold, reg *opentype.Font, o Overlay) int {
 		y = drawChip(canvas, bold, price, margin, y, U, o.Accent)
 		y -= gap
 	}
-	y = drawRows(canvas, reg, bold, o.Layout, o.Points, margin, y, textW, float64(U)/24*scale, o.Accent)
+	switch o.Layout {
+	case LayoutCombo:
+		products, use := comboParts(o.Points)
+		if o.fit >= 4 {
+			use = nil // no room: the How to use box goes first
+		}
+		if o.fit >= 5 && len(products) > 2 {
+			products = products[:2]
+		}
+		if len(use) > 0 {
+			y = drawUseBox(canvas, bold, reg, use, margin, y, textW, float64(U)/28*scale, o.Accent)
+			y -= gap
+		}
+		y = drawCallouts(canvas, bold, reg, products, margin, y, textW, float64(U)/24*scale, o.Accent)
+	case LayoutKeywordDM:
+		y = drawNote(canvas, bold, reg, dmKeyword(o), margin, y, textW, U, scale, o.Accent)
+	default:
+		y = drawRows(canvas, reg, bold, o.Layout, o.Points, margin, y, textW, float64(U)/24*scale, o.Accent)
+	}
 	y -= gap
 	if sub := strings.TrimSpace(o.Subline); sub != "" && o.fit < 3 {
 		y = drawBlock(canvas, reg, sub, margin, y, textW, float64(U)/26*scale, 2, color.RGBA{0xee, 0xee, 0xee, 0xff})
@@ -328,6 +424,129 @@ func findWord(line, word string) (int, int, bool) {
 }
 
 func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// drawCallouts draws a combo's products bottom-up: a plus marker, the product's name in bold and its
+// short callout under it; it returns the top.
+func drawCallouts(dst *image.RGBA, bold, reg *opentype.Font, products []string, x, bottom, width int, size float64, accent color.RGBA) int {
+	icon := int(size * 1.3)
+	gap := int(size * 0.55)
+	between := int(size * 0.5)
+	fill := highlightFor(accent)
+	soft := color.RGBA{0xee, 0xee, 0xee, 0xff}
+	y := bottom
+	for i := len(products) - 1; i >= 0; i-- {
+		name, callout := splitCallout(products[i])
+		nl, nfc, nsz := fitLines(bold, name, width-icon-gap, size*1.1, 1)
+		nH := int(nsz * 1.18)
+		var cl []string
+		var cfc font.Face
+		var csz float64
+		if callout != "" {
+			cl, cfc, csz = fitLines(reg, callout, width-icon-gap, size*0.9, 1)
+		}
+		cH := int(csz * 1.18)
+		h := max(icon, nH+cH*len(cl))
+		top := y - h
+		if len(nl) > 0 {
+			drawLine(dst, nfc, nl[0], x+icon+gap, top+nH-int(nsz*0.22), nsz, color.White)
+		}
+		for j, l := range cl {
+			drawLine(dst, cfc, l, x+icon+gap, top+nH+cH*(j+1)-int(csz*0.22), csz, soft)
+		}
+		mid := top + max(icon, nH)/2
+		s := float32(icon)
+		cx, cy := float32(x)+s/2, float32(mid)
+		fillPath(dst, func(z *vector.Rasterizer) { circle(z, cx, cy, s/2, false) }, fill)
+		t := s * 0.11
+		white := color.RGBA{0xff, 0xff, 0xff, 0xff}
+		fillPath(dst, func(z *vector.Rasterizer) { thickLine(z, cx-s*0.22, cy, cx+s*0.22, cy, t) }, white)
+		fillPath(dst, func(z *vector.Rasterizer) { thickLine(z, cx, cy-s*0.22, cx, cy+s*0.22, t) }, white)
+		y = top - between
+	}
+	return y + between
+}
+
+// drawUseBox draws a combo's small "How to use" box ending at bottom: white words on the brand
+// colour darkened to 4.5:1, sized to its words; it returns the top.
+func drawUseBox(dst *image.RGBA, bold, reg *opentype.Font, rows []string, x, bottom, width int, size float64, accent color.RGBA) int {
+	pad := int(size * 0.7)
+	inner := width - 2*pad
+	type line struct {
+		s  string
+		fc font.Face
+		sz float64
+	}
+	tl, tfc, tsz := fitLines(bold, "How to use", inner, size*1.05, 1)
+	all := []line{{tl[0], tfc, tsz}}
+	for _, r := range rows {
+		ls, fc, sz := fitLines(reg, r, inner, size, 2)
+		for _, l := range ls {
+			all = append(all, line{l, fc, sz})
+		}
+	}
+	w, h := 0, 2*pad
+	for _, l := range all {
+		w = max(w, font.MeasureString(l.fc, l.s).Ceil())
+		h += int(l.sz * 1.22)
+	}
+	r := image.Rect(x, bottom-h, x+min(width, w+2*pad), bottom)
+	fillRounded(dst, r, pad/2, highlightFor(accent))
+	y := r.Min.Y + pad
+	for _, l := range all {
+		y += int(l.sz * 1.22)
+		drawLine(dst, l.fc, l.s, x+pad, y-int(l.sz*0.26), l.sz, color.White)
+	}
+	return r.Min.Y
+}
+
+// drawNote draws the keyword DM note ending at bottom: a cream paper note with a strip of tape, a
+// folded corner and "DM me the word" over the keyword in the brand colour darkened to 4.5:1 on the
+// paper; it returns the top of the tape.
+func drawNote(dst *image.RGBA, bold, reg *opentype.Font, keyword string, x, bottom, width, unit int, scale float64, accent color.RGBA) int {
+	leadSz := float64(unit) / 24 * scale
+	keySz := float64(unit) / 10 * scale
+	pad := int(leadSz * 0.9)
+	ll, lfc, lsz := fitLines(reg, dmLead, width-2*pad, leadSz, 1)
+	kl, kfc, ksz := fitLines(bold, keyword, width-2*pad, keySz, 1)
+	w := max(font.MeasureString(lfc, ll[0]).Ceil(), font.MeasureString(kfc, kl[0]).Ceil()) + 2*pad
+	h := pad + int(lsz*0.85) + int(lsz*0.4) + int(ksz*0.95) + int(ksz*0.25) + pad*2/3
+	r := image.Rect(x, bottom-h, x+min(width, w), bottom)
+	off := max(2, unit/200)
+	fillRounded(dst, r.Add(image.Pt(off, off)), max(2, pad/5), noteShade)
+	fillRounded(dst, r, max(2, pad/5), noteFill)
+	fold := float32(pad)
+	fx, fy := float32(r.Max.X), float32(r.Max.Y)
+	fillPath(dst, func(z *vector.Rasterizer) {
+		z.MoveTo(fx-fold, fy)
+		z.LineTo(fx, fy-fold)
+		z.LineTo(fx-fold, fy-fold)
+		z.ClosePath()
+	}, noteFold)
+	tapeH := max(4, pad*2/3)
+	cx := (r.Min.X + r.Max.X) / 2
+	tape := image.Rect(cx-r.Dx()/6, r.Min.Y-tapeH/2, cx+r.Dx()/6, r.Min.Y+tapeH/2)
+	fillRounded(dst, tape, 1, highlightFor(accent))
+	base := r.Min.Y + pad + int(lsz*0.85)
+	d := &font.Drawer{Dst: dst, Src: image.NewUniform(noteInk), Face: lfc, Dot: fixed.P(r.Min.X+pad, base)}
+	d.DrawString(ll[0])
+	base += int(lsz*0.4) + int(ksz*0.95)
+	d = &font.Drawer{Dst: dst, Src: image.NewUniform(inkOn(accent, noteFill)), Face: kfc, Dot: fixed.P(r.Min.X+pad, base)}
+	d.DrawString(kl[0])
+	return tape.Min.Y
+}
+
+// inkOn is c darkened until it reaches the 4.5:1 contrast rule as words on bg.
+func inkOn(c, bg color.RGBA) color.RGBA {
+	if c.A == 0 {
+		c = defaultAccent
+	}
+	c.A = 0xff
+	lb := relLuminance(bg)
+	for i := 0; i < 40 && (lb+0.05)/(relLuminance(c)+0.05) < minTextContrast; i++ {
+		c = color.RGBA{uint8(float64(c.R) * 0.88), uint8(float64(c.G) * 0.88), uint8(float64(c.B) * 0.88), 0xff}
+	}
+	return c
+}
 
 // highlightFor is the brand colour darkened until white words on it reach the 4.5:1 contrast rule.
 func highlightFor(c color.RGBA) color.RGBA {

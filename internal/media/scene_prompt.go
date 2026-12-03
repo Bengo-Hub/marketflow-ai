@@ -33,14 +33,17 @@ func posterScenePrompt(req PosterRequest) string {
 	if layout == LayoutHero {
 		b.WriteString(" The product is the hero: a clean, styled pack shot or flat lay with simple props.")
 	}
+	if layout == LayoutCombo {
+		b.WriteString(" The products are shown together as one set, side by side in the upper half.")
+	}
 	if len(req.PhotoURLs) > 0 {
 		b.WriteString(" Keep the product from the photo exactly as it is: same shape, colours, label and logo, sharp and readable; do not redraw or translate its label.")
 		b.WriteString(" Add no other text, letters, words, logos or watermark.")
 	} else {
 		b.WriteString(" No text, no letters, no words, no logos, no watermark.")
 	}
-	if rowsLayout(layout) && len(req.Overlay.Points) > 0 {
-		// The rows need more room than a headline.
+	if (rowsLayout(layout) || layout == LayoutCombo) && len(req.Overlay.Points) > 0 || layout == LayoutKeywordDM {
+		// The rows, the combo's products and the keyword note need more room than a headline.
 		b.WriteString(" Keep the lower half calm and uncluttered for a text overlay.")
 	} else {
 		b.WriteString(" Keep the lower third calm and uncluttered for a text overlay.")
@@ -70,6 +73,25 @@ func paletteNames(p [][3]int) string {
 		return names[0]
 	}
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// withStillCues adds the brand colours and the people the offering is for to a generated
+// storyboard still's scene, as the poster scene and the clip prompts do (decisions log 175). The
+// storyboard and the render's plan both use it, so a still's prompt stays the same in both.
+func withStillCues(visual string, palette [][3]int, audience string) string {
+	names := paletteNames(palette)
+	audience = strings.TrimRight(strings.TrimSpace(audience), ". ")
+	if names == "" && audience == "" {
+		return visual
+	}
+	v := strings.TrimRight(strings.TrimSpace(visual), ". ")
+	if names != "" {
+		v += ". The brand's " + names + " carried into the props, clothing and set, natural and not overdone"
+	}
+	if audience != "" {
+		v += ". Any people shown are the ones it is for: " + truncate(audience, 160)
+	}
+	return v
 }
 
 // posterExpect is what the self-review is told the poster shows. With the owner's product photo,

@@ -120,3 +120,75 @@ func TestLayoutHelpers(t *testing.T) {
 		t.Errorf("a long row wraps to at most two lines: %q", lines)
 	}
 }
+
+// A combo draws its products with callouts and a "How to use" box; a keyword DM poster draws the
+// cream note with the keyword in an ink that passes 4.5:1 on the paper. Both stay below the logo
+// row in every format.
+func TestComboAndKeywordDMLayouts(t *testing.T) {
+	combo := layoutOverlay(LayoutCombo)
+	combo.Points = []string{"Aloe Vera Gel - daily gut support", "Forever Bee Pollen: natural energy", "Use: a capful of gel each morning",
+		"Forever Lite Ultra - a protein shake", "How to use - pollen with breakfast", "A fourth product is left out"}
+	products, use := comboParts(cleanPoints(combo.Points))
+	if len(products) != 3 || len(use) != 2 || use[0] != "a capful of gel each morning" || use[1] != "pollen with breakfast" {
+		t.Fatalf("combo parts: %q %q", products, use)
+	}
+	if n, c := splitCallout(products[1]); n != "Forever Bee Pollen" || c != "natural energy" {
+		t.Fatalf("splitCallout = %q %q", n, c)
+	}
+	dm := layoutOverlay(LayoutKeywordDM)
+	dm.AccentWord = " aloe "
+	if k := dmKeyword(dm); k != "ALOE" {
+		t.Fatalf("keyword = %q", k)
+	}
+	for _, o := range []Overlay{combo, dm} {
+		for format, size := range Formats {
+			f := fitLayout(size.X, size.Y, shortHeadline(o))
+			if f.Layout != o.Layout {
+				t.Fatalf("%s %s: layout dropped", o.Layout, format)
+			}
+			if top := wordsTop(size.X, size.Y, f); top < layoutUnit(size.X, size.Y)*6/100+size.Y/9 || top >= size.Y {
+				t.Errorf("%s %s: words top %d", o.Layout, format, top)
+			}
+			canvas := image.NewRGBA(image.Rect(0, 0, size.X, size.Y))
+			cover(canvas, plainScene(color.RGBA{0xfa, 0xfa, 0xf2, 0xff}))
+			if c := WhiteTextContrast(canvas, bandUnderWords(canvas, f)); c < minTextContrast {
+				t.Errorf("%s %s: contrast %.2f under the words", o.Layout, format, c)
+			}
+		}
+	}
+	if _, err := ComposePoster(plainScene(color.RGBA{0xfa, 0xfa, 0xf2, 0xff}), "1080x1080", combo); err != nil {
+		t.Fatal(err)
+	}
+	// The note's paper shows in the lower part of a dark poster.
+	img, err := ComposePoster(plainScene(color.RGBA{0x20, 0x20, 0x20, 0xff}), "1080x1350", dm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rgba := img.(*image.RGBA)
+	paper := false
+	for y := 1350 / 3; y < 1350 && !paper; y += 2 {
+		for x := 60; x < 400 && !paper; x += 4 {
+			if c := rgba.RGBAAt(x, y); c == noteFill {
+				paper = true
+			}
+		}
+	}
+	if !paper {
+		t.Error("no paper note on the keyword DM poster")
+	}
+	for _, c := range []color.RGBA{{0xf5, 0xc5, 0x18, 0xff}, {0xff, 0xff, 0xff, 0xff}, {0x6d, 0x28, 0xd9, 0xff}, {}} {
+		if k := inkOn(c, noteFill); (relLuminance(noteFill)+0.05)/(relLuminance(k)+0.05) < minTextContrast {
+			t.Errorf("keyword ink for %v fails on the paper: %v", c, k)
+		}
+	}
+	// No keyword, no note; no products, no combo.
+	if o := fitLayout(1080, 1080, Overlay{Layout: LayoutKeywordDM, AccentWord: "two words"}); o.Layout != "" {
+		t.Error("a keyword DM poster without one keyword is the band layout")
+	}
+	if o := fitLayout(1080, 1080, Overlay{Layout: LayoutCombo, Points: []string{"Use: daily"}}); o.Layout != "" {
+		t.Error("a combo without products is the band layout")
+	}
+	if CleanLayout("Keyword DM") != LayoutKeywordDM || CleanLayout("combo") != LayoutCombo {
+		t.Error("CleanLayout for the new layouts")
+	}
+}

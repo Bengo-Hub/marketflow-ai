@@ -45,9 +45,16 @@ func TestReviewCopy(t *testing.T) {
 		t.Fatalf("banned claim: %+v", v)
 	}
 
-	// No words: no model call.
+	// A video ad's on-screen captions go in the same one call; a failing caption says "video".
 	before := calls
-	if v := rt.ReviewCopy(ctx, copyTC(), CopyLines{}); !v.OK || calls != before {
+	v = rt.ReviewCopy(ctx, copyTC(), CopyLines{Headline: "Soft skin", Captions: []string{"Made in Kisumu", "The best lotion in Kenya"}, Kind: CopyVideo})
+	if v.OK || calls != before+1 || !strings.HasPrefix(v.Message, "Before I make this video") {
+		t.Fatalf("failing caption: %+v calls %d", v, calls-before)
+	}
+
+	// No words: no model call.
+	before = calls
+	if v := rt.ReviewCopy(ctx, copyTC(), CopyLines{});!v.OK || calls != before {
 		t.Fatalf("empty words: %+v calls %d", v, calls-before)
 	}
 

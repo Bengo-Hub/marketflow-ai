@@ -507,7 +507,7 @@ func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
 			sp.Work, sp.source = WorkFootage, f.URL
 		case FrameGenerated:
 			sp.Work, sp.source = WorkStill, req.Stills[s.ID]
-			sp.StillPrompt = StillPrompt(req.Format, req.Delivery, sceneVisual(s))
+			sp.StillPrompt = StillPrompt(req.Format, req.Delivery, withStillCues(sceneVisual(s), req.Palette, req.Audience))
 		default:
 			sp.Work, sp.source = WorkStill, f.URL
 		}
