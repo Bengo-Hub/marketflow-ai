@@ -15,6 +15,7 @@ import (
 
 	"github.com/bengobox/marketflow-ai/internal/media"
 	"github.com/bengobox/marketflow-ai/internal/registry"
+	"github.com/bengobox/marketflow-ai/internal/team"
 )
 
 // SetPosters wires the poster pipeline (Sprint 15, creative studio).
@@ -46,6 +47,8 @@ type posterRequest struct {
 	// Cues are the local cue rules (creative.local_cues) a video's scenes get too: the scene
 	// prompt passes media.NeutralPrompt before any image model sees it.
 	Cues *media.CueRules `json:"local_cues"`
+	// TextCard asks for a branded text card (media/text_card.go): no image model, never a charge.
+	TextCard bool `json:"text_card"`
 }
 
 // posterBudget sits under the internal route's 120 s request timeout.
@@ -78,8 +81,16 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "format must be "+media.FormatsText)
 		return
 	}
+	// The owner's words pass the team's marketing-laws review before anything is made or charged.
+	if !h.posterCopyPasses(w, r, tenantID, req) {
+		return
+	}
 	if req.SceneURL != "" {
 		h.recompose(w, r, tenantID, req)
+		return
+	}
+	if req.TextCard {
+		h.textCard(w, r, tenantID, req)
 		return
 	}
 	if strings.TrimSpace(req.Prompt) == "" || len([]rune(req.Prompt)) > 2000 {
@@ -227,6 +238,60 @@ func (h *OSHandler) recompose(w http.ResponseWriter, r *http.Request, tenantID u
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"poster": res, "credits_charged": 0})
+}
+
+// textCard draws a branded text card for a post with no picture (owner, 2026-12-03): the brand's
+// colours and logo, the post's words, the poster's legibility rules. Free: no image model runs.
+func (h *OSHandler) textCard(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, req posterRequest) {
+	if strings.TrimSpace(req.Headline) == "" {
+		writeError(w, http.StatusBadRequest, "a text card needs a headline")
+		return
+	}
+	accent, err := parseHexColor(req.Accent)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "accent must be a #rrggbb colour")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), posterBudget)
+	defer cancel()
+	res, err := h.posters.TextCard(ctx, media.PosterRequest{
+		TenantID: tenantID, VersionID: req.VersionID, Format: req.Format, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL,
+		Brand: req.Brand, Place: req.Place,
+		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
+	})
+	if err != nil {
+		h.logger.Warn("text card failed", zap.String("version_id", req.VersionID), zap.Error(err))
+		writeError(w, http.StatusBadGateway, "the text card could not be made right now; nothing was charged")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"poster": res, "credits_charged": 0})
+}
+
+// copyReviewBudget bounds the poster words' review (one small model call) inside the poster budget.
+const copyReviewBudget = 15 * time.Second
+
+// posterCopyPasses runs the headline, subline and call to action through the team's
+// marketing-laws review (team.ReviewCopy, owner 2026-12-03). A failing claim is a 422
+// copy_review with a plain message and the suggested honest lines; nothing is made or charged.
+// Without the team or the tenant's facts the words pass, as before.
+func (h *OSHandler) posterCopyPasses(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, req posterRequest) bool {
+	if h.runtime == nil || h.source == nil {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), copyReviewBudget)
+	defer cancel()
+	tc, err := h.source.Load(ctx, tenantID)
+	if err != nil {
+		h.logger.Warn("poster copy review skipped: no tenant facts", zap.String("version_id", req.VersionID), zap.Error(err))
+		return true
+	}
+	v := h.runtime.ReviewCopy(ctx, tc, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA})
+	if v.OK {
+		return true
+	}
+	writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": v.Message, "code": "copy_review",
+		"claim": v.Claim, "reason": v.Reason, "honest": v.Honest})
+	return false
 }
 
 // parseHexColor reads #rrggbb; empty means the default accent.

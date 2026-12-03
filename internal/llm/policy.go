@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Class is a model tier picked by task, not by provider.
@@ -90,6 +91,18 @@ type Policy struct {
 	// model its provider is set to, so its cost estimate follows that model too. Stored entries
 	// merge over the defaults; the provider's "*" entry prices a model no family matches.
 	Prices map[string]map[string]Price `json:"prices,omitempty"`
+	// StepTimeouts caps each model call of a named step, in seconds (setting_brief: the video
+	// script's Strategist step), under the target's own timeout, so a slow provider cannot eat the
+	// budget of the step after it. Stored entries merge over the code defaults (StepTimeout).
+	StepTimeouts map[string]int `json:"step_timeouts_seconds,omitempty"`
+}
+
+// StepTimeout is the per-call cap of a named step: the policy's value, else fallback.
+func (p Policy) StepTimeout(step string, fallback time.Duration) time.Duration {
+	if s, ok := p.StepTimeouts[step]; ok && s > 0 {
+		return time.Duration(s) * time.Second
+	}
+	return fallback
 }
 
 // Price is a model's list price in USD per million tokens.
@@ -237,6 +250,17 @@ func ParsePolicy(raw string, base Policy) (Policy, error) {
 	}
 	if stored.Decide.MonthlyUSDCeiling > 0 {
 		out.Decide.MonthlyUSDCeiling = stored.Decide.MonthlyUSDCeiling
+	}
+	if len(base.StepTimeouts)+len(stored.StepTimeouts) > 0 {
+		out.StepTimeouts = make(map[string]int, len(base.StepTimeouts)+len(stored.StepTimeouts))
+		for k, v := range base.StepTimeouts {
+			out.StepTimeouts[k] = v
+		}
+		for k, v := range stored.StepTimeouts {
+			if v > 0 {
+				out.StepTimeouts[k] = v
+			}
+		}
 	}
 	return out, nil
 }

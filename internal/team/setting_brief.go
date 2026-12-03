@@ -10,6 +10,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-ai/internal/llm"
 	"github.com/bengobox/marketflow-ai/internal/promptopt"
 )
 
@@ -214,6 +215,25 @@ func nonEmptyStrings(vals ...string) []string {
 // settingBriefBudget bounds the brief inside the script's own budget.
 var settingBriefBudget = 30 * time.Second
 
+// settingBriefCallTimeout caps each model call of the brief (owner, 2026-12-03: Gemini timeouts on
+// this step spent most of the 90 s script budget). The platform's routing policy can change it
+// (ai_routing/policy step_timeouts_seconds.setting_brief).
+var settingBriefCallTimeout = 12 * time.Second
+
+// writerReserve is the time the script writer always keeps: the brief only gets what is left
+// above it, and is skipped when that is too short to be useful.
+var writerReserve = 55 * time.Second
+
+// settingBriefStep names the brief's per-call cap in the routing policy.
+const settingBriefStep = "setting_brief"
+
+// settingBriefShare is the brief's share of the time left: settingBriefBudget at most, never eating
+// into the writer's reserve. ok is false when the share is under minStepTime.
+func settingBriefShare(ctx context.Context) (time.Duration, bool) {
+	d := min(settingBriefBudget, timeLeft(ctx)-writerReserve)
+	return d, d >= minStepTime
+}
+
 // settingTask is the Strategist's task: the offering, the audience and the place facts.
 func settingTask(in VideoScriptRequest) string {
 	p := in.Place
@@ -308,8 +328,18 @@ func (r *Runtime) settingBrief(ctx context.Context, in VideoScriptRequest, tc Te
 	// The brief is a short structured step: it runs on the playbook's class (setting-brief in
 	// strategy.yaml), not on the Strategist's plan-writing class.
 	m.ModelClass = pb.ModelClass
-	bctx, cancel := context.WithTimeout(ctx, settingBriefBudget)
+	budget, ok := settingBriefShare(ctx)
+	if !ok {
+		r.logger.Info("setting brief from the address only: the writer needs the time left")
+		return fallback
+	}
+	bctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	callCap := settingBriefCallTimeout
+	if r.router != nil {
+		callCap = r.router.Policy(ctx).StepTimeout(settingBriefStep, settingBriefCallTimeout)
+	}
+	bctx = llm.WithCallTimeout(bctx, callCap)
 	task := settingTask(in)
 	spec := &promptopt.TaskSpec{Playbook: pb.Key, Specialist: m.Key, OptimisedBrief: task, Original: task,
 		Entities: promptopt.Entities{Offering: in.Offering, Audience: in.Audience, Language: in.Language}}

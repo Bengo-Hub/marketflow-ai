@@ -450,11 +450,7 @@ func (h *OSHandler) WhatsAppNotify(w http.ResponseWriter, r *http.Request) {
 		b.WriteString(text)
 		ia = offer
 		// Outside the window the mf_video_ready template carries the Studio link instead.
-		studioPath := run.TenantSlug + "/studio"
-		if run.BriefID != "" {
-			studioPath += "/" + run.BriefID
-		}
-		tpl = &waTemplate{Kind: tplVideoReady, Button: studioPath}
+		tpl = &waTemplate{Kind: tplVideoReady, Button: videoReadyButton(run.TenantSlug, run.BriefID)}
 	case notifyRenderFailed:
 		reason := strings.TrimSpace(req.Error)
 		if reason == "" {

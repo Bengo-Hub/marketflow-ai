@@ -222,7 +222,7 @@ func TestWhatsAppNotifyInteractive(t *testing.T) {
 		msg.Interactive.Media[0].Link != "https://media.example/ad.mp4" || len(msg.Interactive.Buttons) != 2 ||
 		msg.Interactive.Buttons[0].Title != btnApprovePost || msg.Interactive.Buttons[1].Title != btnChange ||
 		!strings.Contains(msg.Text, "https://media.example/ad.mp4") || !strings.Contains(msg.Text, "/boi/studio/brief-1") ||
-		msg.Template == nil || msg.Template.Kind != tplVideoReady || msg.Template.Button != "boi/studio/brief-1" {
+		msg.Template == nil || msg.Template.Kind != tplVideoReady || msg.Template.Button != "boi/studio/brief-1?make=video&from=whatsapp" {
 		t.Fatalf("finished interactive: %+v", msg)
 	}
 }

@@ -49,6 +49,16 @@ type waTemplate struct {
 // Template kinds marketflow-api maps to template names (MF_WA_TPL_*).
 const tplVideoReady = "video_ready"
 
+// videoReadyButton is the dynamic suffix of mf_video_ready's URL button. The template's base URL
+// is fixed in Meta, so only this suffix can carry the Video ad tab and where the owner came from
+// (studioVideoPath, the same as the in-window Studio links).
+func videoReadyButton(tenantSlug, briefID string) string {
+	if briefID == "" {
+		return tenantSlug + "/studio"
+	}
+	return tenantSlug + studioVideoPath(briefID, "whatsapp")
+}
+
 // afterApproval runs a redeemed approval: first a one-time code when the spend reaches the
 // threshold, then the action.
 func (h *OSHandler) afterApproval(ctx context.Context, r *http.Request, tenantID uuid.UUID, req whatsAppAskRequest, a *osrun.Approval, out *WhatsAppAskResponse) {

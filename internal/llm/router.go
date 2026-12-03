@@ -231,7 +231,7 @@ func (r *Router) complete(ctx context.Context, class Class, targets []resolvedTa
 		t := rt.t
 		call := Call{Class: class, Provider: t.Provider, Model: rt.model, Paid: paidTarget(t)}
 		creq := r.prepare(req, t, call.Model)
-		cctx, cancel := context.WithTimeout(ctx, targetTimeout(class, t))
+		cctx, cancel := context.WithTimeout(ctx, callTimeout(ctx, targetTimeout(class, t)))
 		if i < len(targets)-1 {
 			cctx = ai.WithFailFast(cctx)
 		}
@@ -287,7 +287,7 @@ func (r *Router) Stream(ctx context.Context, class Class, req ai.ChatRequest) (<
 			actx = ai.WithFailFast(actx)
 		}
 		wait := firstTokenTimeout
-		if d := targetTimeout(class, t); d < wait {
+		if d := callTimeout(ctx, targetTimeout(class, t)); d < wait {
 			wait = d
 		}
 		ch, first, err := r.openStream(actx, rt, req, wait)

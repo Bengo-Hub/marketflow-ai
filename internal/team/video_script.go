@@ -357,9 +357,12 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	// One more try when the writer's answer was unusable (owner 2026-12-03: a model under high
 	// demand returned cut-off JSON and the owner's script failed twice): the router may land on a
 	// healthier target the second time. Only once, and only with time left in the budget.
+	// The second try goes without the setting brief (owner 2026-12-03): a shorter prompt, and the
+	// scenes are placed from the brief afterwards by applySettings when it has one.
 	if (step.Error != "" || step.Output == nil) && timeLeft(ctx) >= minStepTime {
-		r.logger.Warn("video script unusable, writing it once more", zap.String("error", step.Error))
-		step = r.runStepSafe(ctx, in.TenantID, plannedStep{member: m, playbook: pb, task: task}, spec, tc, brief.Text(), 0)
+		r.logger.Warn("video script unusable, writing it once more without the setting brief", zap.String("error", step.Error))
+		retryTask := strings.TrimSuffix(task, settingRule)
+		step = r.runStepSafe(ctx, in.TenantID, plannedStep{member: m, playbook: pb, task: retryTask}, spec, tc, "", 0)
 	}
 	out := &VideoScriptResult{}
 	if note != "" {
