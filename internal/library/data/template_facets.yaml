@@ -53,6 +53,8 @@ inputs:
   - {key: url, label: A website link}
   - {key: competitors, label: Competitors}
   - {key: winners, label: Winning ads}
+  - {key: length, label: A video length}
+  - {key: shape, label: A shape}
 
 # Per playbook: goal, output, the date its starters were added (newest sort) and, for media
 # jobs priced by the registry, the tier (team.mediaPlaybooks must agree; a team test checks).
