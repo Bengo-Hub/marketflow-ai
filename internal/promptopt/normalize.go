@@ -17,6 +17,51 @@ type Parsed struct {
 	Platforms  []string `json:"platforms,omitempty"`
 	URLs       []string `json:"urls,omitempty"`
 	Language   string   `json:"language"` // en | sw | mixed
+	// Seconds is a media length the owner wrote ("30s", "a 60 second video", "sekunde 15");
+	// Shape is vertical, square or landscape, written or implied by the platforms named.
+	Seconds int    `json:"seconds,omitempty"`
+	Shape   string `json:"shape,omitempty"`
+}
+
+var (
+	secondsRe = regexp.MustCompile(`(?i)\b(\d{1,3})\s*(?:-\s*)?(s|sec|secs|seconds?|sekunde)\b|\bsekunde\s+(\d{1,3})\b`)
+	shapeWords = []struct {
+		shape string
+		words []string
+	}{
+		{"vertical", []string{"vertical", "portrait", "9:16", "reel", "reels", "shorts", "story", "stories", "status"}},
+		{"square", []string{"square", "1:1"}},
+		{"landscape", []string{"landscape", "horizontal", "16:9", "widescreen"}},
+	}
+)
+
+// parseMedia reads the length and shape essentials of a media request; platforms imply a shape
+// when none is written (TikTok, Instagram and WhatsApp status are vertical first).
+func parseMedia(text string, platforms []string, p *Parsed) {
+	if m := secondsRe.FindStringSubmatch(text); m != nil {
+		n := atoi(m[1])
+		if n == 0 {
+			n = atoi(m[3])
+		}
+		if n >= 5 && n <= 180 {
+			p.Seconds = n
+		}
+	}
+	lower := strings.ToLower(text)
+	for _, s := range shapeWords {
+		for _, w := range s.words {
+			if strings.Contains(lower, w) {
+				p.Shape = s.shape
+				return
+			}
+		}
+	}
+	for _, pl := range platforms {
+		if pl == "tiktok" || pl == "instagram" || pl == "whatsapp" {
+			p.Shape = "vertical"
+			return
+		}
+	}
 }
 
 var (
@@ -98,6 +143,7 @@ func Parse(text string) Parsed {
 			}
 		}
 	}
+	parseMedia(textNoURL, p.Platforms, &p)
 	return p
 }
 

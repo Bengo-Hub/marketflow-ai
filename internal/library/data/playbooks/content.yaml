@@ -73,7 +73,7 @@ playbooks:
     output_contract: video_script
     when_to_use: Writing a short video or reel script, storyboard or voiceover for an ad or post, including turning product photos into a video.
     keywords: [video, reel, script, voiceover, short video, tiktok video, video ad, video ya tangazo]
-    required_inputs: [offering]
+    required_inputs: [offering, length]
     optional_inputs: [platforms, language, audience, objective, period]
     method:
       - Follow the approach given in the task (its hook, beats and call to action) and set "approach" to its key; with none given, pick the one approach that best fits the buyer's doubt.
@@ -105,7 +105,7 @@ playbooks:
     output_contract: video_script
     when_to_use: A creator-style or user-generated-content (UGC) video ad - a person talking to camera about the product, a reaction plus demo, an unboxing or texture video, a talking-head review, or the owner's own phone footage turned into an ad.
     keywords: [ugc, user generated, creator style, influencer style, talking head, testimonial video, review video, unboxing, mtu akionyesha, mtu anaongea, video ya mteja, like tiktok videos, kama za tiktok]
-    required_inputs: [offering]
+    required_inputs: [offering, length]
     optional_inputs: [platforms, language, audience, objective, period, winners]
     method:
       - Pick one format per variant from the format library - presenter talking to camera (Yapper), presenter hook then hard cut to the product (Reaction plus Demo), faceless product-in-motion from the owner's photos, presenter over product images (commentary), owner's own footage with captions, or a real customer review read aloud with attribution.

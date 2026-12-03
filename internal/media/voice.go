@@ -280,8 +280,14 @@ func (v *Voices) Make(ctx context.Context, req VoiceRequest) (*VoiceResult, erro
 	if req.Language == "" {
 		req.Language = "en"
 	}
+	// The Kenyan mix (owner, 2026-12-03) is mostly English with Swahili words dropped in, so it is
+	// read as English by the Kenyan voices that lead DefaultVoices (Yna Agalo first), which say
+	// the Swahili words naturally; voices and providers know en and sw only.
+	if req.Language == LanguageMix {
+		req.Language = "en"
+	}
 	if req.Language != "en" && req.Language != "sw" {
-		return nil, fmt.Errorf("%w: language must be en or sw", ErrVoiceInput)
+		return nil, fmt.Errorf("%w: language must be en, sw or mix", ErrVoiceInput)
 	}
 	if req.Delivery != "" {
 		if _, ok := Deliveries[req.Delivery]; !ok {

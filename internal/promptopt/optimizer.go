@@ -53,6 +53,10 @@ type Entities struct {
 	PeriodDays  int      `json:"period_days,omitempty"`
 	URL         string   `json:"url,omitempty"`
 	Language    string   `json:"language,omitempty"`
+	// Seconds and Shape are a video's or poster's length and shape (owner, 2026-12-03: media
+	// essentials are asked for before any model runs).
+	Seconds int    `json:"seconds,omitempty"`
+	Shape   string `json:"shape,omitempty"`
 }
 
 // TaskSpec is the optimiser's output.
@@ -133,6 +137,8 @@ func (o *Optimizer) Optimize(ctx context.Context, tenantID, text string, tc Cont
 		BudgetKES:  parsed.BudgetKES,
 		PeriodDays: parsed.PeriodDays,
 		Language:   parsed.Language,
+		Seconds:    parsed.Seconds,
+		Shape:      parsed.Shape,
 	}}
 	if len(parsed.URLs) > 0 {
 		spec.Entities.URL = parsed.URLs[0]
@@ -369,6 +375,9 @@ var questionsByField = map[string][2]string{
 	"competitors": {"Which competitors should I look at?", "Ni washindani gani nichunguze?"},
 	"winners":     {"Which of your past ads worked best?", "Ni matangazo yako gani ya awali yalifanya vizuri zaidi?"},
 	"language":    {"Which language should the content be in?", "Maudhui yawe kwa lugha gani?"},
+	// Media essentials carry the recommended answer, so one reply settles them.
+	"length": {"How long should the video be? 15 to 30 seconds works best for TikTok, Reels and Shorts (30 is a good start); 45 to 60 seconds suits explaining a service. Reply with a number, for example 30.",
+		"Video iwe ya muda gani? Sekunde 15 hadi 30 ni bora kwa TikTok, Reels na Shorts (30 ni mwanzo mzuri); sekunde 45 hadi 60 kwa kueleza huduma. Jibu kwa namba, mfano 30."},
 }
 
 // brief renders the structured task for the specialist: the owner's words plus
@@ -418,6 +427,10 @@ func brief(lib *library.Library, s *TaskSpec) string {
 	add("Goal", e.Goal)
 	add("Topic", e.Topic)
 	add("Platforms", strings.Join(e.Platforms, ", "))
+	if e.Seconds > 0 {
+		add("Length", fmt.Sprintf("%d seconds", e.Seconds))
+	}
+	add("Shape", e.Shape)
 	if e.BudgetKES > 0 {
 		add("Budget", fmt.Sprintf("KES %.0f", e.BudgetKES))
 	}
@@ -491,6 +504,10 @@ func hasEntity(e Entities, in string) bool {
 		return e.URL != ""
 	case "language":
 		return e.Language != ""
+	case "length":
+		return e.Seconds > 0
+	case "shape":
+		return e.Shape != ""
 	case "winners":
 		return false // supplied by research, never by the owner's text
 	}

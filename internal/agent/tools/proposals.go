@@ -192,8 +192,8 @@ var proposalSpecs = []proposalSpec{
 				out["objective"] = o
 			}
 			if l := strings.ToLower(str(a, "language")); l != "" {
-				if !oneOf(l, "en", "sw") {
-					return nil, "", fmt.Errorf("language must be en or sw")
+				if !oneOf(l, "en", "sw", "mix") {
+					return nil, "", fmt.Errorf("language must be en, sw or mix")
 				}
 				out["language"] = l
 			}

@@ -137,10 +137,7 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 			tc = loaded
 		}
 	}
-	lang := "English"
-	if in.Language == "sw" {
-		lang = "Swahili"
-	}
+	lang := languageName(in.Language)
 	shape := fmt.Sprintf(`Reply with JSON only: {"text":""}. The text is at most %d characters.`, spec.MaxChars)
 	if spec.MaxItems > 0 {
 		shape = fmt.Sprintf(`Reply with JSON only: {"items":[""]}, at most %d items, each at most %d characters.`, spec.MaxItems, spec.MaxChars)

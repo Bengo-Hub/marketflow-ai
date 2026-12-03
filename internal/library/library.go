@@ -87,7 +87,7 @@ type Prompt struct {
 }
 
 // Inputs are the TaskSpec entity names playbooks may require.
-var Inputs = []string{"offering", "audience", "objective", "platforms", "budget", "period", "language", "goal", "topic", "url", "competitors", "winners"}
+var Inputs = []string{"offering", "audience", "objective", "platforms", "budget", "period", "language", "goal", "topic", "url", "competitors", "winners", "length", "shape"}
 
 // OutputContracts are the result shapes the team runtime knows how to validate.
 var OutputContracts = []string{"answer", "ad_copy_batch", "content_calendar", "social_posts", "video_script", "poster_brief", "brand_context", "review_findings"}

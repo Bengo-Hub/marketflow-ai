@@ -101,10 +101,7 @@ func (r *Runtime) Brief(ctx context.Context, in BriefInput) (*BriefOutput, error
 		out.Highlights = append(out.Highlights, it.m.Key)
 		fmt.Fprintf(&top, "- %s: yesterday %s, 7-day average %s (%s)\n", it.m.Label, num(it.m.Value, it.m.Unit), num(it.m.Baseline, it.m.Unit), changeText(it.delta))
 	}
-	lang := "English"
-	if in.Language == "sw" {
-		lang = "Swahili"
-	}
+	lang := languageName(in.Language)
 	resp, _, err := r.router.Complete(ctx, llm.Nano, ai.ChatRequest{
 		Messages: []ai.Message{
 			{Role: "system", Content: briefSystem},

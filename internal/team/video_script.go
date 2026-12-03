@@ -463,10 +463,7 @@ const hookRule = " Each of the three hooks uses something specific and true from
 
 // scriptTask tells the writer what this ad can show.
 func scriptTask(in VideoScriptRequest) string {
-	lang := "English"
-	if in.Language == "sw" {
-		lang = "Swahili"
-	}
+	lang := languageName(in.Language)
 	var b strings.Builder
 	fmt.Fprintf(&b, "Write a %d-second %s video ad script in %s for: %s.\n", in.Seconds, shapeOf(in.Format), lang, in.Offering)
 	if f := strings.TrimSpace(in.Facts); f != "" {
