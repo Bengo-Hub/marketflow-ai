@@ -42,6 +42,39 @@ func (h *OSHandler) ChargeCredits(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dec)
 }
 
+// CreditsExhaustedCode is the one error code for work refused because the business has no AI
+// credits left. marketflow-api and the UI read it to show the Buy AI credits prompt.
+const CreditsExhaustedCode = "credits_exhausted"
+
+// creditsUsedUp is the default message of a credits refusal.
+const creditsUsedUp = "AI credits are used up. Buy a bundle from your billing page to keep going."
+
+// writeCreditsExhausted answers every refusal for lack of AI credits the same way: 402 with
+// {"error":"credits_exhausted","message":...}. An empty message uses the default.
+func writeCreditsExhausted(w http.ResponseWriter, message string) {
+	if strings.TrimSpace(message) == "" {
+		message = creditsUsedUp
+	}
+	writeJSON(w, http.StatusPaymentRequired, map[string]any{"error": CreditsExhaustedCode, "message": message})
+}
+
+// CreditBalanceInternal handles GET /api/v1/internal/credits/balance?tenant_id= (S2S,
+// marketflow-api): the tenant's spendable AI credits, read only, so paid work is refused before
+// it is accepted instead of failing later. balance is -1 when there is no limit (an exempt
+// tenant, an unlimited plan) or it could not be read; exhausted is true only at a known 0.
+func (h *OSHandler) CreditBalanceInternal(w http.ResponseWriter, r *http.Request) {
+	tid, err := uuid.Parse(r.URL.Query().Get("tenant_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "tenant_id is required")
+		return
+	}
+	bal := -1
+	if h.credits != nil {
+		bal = h.balance(r.Context(), tid)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"balance": bal, "exhausted": bal == 0})
+}
+
 // ForecastCredits handles POST /api/v1/internal/credits/forecast (S2S, marketflow-api): what one
 // registry output costs now against the tenant's balance, and the smallest covering bundle when
 // short (Sprint 20). Nothing is spent. A balance that cannot be read reports -1 and enough, because

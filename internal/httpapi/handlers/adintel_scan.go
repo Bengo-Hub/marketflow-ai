@@ -93,7 +93,7 @@ func (h *AdIntelHandler) Complaints(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !dec.Allowed {
-			writeJSON(w, http.StatusPaymentRequired, map[string]any{"error": "AI credits are used up. Buy a bundle from your billing page to keep going."})
+			writeCreditsExhausted(w, "")
 			return
 		}
 	}

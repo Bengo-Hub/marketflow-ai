@@ -192,7 +192,13 @@ type askSink interface {
 type jsonSink struct{ w http.ResponseWriter }
 
 func (jsonSink) progress(team.Progress)        {}
-func (s jsonSink) fail(status int, msg string) { writeError(s.w, status, msg) }
+func (s jsonSink) fail(status int, msg string) {
+	if status == http.StatusPaymentRequired {
+		writeCreditsExhausted(s.w, msg)
+		return
+	}
+	writeError(s.w, status, msg)
+}
 func (s jsonSink) done(out askResponse)        { writeJSON(s.w, http.StatusOK, out) }
 
 // sseSink streams progress so the console can say who is working on what.
@@ -227,7 +233,11 @@ func (s *sseSink) progress(p team.Progress) {
 }
 
 func (s *sseSink) fail(status int, msg string) {
-	s.event(map[string]any{"type": "error", "status": status, "error": msg})
+	ev := map[string]any{"type": "error", "status": status, "error": msg}
+	if status == http.StatusPaymentRequired {
+		ev["code"] = CreditsExhaustedCode // the UI's Buy AI credits prompt reads it
+	}
+	s.event(ev)
 	_, _ = fmt.Fprint(s.w, "data: [DONE]\n\n")
 	s.f.Flush()
 }
@@ -302,9 +312,7 @@ func (h *OSHandler) Ask(w http.ResponseWriter, r *http.Request) {
 	// against the allowance. Only a business with no allowance left and no credits is stopped here.
 	if h.chatFree != nil {
 		if !h.chatFree.left(r.Context(), tenantID) && h.balance(r.Context(), tenantID) == 0 {
-			writeJSON(w, http.StatusPaymentRequired, map[string]any{
-				"error": "credits_exhausted", "message": "AI credits are used up. Buy a bundle from your billing page to keep going.",
-			})
+			writeCreditsExhausted(w, "")
 			return
 		}
 		req.deferredCharge = true
@@ -394,7 +402,7 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 	}
 	res, err := h.runtime.Ask(ctx, treq)
 	if errors.Is(err, team.ErrNoCredits) {
-		sink.fail(http.StatusPaymentRequired, "AI credits are used up. Buy a bundle from your billing page to keep going.")
+		sink.fail(http.StatusPaymentRequired, creditsUsedUp)
 		return
 	}
 	if errors.Is(err, team.ErrBadPlaybook) {
@@ -818,9 +826,7 @@ func (h *OSHandler) charge(w http.ResponseWriter, r *http.Request, tenantID uuid
 		return "", false
 	}
 	if !dec.Allowed {
-		writeJSON(w, http.StatusPaymentRequired, map[string]any{
-			"error": dec.Reason, "message": "AI credits are used up. Buy a bundle from your billing page to keep going.",
-		})
+		writeCreditsExhausted(w, "")
 		return "", false
 	}
 	if dec.Exempt {

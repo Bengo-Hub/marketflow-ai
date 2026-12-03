@@ -191,12 +191,7 @@ func (h *ChatHandler) chargeMessage(w http.ResponseWriter, r *http.Request, tena
 	}
 	if !dec.Allowed {
 		h.logger.Info("ai message refused", zap.String("tenant_id", tenantID.String()), zap.String("reason", dec.Reason))
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusPaymentRequired)
-		json.NewEncoder(w).Encode(map[string]any{
-			"error":   dec.Reason,
-			"message": "AI credits are used up. Buy a bundle from your billing page to keep chatting.",
-		})
+		writeCreditsExhausted(w, "AI credits are used up. Buy a bundle from your billing page to keep chatting.")
 		return "", false
 	}
 	if dec.Exempt {

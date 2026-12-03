@@ -202,7 +202,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "could not check AI credits; nothing was written or charged")
 			return
 		case !dec.Allowed:
-			writeError(w, http.StatusPaymentRequired, "not enough AI credits for this script")
+			writeCreditsExhausted(w, "Not enough AI credits for this script. Buy a bundle from your billing page to keep going.")
 			return
 		case !dec.Exempt:
 			chargeKey, credits = key, price
@@ -443,7 +443,7 @@ func (h *OSHandler) startJob(w http.ResponseWriter, r *http.Request, tenantID uu
 			return
 		case !dec.Allowed:
 			release()
-			writeError(w, http.StatusPaymentRequired, "not enough AI credits for this video")
+			writeCreditsExhausted(w, "Not enough AI credits for this video. Buy a bundle from your billing page to keep going.")
 			return
 		case !dec.Exempt:
 			chargeKey, credits = key, units

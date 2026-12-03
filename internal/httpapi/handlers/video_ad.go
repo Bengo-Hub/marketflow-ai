@@ -426,7 +426,7 @@ func (h *OSHandler) Storyboard(w http.ResponseWriter, r *http.Request) {
 		}
 		faceCredits = reg.CostCredits(media.IdentityRoutes[0].PriceUSD)
 		if bal := h.balance(r.Context(), tenantID); bal >= 0 && bal < base+faceCredits {
-			writeError(w, http.StatusPaymentRequired, "not enough AI credits for this storyboard with a brand face")
+			writeCreditsExhausted(w, "Not enough AI credits for this storyboard with a brand face. Buy a bundle from your billing page to keep going.")
 			return
 		}
 	}

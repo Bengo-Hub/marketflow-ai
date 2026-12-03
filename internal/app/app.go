@@ -736,6 +736,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/tax/extract", handlers.NewTaxExtractHandler(modelRouter, logger).Extract)
 		r.Post("/credits/charge", osHandler.ChargeCredits)
 		r.Post("/credits/forecast", osHandler.ForecastCredits)
+		r.Get("/credits/balance", osHandler.CreditBalanceInternal)
 		r.Post("/adintel/scan", adIntelHandler.Scan)
 		r.Get("/adintel/quota", adIntelHandler.Quota)
 		r.Post("/adintel/complaints", adIntelHandler.Complaints)

@@ -17,9 +17,7 @@ func (h *OSHandler) takeAITurn(w http.ResponseWriter, r *http.Request, tenantID 
 	}
 	ctx := r.Context()
 	if !h.chatFree.left(ctx, tenantID) && h.credits != nil && h.balance(ctx, tenantID) == 0 {
-		writeJSON(w, http.StatusPaymentRequired, map[string]any{
-			"error": "credits_exhausted", "message": "Your free AI turns for today are used up and there are no AI credits left. Buy a bundle from your billing page to keep going.",
-		})
+		writeCreditsExhausted(w, "Your free AI turns for today are used up and there are no AI credits left. Buy a bundle from your billing page to keep going.")
 		return false
 	}
 	if !h.chatFree.count(ctx, tenantID) {

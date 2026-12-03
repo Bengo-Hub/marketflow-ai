@@ -187,9 +187,9 @@ func (h *OSHandler) whatsAppBoostLaunch(ctx context.Context, tenantID uuid.UUID,
 	case errors.As(err, &se) && se.Code == "otp_invalid":
 		out.Reply = "That confirmation code does not match, so nothing was spent. Check the code I sent and reply with it."
 		return
-	case errors.As(err, &se) && se.Code == "no_credits":
+	case errors.As(err, &se) && (se.Code == CreditsExhaustedCode || se.Code == "no_credits"):
 		h.codes.DropBoostOTP(ctx, tenantID.String(), a.UserID)
-		out.Reply = trimRunes(se.Message, 300) + ". Nothing was spent. Top up here: " + link(req.PortalURL, req.TenantSlug, "/settings/billing")
+		out.Reply = strings.TrimRight(trimRunes(se.Message, 300), ". ") + ". Nothing was spent. Top up here: " + link(req.PortalURL, req.TenantSlug, "/settings/billing")
 		return
 	default:
 		h.codes.DropBoostOTP(ctx, tenantID.String(), a.UserID)

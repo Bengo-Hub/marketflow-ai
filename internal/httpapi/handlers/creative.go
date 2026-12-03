@@ -112,7 +112,7 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "could not check AI credits; nothing was made or charged")
 			return
 		case !dec.Allowed:
-			writeError(w, http.StatusPaymentRequired, "not enough AI credits for this poster")
+			writeCreditsExhausted(w, "Not enough AI credits for this poster. Buy a bundle from your billing page to keep going.")
 			return
 		case !dec.Exempt:
 			chargeKey, credits = "render:"+req.VersionID, price
