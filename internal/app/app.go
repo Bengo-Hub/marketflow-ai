@@ -744,6 +744,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/adintel/new-facts", adIntelHandler.NewFacts)
 		r.Post("/adintel/brand-suggest", adIntelHandler.BrandSuggest)
 		r.Post("/creative/poster", osHandler.Poster)
+		// Pictures made with AI for the Studio's picture picker (plan item 35).
+		r.Post("/creative/pictures", osHandler.Pictures)
 		r.Post("/creative/clip", osHandler.Clip)
 		r.Post("/creative/script", osHandler.Script)
 		r.Post("/creative/script/settings", osHandler.ScriptSettings)

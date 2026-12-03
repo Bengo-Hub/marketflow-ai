@@ -45,6 +45,8 @@ type PosterRequest struct {
 	// Brand and Place tell the self-review whose poster it is and where the business is.
 	Brand string
 	Place string
+	// plainPhoto asks for a picture with no room kept for words (picture.go).
+	plainPhoto bool
 }
 
 // PosterResult is the stored poster.
@@ -259,6 +261,9 @@ type imagesOut struct {
 func (p *Posters) scene(ctx context.Context, rt Route, req PosterRequest) (string, error) {
 	key := p.keys(ctx, rt.Provider)
 	prompt := scenePrompt(req.Prompt)
+	if req.plainPhoto {
+		prompt = picturePrompt(req.Prompt)
+	}
 	var (
 		job   queueJob
 		input map[string]any
