@@ -38,6 +38,64 @@ type CueRules struct {
 	Cues      []LocalCue `json:"cues"`
 	// Marks are trade marks and the neutral words a generated scene says instead.
 	Marks map[string]string `json:"marks"`
+	// Street is the business's country's road scene (owner, 2026-12-02): which side traffic drives
+	// on, the local vehicles and the number plate style, always partly hidden so a drawn plate never
+	// matches a real registration. Added to a generated scene whose words put vehicles in it.
+	Street *StreetRules `json:"street,omitempty"`
+	// Realism is the line every generated scene carries against the tells that give AI pictures
+	// away (hands, faces, light, scale, plastic skin); "" adds nothing.
+	Realism string `json:"realism,omitempty"`
+}
+
+// StreetRules are one country's road scene rules (creative.local_cues streets, by country).
+type StreetRules struct {
+	Match []string `json:"match"`
+	Line  string   `json:"line"`
+}
+
+// Bounds on the configured lines, whatever the setting says.
+const (
+	maxStreetLine  = 600
+	maxRealismLine = 400
+)
+
+// realismFor adds the street line (when the scene has vehicles) and the realism line to a
+// generated scene's setting, so every still, clip and presenter route gets them.
+func realismFor(sc ScriptScene, rules *CueRules) ScriptScene {
+	var add []string
+	if st := rules.Street; st != nil && strings.TrimSpace(st.Line) != "" {
+		words := strings.ToLower(sc.Visual + " " + sc.Setting)
+		if slices.ContainsFunc(st.Match, func(m string) bool {
+			m = strings.ToLower(strings.TrimSpace(m))
+			return m != "" && regexp.MustCompile(`\b`+regexp.QuoteMeta(m)+`\b`).MatchString(words)
+		}) {
+			add = append(add, clipLine(st.Line, maxStreetLine))
+		}
+	}
+	if r := strings.TrimSpace(rules.Realism); r != "" {
+		add = append(add, clipLine(r, maxRealismLine))
+	}
+	if len(add) == 0 {
+		return sc
+	}
+	extra := strings.Join(add, " ")
+	if strings.Contains(sc.Setting, extra) {
+		return sc
+	}
+	if s := strings.TrimRight(strings.TrimSpace(sc.Setting), ". "); s != "" {
+		sc.Setting = s + ". " + extra
+	} else {
+		sc.Setting = extra
+	}
+	return sc
+}
+
+func clipLine(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
 }
 
 // Limits on a cue, whatever the setting says: short writing only, with no digits, so a model never
@@ -177,7 +235,7 @@ func (s *Storyboards) settleCues(ctx context.Context, req StoryboardRequest, res
 // neutral words. Scenes that start from the tenant's own photo or footage are left as written, so a
 // scene naming a sign still matches the tenant's real picture of it. The spoken words never change.
 func NeutralScenes(scenes []ScriptScene, rules *CueRules, photos, footage []string, info []PhotoInfo) []ScriptScene {
-	if rules == nil || len(rules.Marks) == 0 {
+	if rules == nil || (len(rules.Marks) == 0 && rules.Street == nil && strings.TrimSpace(rules.Realism) == "") {
 		return scenes
 	}
 	marks := make([]string, 0, len(rules.Marks))
@@ -204,6 +262,7 @@ func NeutralScenes(scenes []ScriptScene, rules *CueRules, photos, footage []stri
 			out[i].Visual = re.ReplaceAllLiteralString(out[i].Visual, rules.Marks[m])
 			out[i].Setting = re.ReplaceAllLiteralString(out[i].Setting, rules.Marks[m])
 		}
+		out[i] = realismFor(out[i], rules)
 	}
 	return out
 }
