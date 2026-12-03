@@ -47,6 +47,9 @@ type Scene struct {
 	// Speaker is who reads the line in a two-voice UGC ad: "male" or "female", chosen by the
 	// writer per line (speakers.go). Empty everywhere is a one-voice ad.
 	Speaker string `json:"speaker,omitempty"`
+	// Move is the camera move of a scene animated from the owner's photo (product_clip,
+	// product_scene): "slow orbit", "push-in to the label" (owner_media.go).
+	Move string `json:"move,omitempty"`
 }
 
 // maxSFX caps a sound cue; a longer one is dropped rather than failing the script.
@@ -161,7 +164,7 @@ type ReviewFindings struct {
 // contractShapes are the JSON shapes shown to the model.
 var contractShapes = map[string]string{
 	"ad_copy_batch":    `{"variants":[{"id":"v1","format":"","angle":"","hook":"","headline":"","primary_text":"","cta":"","hypothesis":"","source":""}]}`,
-	"video_script":     `{"format":"","approach":"","hooks":["","",""],"scenes":[{"id":"s1","duration_s":3,"shot":"presenter|product_clip|owner_footage|end_card|b_roll","asset":1,"visual":"","setting":"","voiceover":"","caption":"","sfx":"","speaker":"male|female|"}],"cta":"","mood":"","actor":"","strategy":{"pattern":"","flip":"","fix":"","hypothesis":""}}`,
+	"video_script":     `{"format":"","approach":"","hooks":["","",""],"scenes":[{"id":"s1","duration_s":3,"shot":"presenter|product_clip|product_scene|owner_footage|end_card|b_roll","asset":1,"move":"","visual":"","setting":"","voiceover":"","caption":"","sfx":"","speaker":"male|female|"}],"cta":"","mood":"","actor":"","strategy":{"pattern":"","flip":"","fix":"","hypothesis":""}}`,
 	"poster_brief":     `{"headline":"","subline":"","cta":"","layout":"","points":[],"accent_word":"","image_prompt":"","sizes":["1080x1080","1080x1350","1080x1920"]}`,
 	"social_posts":     `{"posts":[{"platform":"","hook":"","text":"","visual":""}]}`,
 	"content_calendar": `{"pillars":[""],"items":[{"day":"","platform":"","pillar":"","format":"","hook":"","cta":"","ad_candidate":false,"offering":""}]}`,

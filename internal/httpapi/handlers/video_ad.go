@@ -68,6 +68,7 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 	areq.LogoEveryScene = req.LogoEveryScene == nil || *req.LogoEveryScene
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro
 	areq.Encode = req.Encode
+	areq.Enhance = req.Enhance
 	if err := h.ads.Validate(areq); err != nil {
 		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "media: "))
 		return req, areq, tenantID, false
@@ -146,8 +147,10 @@ func adCredits(reg registry.Registry, plan media.AdPlan) (int, error) {
 		c, err := reg.Credits(registry.TemplateVideo)
 		blocks := max(1, (plan.VoiceChars+adBlockChars-1)/adBlockChars)
 		credits := c * blocks
-		// The template price already holds the render's surcharge; the extras add cost only.
+		// The template price already holds the render's surcharge; the extras and the scenes made
+		// from the owner's photos (owner_media.go) add their cost only.
 		credits += reg.CostCredits(plan.SFXUSD + plan.MusicUSD)
+		credits += reg.CostCredits(plan.ClipUSD)
 		return credits, err
 	}
 	return reg.CreditsForUSD(plan.CostUSD), nil
@@ -276,6 +279,19 @@ func (h *OSHandler) Ad(w http.ResponseWriter, r *http.Request) {
 	}
 	// Paid cues and music are made only when the balance covers the whole quote; otherwise the
 	// ad drops to the nearest level without them (it is never made with audio it cannot pay).
+	if req.Charge && h.credits != nil && plan.Enhanced && plan.ClipUSD > 0 {
+		// Scenes made from the owner's media are made only when the balance covers them; otherwise
+		// the ad is made as before, the photos and clips shown as they are.
+		if full, err := adCredits(h.registry(r.Context()), plan); err == nil {
+			if bal := h.balance(r.Context(), tenantID); bal >= 0 && bal < full {
+				h.logger.Info("owner media scenes dropped to fit the balance", zap.String("version_id", req.VersionID))
+				areq.Enhance = false
+				if plan, ok = h.adPlan(w, r, areq); !ok {
+					return
+				}
+			}
+		}
+	}
 	if req.Charge && h.credits != nil {
 		if level, lowered := h.affordableAudio(r.Context(), tenantID, h.registry(r.Context()), plan); lowered {
 			h.logger.Info("video ad sound lowered to fit the balance", zap.String("version_id", req.VersionID),
@@ -310,6 +326,9 @@ func (h *OSHandler) Ad(w http.ResponseWriter, r *http.Request) {
 type adQuote struct {
 	creativeQuote
 	Plan media.AdPlan `json:"plan"`
+	// PlainCredits is the price with the owner's photos and clips shown as they are, sent when the
+	// plan makes scenes from them (owner_media.go).
+	PlainCredits int `json:"plain_credits,omitempty"`
 }
 
 // AdQuote handles POST /api/v1/internal/creative/ad/quote (service key) with the render's
@@ -335,6 +354,17 @@ func (h *OSHandler) AdQuote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := adQuote{creativeQuote: creativeQuote{Tier: areq.Tier, Count: 1, CreditsEach: credits, CreditsNeeded: credits, Balance: -1, MaxVideoUSD: areq.MaxVideoUSD}, Plan: plan}
+	if plan.Enhanced && plan.ClipUSD > 0 {
+		// What the same ad costs with the owner's photos and clips shown as they are: the render
+		// falls back to it when the balance does not cover the scenes made from them.
+		plain := areq
+		plain.Enhance = false
+		if pp, err := h.ads.Plan(r.Context(), plain); err == nil {
+			if c, err := adCredits(reg, pp); err == nil {
+				q.PlainCredits = c
+			}
+		}
+	}
 	if h.credits != nil {
 		q.Balance = h.balance(r.Context(), tenantID)
 	}

@@ -53,6 +53,8 @@ type FrameChoice struct {
 	URL    string // the photo or footage link ("" for a generated still or the actor)
 	Photo  int    // the 1-based photo index for FramePhoto
 	Origin string // OriginOffering or OriginLibrary for FramePhoto
+	// Ref is the owner's product photo a generated product_scene still is drawn from (owner_media.go).
+	Ref string
 }
 
 // photoInfo is the description of photo i; a request without descriptions counts every photo
@@ -96,6 +98,17 @@ func (c *frameChooser) choose(sc ScriptScene) FrameChoice {
 		return FrameChoice{Source: FrameActor}
 	case ShotFootage:
 		return FrameChoice{Source: FrameFootage, URL: pick(c.footage, sc.Asset, &c.nextFtg)}
+	case ShotProductScene:
+		// A new picture of the real product in the scene's setting, drawn from its photo.
+		if off := c.offering(); len(off) > 0 {
+			i := off[0]
+			for _, k := range off {
+				if k == sc.Asset-1 {
+					i = k
+				}
+			}
+			return FrameChoice{Source: FrameGenerated, Ref: c.photos[i], Photo: i + 1, Origin: OriginOffering}
+		}
 	case ShotProduct, ShotEndCard:
 		if off := c.offering(); len(off) > 0 {
 			i := -1

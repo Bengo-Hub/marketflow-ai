@@ -43,6 +43,10 @@ type AdScene struct {
 	// StartAt takes the scene from this point of a longer clip (owner footage,
 	// a screen recording).
 	StartAt float64 `json:"start_at,omitempty"`
+	// RampAt and RampSpeed speed a clip up from RampAt seconds into the scene (owner_media.go);
+	// a RampSpeed of 1 or less plays it as shot.
+	RampAt    float64 `json:"ramp_at,omitempty"`
+	RampSpeed float64 `json:"ramp_speed,omitempty"`
 	// Fit shows the whole frame over a blurred fill instead of cropping to cover:
 	// for landscape footage and screen recordings in a portrait ad.
 	Fit bool `json:"fit,omitempty"`
@@ -479,6 +483,10 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 		args = []string{"-i", in, "-filter_complex", vf, "-frames:v", strconv.Itoa(frames)}
 	} else {
 		vf := fmt.Sprintf("%s,setsar=1,fps=%d,tpad=stop_mode=clone:stop_duration=%s,%s%s,%s", frame, adFPS, dur, cleanPTS, fades, sceneColour)
+		if s.RampSpeed > 1 && s.RampAt > 0 && s.RampAt < s.Seconds {
+			// The speed-up runs on the source first; the frame, hold and fades then work as for any clip.
+			vf = rampFilter("0:v", "ramped", s.RampAt, s.RampSpeed) + ";[ramped]" + vf
+		}
 		args = []string{"-ss", strconv.FormatFloat(s.StartAt, 'f', 3, 64), "-i", in, "-filter_complex", vf, "-t", dur}
 	}
 	args = append(append(args, "-an"), enc.SceneArgs(adFPS, a.threads)...)

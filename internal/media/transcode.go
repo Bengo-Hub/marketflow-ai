@@ -83,6 +83,9 @@ func (a *Assembler) Transcode(ctx context.Context, tenantID uuid.UUID, versionID
 	if limit <= 0 {
 		limit = DefaultUploadMaxSeconds
 	}
+	if n := uploadLimitFrom(ctx); n > 0 && n < limit {
+		limit = n
+	}
 	if seconds > float64(limit) {
 		return nil, fmt.Errorf("media: the video is %.0f s long; up to %d s can be used", seconds, limit)
 	}

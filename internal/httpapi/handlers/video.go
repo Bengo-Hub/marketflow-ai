@@ -137,6 +137,9 @@ type scriptRequest struct {
 	Seconds   int    `json:"seconds"`
 	Photos    int    `json:"photos"`
 	Footage   int    `json:"footage"`
+	// OwnerScenes asks the writer to plan real scenes around the owner's photos and clips
+	// (media/owner_media.go) instead of showing them as they are.
+	OwnerScenes bool `json:"owner_scenes"`
 	// Kind is the video type: template (default), presenter or presenter_premium. A
 	// presenter type lets the script use presenter scenes.
 	Kind   string `json:"kind"`
@@ -226,7 +229,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		BrandPhotos: req.BrandPhotos, ActorNameStyle: req.ActorNameStyle, ActorNames: req.ActorNames,
 		Delivery: req.Delivery, Approach: req.Approach, Reviews: req.Reviews, PresenterSpeaker: req.PresenterSpeaker,
 		Place: req.Place, ActorPrompt: req.ActorPrompt, Series: validSeries(req.Series),
-		Tactics: team.ValidTactics(req.Tactics), Remix: req.Remix})
+		Tactics: team.ValidTactics(req.Tactics), Remix: req.Remix, OwnerScenes: req.OwnerScenes})
 	if err != nil {
 		h.refundKey(tenantID, chargeKey)
 		if errors.Is(err, team.ErrScriptBlocked) {
@@ -307,6 +310,9 @@ type adRequest struct {
 	// Encode is service_config media.encode (tenant over platform); nil keeps the measured
 	// defaults (media/encodeprofile.go).
 	Encode *media.EncodeProfile `json:"encode,omitempty"`
+	// Enhance makes real scenes from the owner's photos and clips in a template ad (media/owner_media.go);
+	// it is dropped when the balance does not cover them (affordableEnhance).
+	Enhance bool `json:"enhance"`
 }
 
 // noAILabel reports whether the owner turned the AI label off; a missing value keeps it on.

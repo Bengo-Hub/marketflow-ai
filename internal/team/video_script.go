@@ -71,6 +71,10 @@ type VideoScriptRequest struct {
 	Tactics []string
 	// Remix is the structure and style of a working ad to follow (owner, 2026-12-02); nil for none.
 	Remix *RemixStyle
+	// OwnerScenes plans real scenes around the owner's photos and clips (owner, 2026-12-03):
+	// camera moves on the product photos, the product placed in new settings, the best moments
+	// of the clips, mixed with b-roll (ownerMediaTask; media/owner_media.go renders them).
+	OwnerScenes bool
 }
 
 // SeriesPart is one ad of a teaser series: 3 to 5 short linked ads, the offer hidden until the
@@ -296,7 +300,7 @@ var ErrScriptBlocked = errors.New("team: the script was blocked by the review")
 var scriptBudget = 90 * time.Second
 
 // templateShots are the shots a template video ad can render.
-var templateShots = map[string]bool{"product_clip": true, "b_roll": true, "owner_footage": true, "end_card": true}
+var templateShots = map[string]bool{"product_clip": true, "product_scene": true, "b_roll": true, "owner_footage": true, "end_card": true}
 
 // WriteVideoScript writes and reviews one template video ad script.
 func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (*VideoScriptResult, error) {
@@ -345,7 +349,7 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 		Text: strings.Join([]string{in.Objective, in.Audience, in.Offering}, " "), Has: adFacts(in, tc.MarketingContext)})
 	twoVoice := r.twoVoice[pb.Key] && tpl.TwoVoice
 	task := scriptTask(in) + seriesTask(in.Series, in.Offering) + approachTask(r.lib, tpl, in.Reviews, twoVoice) +
-		tacticsTask(in.Tactics) + remixTask(in.Remix)
+		tacticsTask(in.Tactics) + remixTask(in.Remix) + ownerMediaTask(in)
 	spec := &promptopt.TaskSpec{Playbook: pb.Key, Specialist: m.Key, OptimisedBrief: task, Original: task, Approach: tpl.Key,
 		Entities: promptopt.Entities{Offering: in.Offering, Objective: in.Objective, Audience: in.Audience, Language: in.Language}}
 	// The Strategist places the ad first; its brief reaches the writer as an earlier step.
@@ -386,6 +390,7 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 		return out, fmt.Errorf("team: unreadable script: %w", err)
 	}
 	fitTemplate(&v, in.Photos, in.Footage, in.Presenter)
+	fitOwnerScenes(&v, in)
 	// Offers and calls to action the brief does not back are taken out and reported for review.
 	out.Findings = append(out.Findings, GuardOffers(&v, in.Offering+"\n"+in.Facts)...)
 	if HideOffering(in.Series, in.Offering, &v) {
@@ -401,6 +406,9 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	applySettings(&v, brief)
 	out.SettingBrief = brief
 	out.Findings = append(out.Findings, QualityFindings(v, r.lib.Quality)...)
+	if f := ownerMediaNote(v, in); f != nil {
+		out.Findings = append(out.Findings, *f)
+	}
 	out.Script = &v
 	return out, nil
 }

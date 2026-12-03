@@ -196,6 +196,9 @@ func cueExpect(text string) string {
 // sceneStill draws one planned still; a cue goes on a text route only, and when none works the scene
 // is drawn without it.
 func (s *Storyboards) sceneStill(ctx context.Context, req StoryboardRequest, name string, st *Still) (url, key, route string, cost float64, err error) {
+	if st.Ref != "" {
+		return s.refStill(ctx, req, name, st.Prompt, st.Ref)
+	}
 	if st.Cue != "" {
 		prompt := st.Prompt
 		url, key, route, cost, err = s.draw(ctx, req, name, s.textRoutes(ctx, req.Tier), func(ctx context.Context, rt Route) (string, error) {

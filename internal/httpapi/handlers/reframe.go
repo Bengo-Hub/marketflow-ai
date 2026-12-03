@@ -26,6 +26,9 @@ type transcodeRequest struct {
 	SourceURL string               `json:"source_url"`
 	SourceKey string               `json:"source_key"`
 	Encode    *media.EncodeProfile `json:"encode,omitempty"`
+	// MaxSeconds is the longest clip accepted for this upload (a short clip for a scene or a remix);
+	// 0 keeps the server's limit.
+	MaxSeconds int `json:"max_seconds,omitempty"`
 }
 
 // Transcode handles POST /api/v1/internal/creative/transcode (service key): an owner's uploaded
@@ -53,7 +56,7 @@ func (h *OSHandler) Transcode(w http.ResponseWriter, r *http.Request) {
 	}
 	h.startJob(w, r, tid, req.VersionID, false, nil, "upload",
 		func(ctx context.Context) (*media.MediaResult, error) {
-			return h.ads.Transcode(ctx, tid, req.VersionID, req.SourceURL, req.SourceKey, req.Encode)
+			return h.ads.Transcode(media.WithUploadLimit(ctx, req.MaxSeconds), tid, req.VersionID, req.SourceURL, req.SourceKey, req.Encode)
 		})
 }
 

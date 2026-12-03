@@ -132,6 +132,8 @@ type Still struct {
 	Origin string `json:"origin,omitempty"`
 	// Prompt is the exact prompt a generated still was drawn from.
 	Prompt string `json:"prompt,omitempty"`
+	// Ref is the owner's product photo a product_scene still was drawn from (owner_media.go).
+	Ref string `json:"ref,omitempty"`
 	// Reused marks a generated still kept from the previous storyboard because its prompt did not
 	// change (StoryboardRequest.Previous): it costs nothing and is not reviewed again.
 	Reused bool `json:"reused,omitempty"`
@@ -206,7 +208,11 @@ func (s *Storyboards) Plan(req StoryboardRequest) (stills []Still, generated int
 				visual += ". In the scene: " + p.Surface
 			}
 			st.Prompt = StillPrompt(req.Format, req.Delivery, withStillCues(visual, req.Palette, req.Audience))
-			if c, ok := req.brand.cue(sc.ID); ok {
+			if f.Ref != "" {
+				// The real product from the owner's photo, placed in the scene (owner_media.go); no cue
+				// words, which would sit over the product.
+				st.Prompt, st.Ref, st.Photo, st.Origin = productScenePrompt(req.Format, req.Delivery, visual, req.Palette, req.Audience), f.Ref, f.Photo, f.Origin
+			} else if c, ok := req.brand.cue(sc.ID); ok {
 				st.plainPrompt, st.Prompt, st.Cue = st.Prompt, withCue(st.Prompt, c), strings.TrimSpace(c.Text)
 			}
 			// A vouched still (no prompt) predates the planned banner, so it is drawn again.

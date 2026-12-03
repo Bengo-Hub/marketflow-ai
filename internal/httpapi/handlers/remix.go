@@ -35,6 +35,9 @@ const (
 type remixRequest struct {
 	URL   string `json:"url"`
 	Notes string `json:"notes"`
+	// VideoURL is the business's own short clip uploaded from a phone or laptop (marketflow-api
+	// creative uploads, use remix): its frames are read instead of a public page (remix_clip.go).
+	VideoURL string `json:"video_url"`
 }
 
 // RemixPreview is what the public page shows about the post.
@@ -82,6 +85,10 @@ func (h *OSHandler) RemixAnalyze(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.URL, req.Notes = strings.TrimSpace(req.URL), strings.TrimSpace(req.Notes)
+	if req.VideoURL = strings.TrimSpace(req.VideoURL); req.VideoURL != "" {
+		h.remixClip(w, r, tenantID, req)
+		return
+	}
 	u, err := url.Parse(req.URL)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(req.URL) > 2000 {
 		writeError(w, http.StatusBadRequest, "paste the full link of the post or ad")

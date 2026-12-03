@@ -86,6 +86,9 @@ type ScriptScene struct {
 	// Speaker is who reads the line in a two-voice ad ("male" or "female"; two_voice.go). It
 	// counts only for a delivery allowed two voices; elsewhere the ad has one voice.
 	Speaker string `json:"speaker,omitempty"`
+	// Move is the camera move of a scene animated from the owner's photo ("slow orbit"); empty
+	// takes a default by the scene's place (owner_media.go).
+	Move string `json:"move,omitempty"`
 }
 
 // SceneCache is one rendered scene kept for later versions of the ad: its voice-over and,
@@ -186,6 +189,9 @@ type AdRequest struct {
 	// Palette and Audience are named in the clip prompts (decisions log 164); optional.
 	Palette  [][3]int
 	Audience string
+	// Enhance makes real scenes from the owner's photos and clips in a template ad instead of
+	// showing them as they are (owner_media.go); the paid scenes are priced in the plan.
+	Enhance bool
 }
 
 // MusicCache is one version's generated music, kept for its revisions.
@@ -376,6 +382,16 @@ func (a *Ads) Validate(req AdRequest) error {
 			if f := frames.choose(s); f.Source == FrameGenerated && req.Stills[s.ID] == "" {
 				return &UserError{Msg: fmt.Sprintf("scene %d needs a storyboard still: make the storyboard first", i+1)}
 			}
+		case ShotProductScene:
+			if len(frames.offering()) == 0 {
+				return &UserError{Msg: fmt.Sprintf("scene %d puts your product in a scene: add a photo of the product", i+1)}
+			}
+			if s.Asset > len(req.Photos) {
+				return &UserError{Msg: fmt.Sprintf("scene %d uses photo %d, but there are %d", i+1, s.Asset, len(req.Photos))}
+			}
+			if frames.choose(s); req.Stills[s.ID] == "" {
+				return &UserError{Msg: fmt.Sprintf("scene %d needs a storyboard still: make the storyboard first", i+1)}
+			}
 		case ShotFootage:
 			if len(req.Footage) == 0 {
 				return &UserError{Msg: fmt.Sprintf("scene %d uses your footage: add a video clip", i+1)}
@@ -471,6 +487,11 @@ type AdPlan struct {
 	MusicRoute string      `json:"music_route,omitempty"`
 	CostUSD    float64     `json:"cost_usd"` // provider cost of everything still to make
 	Cached     int         `json:"cached_scenes"`
+	// ClipUSD is the provider cost of the animated scenes still to make (in CostUSD too): in a
+	// template ad these are the scenes made from the owner's photos (owner_media.go).
+	ClipUSD float64 `json:"clip_usd,omitempty"`
+	// Enhanced says the plan makes real scenes from the owner's photos and clips.
+	Enhanced bool `json:"enhanced,omitempty"`
 }
 
 // WithoutAudioExtras is the plan without its sound cues and music: what is charged before the
@@ -491,7 +512,7 @@ const voiceUSDPer1000 = 0.10
 // reading the provider's cached estimate, with the route price as the fallback). It
 // fails only when a paid scene has no route at all.
 func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
-	plan := AdPlan{Kind: kindOf(req.Kind), Audio: audioLevelOf(req.Audio)}
+	plan := AdPlan{Kind: kindOf(req.Kind), Audio: audioLevelOf(req.Audio), Enhanced: req.Enhance && !isPresenterKind(req.Kind)}
 	two, turns := a.twoVoice(req), speakerTurns(req.Scenes)
 	frames := newFrameChooser(req.Photos, req.Footage, req.PhotoInfo)
 	adSeconds := endCardTail
@@ -508,15 +529,19 @@ func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
 		case FrameGenerated:
 			sp.Work, sp.source = WorkStill, req.Stills[s.ID]
 			sp.StillPrompt = StillPrompt(req.Format, req.Delivery, withStillCues(sceneVisual(s), req.Palette, req.Audience))
+			if f.Ref != "" {
+				sp.StillPrompt = productScenePrompt(req.Format, req.Delivery, sceneVisual(s), req.Palette, req.Audience)
+			}
 		default:
 			sp.Work, sp.source = WorkStill, f.URL
 		}
 		sp.FrameURL = sp.source
 		static := f.Source == FrameGenerated && (slices.Contains(req.StaticScenes, s.ID) || req.CueWords[s.ID] != "")
-		if isPresenterKind(req.Kind) && (s.Shot == ShotProduct || s.Shot == ShotBRoll) && !static {
+		if isPresenterKind(req.Kind) && (s.Shot == ShotProduct || s.Shot == ShotBRoll || s.Shot == ShotProductScene) && !static {
 			sp.Work = WorkClip
-			sp.AvoidText = showsWriting(s.Visual)
+			sp.AvoidText = showsWriting(s.Visual) || s.Shot == ShotProductScene
 		}
+		enhanceScene(req, s, &sp, static)
 		speaker := ""
 		if two {
 			speaker = turns[i]
@@ -531,14 +556,26 @@ func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
 			if err := a.priceScene(ctx, req, s, &sp, speaker); err != nil {
 				return plan, err
 			}
+		} else if err != nil && req.Enhance && !isPresenterKind(req.Kind) && sp.Work == WorkClip {
+			// No clip route can take an owner-media scene: it is shown as before, a still.
+			sp.Work, sp.AvoidText = WorkStill, false
+			if err := a.priceScene(ctx, req, s, &sp, speaker); err != nil {
+				return plan, err
+			}
 		} else if err != nil {
 			return plan, err
+		}
+		if p, ok := ownerClipPrompt(s, sp, i); ok && !sp.Cached {
+			sp.Prompt = clipPrompt(withBrandCues(p, req.Palette, req.Audience))
 		}
 		if sp.Cached {
 			plan.Cached++
 		} else {
 			plan.VoiceChars += chars
 			plan.CostUSD += sp.CostUSD
+			if sp.Work == WorkClip {
+				plan.ClipUSD += sp.CostUSD
+			}
 		}
 		// A cue is made for a new scene, or for a reused one whose cue is missing.
 		if cue := sceneSFX(req, s); cue != "" && (!sp.Cached || !a.cachedCue(ctx, req.Cache[sp.Hash], cue)) {
@@ -754,6 +791,10 @@ func sceneHashFor(req AdRequest, s ScriptScene, sp ScenePlan, deliveryPrint, spe
 	// A scene without a setting keeps the hash it had before settings existed.
 	if set := strings.TrimSpace(s.Setting); set != "" {
 		parts["setting"] = set
+	}
+	// The camera move counts only for a clip (a still or footage scene keeps its hash).
+	if m := strings.TrimSpace(s.Move); m != "" && sp.Work == WorkClip {
+		parts["move"] = m
 	}
 	b, _ := json.Marshal(parts) // map keys are sorted, so the hash is stable
 	h := sha256.Sum256(b)
@@ -983,6 +1024,12 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 			sc.VideoURL = o.cache.VideoURL
 		case sp.Work == WorkFootage:
 			sc.VideoURL = sp.source
+			if plan.Enhanced {
+				// The clip's best moment, filling the frame when its shape is close, sped up towards the cut.
+				cut := a.asm.FootageCut(ctx, sp.source, req.Format, o.seconds, dir)
+				sc.StartAt, sc.RampAt, sc.RampSpeed = cut.StartAt, cut.RampAt, cut.RampSpeed
+				sc.Fit = !cut.Cover
+			}
 		default:
 			sc.ImageURL = sp.source
 		}
@@ -1258,6 +1305,9 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 			return fmt.Errorf("media: clip scene %s: %w", sp.SceneID, err)
 		}
 		prompt := sceneText(s)
+		if p, ok := ownerClipPrompt(s, sp, sceneIndex(req.Scenes, s.ID, 0)); ok {
+			prompt = p
+		}
 		if plain := req.PlainStills[s.ID]; plain != "" && plain != sp.source {
 			// The start frame carries the real logo on a banner (branding.go): little motion keeps it sharp.
 			prompt += ". Slow, steady camera with little movement; the banner and its logo stay still and sharp."
