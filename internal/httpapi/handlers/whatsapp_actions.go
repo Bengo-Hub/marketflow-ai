@@ -54,7 +54,7 @@ const tplVideoReady = "video_ready"
 // is fixed in Meta, so only this suffix can carry the Video ad tab and where the owner came from
 // It is a path, not "?make=video&from=whatsapp": Meta asks senders to percent-encode a suffix's
 // special characters, and an encoded "?" no longer starts a query, so the Studio's
-// /studio/<id>/video route opens the Video ad tab from WhatsApp instead (decisions log 179).
+// /studio/<id>/video route opens the Video ad tab from WhatsApp instead (decisions log 181).
 func videoReadyButton(tenantSlug, briefID string) string {
 	if briefID == "" {
 		return tenantSlug + "/studio"

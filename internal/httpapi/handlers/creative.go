@@ -287,7 +287,7 @@ func (h *OSHandler) posterCopyPasses(w http.ResponseWriter, r *http.Request, ten
 }
 
 // copyPasses is the words review for posters, moving posters and video ads' on-screen words
-// (decisions log 177): one small model call before anything is made or charged, the same 422
+// (decisions log 179): one small model call before anything is made or charged, the same 422
 // copy_review answer on a failing claim.
 func (h *OSHandler) copyPasses(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, versionID string, lines team.CopyLines) bool {
 	if h.runtime == nil || h.source == nil {

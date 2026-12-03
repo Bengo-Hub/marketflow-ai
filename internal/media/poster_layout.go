@@ -25,10 +25,10 @@ import (
 //   - teaser: a centred minimal headline and one call to action on a pill
 //   - hero: the product as the hero with the brand and a few words only
 //   - combo: 2 to 3 products, each with a short callout, and a small "How to use" box (decisions
-//     log 175). Points are the products ("Aloe Vera Gel - daily gut support"); a point that starts
+//     log 178). Points are the products ("Aloe Vera Gel - daily gut support"); a point that starts
 //     with "Use:" or "How to use:" goes in the box.
 //   - keyword_dm: a paper note saying "DM me the word" and the keyword (the accent word), for a
-//     comment or DM keyword campaign (decisions log 176)
+//     comment or DM keyword campaign (decisions log 178)
 //
 // "" keeps the band layout every poster had before.
 

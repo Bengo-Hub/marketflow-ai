@@ -76,7 +76,7 @@ func paletteNames(p [][3]int) string {
 }
 
 // withStillCues adds the brand colours and the people the offering is for to a generated
-// storyboard still's scene, as the poster scene and the clip prompts do (decisions log 175). The
+// storyboard still's scene, as the poster scene and the clip prompts do (decisions log 177). The
 // storyboard and the render's plan both use it, so a still's prompt stays the same in both.
 func withStillCues(visual string, palette [][3]int, audience string) string {
 	names := paletteNames(palette)

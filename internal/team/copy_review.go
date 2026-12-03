@@ -23,7 +23,7 @@ import (
 // that does not answer, lets the words through, as the laws are advice elsewhere.
 
 // CopyLines are the words printed on a poster, or shown in a video: a moving poster's words, a
-// video ad's on-screen captions and its end card (decisions log 177).
+// video ad's on-screen captions and its end card (decisions log 179).
 type CopyLines struct {
 	Headline string `json:"headline"`
 	Subline  string `json:"subline"`
