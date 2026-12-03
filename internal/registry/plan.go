@@ -3,6 +3,7 @@ package registry
 import (
 	"fmt"
 	"math"
+	"strings"
 )
 
 // PlanInput is what the Creative Plan is sized from.
@@ -96,7 +97,13 @@ func (r Registry) Plan(in PlanInput) (CreativePlan, error) {
 			}
 			n := int(math.Floor(share / (float64(days) * min)))
 			if n == 0 {
-				plan.Notes = append(plan.Notes, fmt.Sprintf("The budget is below the daily minimum to test one ad on %s (about KES %.0f a day); drop %s or raise the budget.", p, min, p))
+				// The note shows the sum (owner, 2026-12-03: "KES 2,500 for 2 days" read as if the
+				// plan had used 7 days): the daily amount this platform gets, its minimum, and the
+				// budget that would test one ad over the same days.
+				plan.Notes = append(plan.Notes, fmt.Sprintf(
+					"KES %s over %d %s gives %s about KES %s a day, below the KES %s a day it needs to test one ad. Raise the budget to at least KES %s for %d %s, or drop %s.",
+					kesAmount(share), days, dayWord(days), p, kesAmount(share/float64(days)), kesAmount(min),
+					kesAmount(min*float64(days)*float64(len(platforms))), days, dayWord(days), p))
 			}
 			maxLive += n
 		}
@@ -219,4 +226,28 @@ func maxInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// kesAmount writes a shilling amount rounded to whole shillings with thousands separators.
+func kesAmount(v float64) string {
+	n := int64(math.Round(v))
+	s := fmt.Sprintf("%d", n)
+	if n < 0 {
+		return "-" + kesAmount(-v)
+	}
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
+func dayWord(n int) string {
+	if n == 1 {
+		return "day"
+	}
+	return "days"
 }
