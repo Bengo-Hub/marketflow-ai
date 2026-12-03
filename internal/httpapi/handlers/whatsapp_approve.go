@@ -394,7 +394,7 @@ func (h *OSHandler) WhatsAppNotify(w http.ResponseWriter, r *http.Request) {
 	}
 	studio := link(run.PortalURL, run.TenantSlug, "/studio")
 	if run.BriefID != "" {
-		studio = link(run.PortalURL, run.TenantSlug, "/studio/"+run.BriefID)
+		studio = link(run.PortalURL, run.TenantSlug, studioVideoPath(run.BriefID, "whatsapp"))
 	}
 	var b strings.Builder
 	var ia *waInteractive

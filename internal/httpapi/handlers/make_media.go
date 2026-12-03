@@ -117,6 +117,16 @@ type madeMedia struct {
 	StudioPath string `json:"studio_path"`
 }
 
+// studioVideoPath is a brief's Studio page with the Video ad tab open; from names where the
+// owner came from (whatsapp, or "" for the portal, which adds its own), so the page can say so.
+func studioVideoPath(briefID, from string) string {
+	p := "/studio/" + briefID + "?make=video"
+	if from != "" {
+		p += "&from=" + from
+	}
+	return p
+}
+
 // errMediaOff is make-media without a Studio client.
 var errMediaOff = errors.New("making videos from a plan is not configured")
 
@@ -164,7 +174,7 @@ func (h *OSHandler) makeMedia(ctx context.Context, tenantID uuid.UUID, run *osru
 	seconds, kind := run.VideoSpec()
 	out := &madeMedia{RunID: run.RunID, BriefID: run.BriefID, VersionID: run.VersionID, Seconds: seconds, Kind: kind, Step: picked}
 	if out.VersionID != "" {
-		out.StudioPath = "/studio/" + out.BriefID
+		out.StudioPath = studioVideoPath(out.BriefID, "")
 		return out, nil
 	}
 	if out.BriefID == "" {
@@ -201,7 +211,7 @@ func (h *OSHandler) makeMedia(ctx context.Context, tenantID uuid.UUID, run *osru
 	if err := h.studio.post(ctx, tenantID, "/api/v1/creative/versions/"+vid+"/storyboard", nil, nil); err != nil {
 		return nil, err
 	}
-	out.StudioPath = "/studio/" + out.BriefID
+	out.StudioPath = studioVideoPath(out.BriefID, "")
 	return out, nil
 }
 

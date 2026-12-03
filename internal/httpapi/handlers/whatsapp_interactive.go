@@ -167,7 +167,7 @@ func (h *OSHandler) replyTap(ctx context.Context, r *http.Request, tenantID uuid
 	portal := link(req.PortalURL, req.TenantSlug, "/marketing")
 	studio := link(req.PortalURL, req.TenantSlug, "/studio")
 	if runErr == nil && run.BriefID != "" {
-		studio = link(req.PortalURL, req.TenantSlug, "/studio/"+run.BriefID)
+		studio = link(req.PortalURL, req.TenantSlug, studioVideoPath(run.BriefID, "whatsapp"))
 	}
 	switch rep.Kind {
 	case osrun.ReplyCancel:

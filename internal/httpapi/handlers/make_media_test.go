@@ -169,7 +169,7 @@ func TestMakeMediaStudioCalls(t *testing.T) {
 	}
 	var made madeMedia
 	_ = json.Unmarshal(rec.Body.Bytes(), &made)
-	if made.BriefID != "brief-1" || made.VersionID != "version-1" || made.Seconds != 45 || made.Kind != osrun.KindTemplate || made.StudioPath != "/studio/brief-1" {
+	if made.BriefID != "brief-1" || made.VersionID != "version-1" || made.Seconds != 45 || made.Kind != osrun.KindTemplate || made.StudioPath != "/studio/brief-1?make=video" {
 		t.Fatalf("made = %+v", made)
 	}
 	want := []string{"POST /api/v1/creative/briefs", "POST /api/v1/creative/briefs/brief-1/video-ads", "POST /api/v1/creative/versions/version-1/storyboard"}
@@ -436,5 +436,16 @@ func TestKeepRunMakesMediaActionsAvailable(t *testing.T) {
 	f.h.keepRun(ctx, f.tenant, askRequest{Text: "hi"}, "run-3", chat)
 	if _, err := f.runs.Get(ctx, f.tenant.String(), "run-3"); err == nil {
 		t.Fatal("a turn without a plan is not kept")
+	}
+}
+
+// Every hand-off to the Studio opens the brief on the Video ad tab; a WhatsApp link also says
+// where the owner came from, so the page can tell them (item 38).
+func TestStudioVideoPath(t *testing.T) {
+	if got := studioVideoPath("b1", ""); got != "/studio/b1?make=video" {
+		t.Fatalf("portal path = %q", got)
+	}
+	if got := studioVideoPath("b1", "whatsapp"); got != "/studio/b1?make=video&from=whatsapp" {
+		t.Fatalf("whatsapp path = %q", got)
 	}
 }

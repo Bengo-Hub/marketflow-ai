@@ -706,7 +706,9 @@ func nextActions(playbook string) []Action {
 			{Key: "publish", Label: "Post to my pages", Sprint: "16"},
 		}
 	case "social", "content-strategy":
-		return []Action{{Key: "schedule", Label: "Schedule these posts", Sprint: "16"}}
+		// Each post opens in the Studio as a draft the owner pictures and schedules (item 36);
+		// nothing is posted from here.
+		return []Action{{Key: "schedule", Label: "Schedule these posts", Sprint: "16", Available: true}}
 	case "brand-context":
 		return []Action{{Key: "save_brand_context", Label: "Save as my brand profile", Available: true}}
 	}
