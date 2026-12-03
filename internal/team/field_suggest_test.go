@@ -144,3 +144,31 @@ func TestSuggestSearchThemes(t *testing.T) {
 		t.Fatalf("prompt:\nSYSTEM %s\nUSER %s", gotSystem, gotUser)
 	}
 }
+
+// An ad form's audience is for its one offering (owner, 2026-12-03): the offering leads the
+// prompt, the brand context is secondary and the business's other products are left out.
+func TestSuggestAudienceForOneOffering(t *testing.T) {
+	var gotSystem, gotUser string
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(system, user string) string {
+		gotSystem, gotUser = system, user
+		return `{"items":["Parents of children aged 6 to 10 in Kisumu","Primary schools"]}`
+	}, nil)
+	offer := "Tech Explorers: Digital Creativity & Coding (Ages 6-10): a first course in coding for children"
+	out, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "audience", Form: map[string]string{"offer": offer}})
+	if err != nil || len(out.Items) != 2 {
+		t.Fatalf("audience: %v %+v", err, out)
+	}
+	if !strings.Contains(gotSystem, "THIS offering only") || !strings.HasPrefix(gotUser, "THE OFFERING") || !strings.Contains(gotUser, "Ages 6-10") {
+		t.Fatalf("the offering must lead:\nSYSTEM %s\nUSER %s", gotSystem, gotUser)
+	}
+	if strings.Contains(gotUser, "WHAT IT SELLS") {
+		t.Fatalf("the other products must stay out:\n%s", gotUser)
+	}
+	// Without an offering the business-wide audience ask stays.
+	if _, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "audience"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(gotSystem, "THIS offering only") {
+		t.Fatal("a business-wide audience keeps the general ask")
+	}
+}
