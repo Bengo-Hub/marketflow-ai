@@ -43,6 +43,9 @@ type posterRequest struct {
 	// SceneURL asks for a text-only revision over this stored scene (the
 	// scene_url of an earlier poster): no generation and never a charge.
 	SceneURL string `json:"scene_url"`
+	// Cues are the local cue rules (creative.local_cues) a video's scenes get too: the scene
+	// prompt passes media.NeutralPrompt before any image model sees it.
+	Cues *media.CueRules `json:"local_cues"`
 }
 
 // posterBudget sits under the internal route's 120 s request timeout.
@@ -122,7 +125,7 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), posterBudget)
 	defer cancel()
 	res, err := h.posters.Make(ctx, media.PosterRequest{
-		TenantID: tenantID, VersionID: req.VersionID, Prompt: req.Prompt, PhotoURLs: req.PhotoURLs,
+		TenantID: tenantID, VersionID: req.VersionID, Prompt: media.NeutralPrompt(req.Prompt, req.Cues), PhotoURLs: req.PhotoURLs,
 		Format: req.Format, Tier: req.Tier, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL, Brand: req.Brand, Place: req.Place,
 		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
 	})

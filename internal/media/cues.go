@@ -231,6 +231,20 @@ func (s *Storyboards) settleCues(ctx context.Context, req StoryboardRequest, res
 	return nil
 }
 
+// NeutralPrompt is NeutralScenes for a poster's scene prompt: the same trade marks in neutral
+// words, the country's road rule when vehicles are in it and the realism line, so a poster is held
+// to the rules a video scene is (item 20 audit, 2026-12-03). Nil rules leave the prompt as it is.
+func NeutralPrompt(prompt string, rules *CueRules) string {
+	if rules == nil || strings.TrimSpace(prompt) == "" {
+		return prompt
+	}
+	sc := NeutralScenes([]ScriptScene{{ID: "poster", Visual: prompt}}, rules, nil, nil, nil)[0]
+	if s := strings.TrimSpace(sc.Setting); s != "" {
+		return strings.TrimRight(strings.TrimSpace(sc.Visual), ". ") + ". " + s
+	}
+	return sc.Visual
+}
+
 // NeutralScenes puts the trade marks in a generated or presenter scene's visual and setting in
 // neutral words. Scenes that start from the tenant's own photo or footage are left as written, so a
 // scene naming a sign still matches the tenant's real picture of it. The spoken words never change.

@@ -108,3 +108,17 @@ func TestCueSceneIsNotAnimated(t *testing.T) {
 		t.Fatalf("plan %+v err %v", plan, err)
 	}
 }
+
+// Item 20 audit: a poster's scene prompt gets the same marks, road rule and realism line.
+func TestNeutralPrompt(t *testing.T) {
+	rules := cueRules()
+	rules.Realism = "Natural skin, five-finger hands."
+	rules.Street = &StreetRules{Match: []string{"matatu"}, Line: "Plates always partly hidden."}
+	got := NeutralPrompt("A matatu stage with a Lipa na M-Pesa sign.", rules)
+	if got != "A matatu stage with a mobile money sign. Plates always partly hidden. Natural skin, five-finger hands." {
+		t.Fatalf("poster prompt = %q", got)
+	}
+	if got := NeutralPrompt("A bottle on a table", nil); got != "A bottle on a table" {
+		t.Fatalf("nil rules changed the prompt: %q", got)
+	}
+}
