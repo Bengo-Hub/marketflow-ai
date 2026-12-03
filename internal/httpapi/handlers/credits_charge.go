@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -72,7 +73,21 @@ func (h *OSHandler) CreditBalanceInternal(w http.ResponseWriter, r *http.Request
 	if h.credits != nil {
 		bal = h.balance(r.Context(), tid)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"balance": bal, "exhausted": bal == 0})
+	// paid_balance is what media and paid models may use: bought credits only on a trial (owner,
+	// 2026-12-03). -1 when unlimited or unreadable.
+	paid, trial := bal, false
+	if p, ok := h.credits.(interface {
+		PaidBalance(context.Context, uuid.UUID) (int64, bool, bool, error)
+	}); ok && h.credits != nil {
+		if n, tr, unlimited, err := p.PaidBalance(r.Context(), tid); err == nil {
+			paid, trial = int(n), tr
+			if unlimited {
+				paid = -1
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"balance": bal, "exhausted": bal == 0, "paid_balance": paid, "trial": trial,
+		"paid_exhausted": paid == 0})
 }
 
 // ForecastCredits handles POST /api/v1/internal/credits/forecast (S2S, marketflow-api): what one

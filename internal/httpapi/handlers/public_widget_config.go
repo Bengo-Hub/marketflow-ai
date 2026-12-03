@@ -21,6 +21,10 @@ type widgetConfig struct {
 	WhiteLabel bool   `json:"white_label"`
 	LogoURL    string `json:"logo_url,omitempty"`
 	Name       string `json:"name,omitempty"`
+	// SiteChat is false when the plan does not include the chat assistant on the business's own
+	// website (ai_chat_agent); the widget then shows only on MarketFlow's own pages such as /p
+	// (owner, 2026-12-03). Unknown (an outage, an older api) is true, so a fault never hides it.
+	SiteChat bool `json:"site_chat"`
 }
 
 // WidgetConfig handles GET /api/v1/public/widget-config?tenant={slug}. marketflow-api decides

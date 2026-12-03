@@ -117,6 +117,45 @@ func (c *HTTPCreditSpender) Balance(ctx context.Context, tenantID uuid.UUID) (cr
 	return d.QuotaBalance + d.BundleBalance, false, nil
 }
 
+// PaidBalance is what may pay for paid providers (media, premium models): on a trial only bought
+// credits (the starter grant covers free and nano help only, owner 2026-12-03), otherwise the
+// whole spendable balance. unlimited covers exempt tenants and unlimited plans.
+func (c *HTTPCreditSpender) PaidBalance(ctx context.Context, tenantID uuid.UUID) (credits int64, trial, unlimited bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		fmt.Sprintf("%s/api/v1/s2s/credits/ai_credits/check?tenant_id=%s&units=0", c.baseURL, tenantID), nil)
+	if err != nil {
+		return 0, false, false, err
+	}
+	req.Header.Set("X-API-Key", c.apiKey)
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return 0, false, false, fmt.Errorf("ai credit balance: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, false, false, fmt.Errorf("ai credit balance: status %d", resp.StatusCode)
+	}
+	var d struct {
+		Exempt        bool  `json:"exempt"`
+		Trial         bool  `json:"trial"`
+		QuotaBalance  int64 `json:"quota_balance"`
+		BundleBalance int64 `json:"bundle_balance"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&d); err != nil {
+		return 0, false, false, fmt.Errorf("ai credit balance decode: %w", err)
+	}
+	if d.Exempt {
+		return 0, false, true, nil
+	}
+	if d.Trial {
+		return d.BundleBalance, true, false, nil
+	}
+	if d.QuotaBalance < 0 {
+		return 0, false, true, nil
+	}
+	return d.QuotaBalance + d.BundleBalance, false, false, nil
+}
+
 // CreditPurchaser buys an AI credit bundle by an M-Pesa prompt to a phone (Sprint 17, the
 // WhatsApp Buy credits button). It is called only after the person tapped the button.
 type CreditPurchaser interface {
