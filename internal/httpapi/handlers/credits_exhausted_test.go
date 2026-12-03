@@ -11,14 +11,15 @@ import (
 	"go.uber.org/zap"
 )
 
-// balanceSpender is a spender that also reports a balance.
-type balanceSpender struct {
+// creditsSpender is a spender that also reports a balance (creative_test.go has its own
+// balanceSpender with another shape).
+type creditsSpender struct {
 	fakeSpender
 	credits   int64
 	unlimited bool
 }
 
-func (b *balanceSpender) Balance(context.Context, uuid.UUID) (int64, bool, error) {
+func (b *creditsSpender) Balance(context.Context, uuid.UUID) (int64, bool, error) {
 	return b.credits, b.unlimited, nil
 }
 
@@ -54,7 +55,7 @@ func TestCreditBalanceInternal(t *testing.T) {
 		{"unlimited", 0, true, -1, false},
 	}
 	for _, c := range cases {
-		h := &OSHandler{credits: &balanceSpender{credits: c.credits, unlimited: c.unlimited}, logger: zap.NewNop()}
+		h := &OSHandler{credits: &creditsSpender{credits: c.credits, unlimited: c.unlimited}, logger: zap.NewNop()}
 		rec := httptest.NewRecorder()
 		h.CreditBalanceInternal(rec, httptest.NewRequest(http.MethodGet, "/credits/balance?tenant_id="+uuid.NewString(), nil))
 		body := decodeBody(t, rec)

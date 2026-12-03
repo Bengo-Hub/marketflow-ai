@@ -111,9 +111,34 @@ var (
 	}
 )
 
+var (
+	// The content language the owner asks for, which wins over the language the request is
+	// written in: "in Swahili", "kwa Kiswahili", "in English and Swahili mixed", "Sheng".
+	mixRequestRe = regexp.MustCompile(`(?i)\benglish\s*(?:and|\+|&|na)\s*(?:ki)?swahili\b|\b(?:ki)?swahili\s*(?:and|\+|&|na)\s*english\b|\bsheng\b|\bmix(?:ed)?\s+(?:of\s+)?english\b`)
+	swRequestRe  = regexp.MustCompile(`(?i)\b(?:in|kwa|katika|lugha\s+ya)\s+(?:ki)?swahili\b`)
+	enRequestRe  = regexp.MustCompile(`(?i)\b(?:in|kwa|katika|lugha\s+ya)\s+(?:english|kiingereza|kingereza)\b`)
+)
+
+// requestedLanguage is the content language the text asks for (en, sw or mixed), or "" when it
+// names none. A mix is checked first, so "in English and Swahili" is never read as English.
+func requestedLanguage(text string) string {
+	switch {
+	case mixRequestRe.MatchString(text):
+		return "mixed"
+	case swRequestRe.MatchString(text):
+		return "sw"
+	case enRequestRe.MatchString(text):
+		return "en"
+	}
+	return ""
+}
+
 // Parse runs the deterministic extractors.
 func Parse(text string) Parsed {
 	p := Parsed{Language: detectLanguage(text)}
+	if l := requestedLanguage(text); l != "" {
+		p.Language = l
+	}
 	lower := strings.ToLower(text)
 	p.URLs = urlRe.FindAllString(text, 5)
 	textNoURL := urlRe.ReplaceAllString(text, " ")

@@ -21,7 +21,7 @@ func TestTemplateFacets(t *testing.T) {
 	}
 	ads := byTitle["Ads for my product this week"]
 	if ads.Specialist != "ads_specialist" || ads.Goal != "ads" || ads.Output != "copy" || ads.Language != "en" ||
-		ads.Tier != "poster" || strings.Join(ads.Inputs, ",") != "offering,platforms,budget" {
+		ads.Tier != "poster" || strings.Join(ads.Inputs, ",") != "offering,platforms,budget,period,language" {
 		t.Fatalf("ads starter = %+v", ads)
 	}
 	if sw := byTitle["Tangazo la wiki hii"]; sw.Language != "sw" {

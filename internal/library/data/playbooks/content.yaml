@@ -20,7 +20,7 @@ playbooks:
     rules:
       - "Clarity over cleverness; if a line would work unchanged for a competitor, rewrite it or flag [NEED: differentiator]."
     starters:
-      - {title: "Write my product page", template: "Write the page copy for ${offering} for ${audience}."}
+      - {title: "Write my product page", template: "Write the page copy for ${offering} for ${audience}, in ${language}."}
 
   - key: copy-editing
     name: Copy editing
@@ -62,7 +62,7 @@ playbooks:
     rules:
       - No broetry, no emoji bullets on every line, no "Agree?" or "Thoughts?" endings.
     starters:
-      - {title: "Posts for my page", template: "Write ${platforms} posts about ${offering} for this week."}
+      - {title: "Posts for my page", template: "Write ${platforms} posts about ${offering} for ${period}, in ${language}."}
 
   - key: video-script
     name: Video ad script
@@ -149,7 +149,7 @@ playbooks:
     rules:
       - Never generate fake reviews or ratings on a poster.
     starters:
-      - {title: "Design a poster", template: "Make a poster for ${offering} for ${platforms}."}
+      - {title: "Design a poster", template: "Make a poster for ${offering} for ${platforms}, in ${language}."}
 
   - key: emails
     name: Emails and sequences
@@ -169,7 +169,7 @@ playbooks:
     rules:
       - Marketing email needs consent and an unsubscribe.
     starters:
-      - {title: "Write a follow-up email", template: "Write an email to ${audience} about ${offering}."}
+      - {title: "Write a follow-up email", template: "Write an email to ${audience} about ${offering}, in ${language}."}
 
   - key: whatsapp-sms
     name: WhatsApp and SMS messages
@@ -190,4 +190,4 @@ playbooks:
     rules:
       - Send only to people who opted in.
     starters:
-      - {title: "WhatsApp broadcast", template: "Write a WhatsApp broadcast about ${offering} for my customers."}
+      - {title: "WhatsApp broadcast", template: "Write a WhatsApp broadcast about ${offering} for my customers, in ${language}."}

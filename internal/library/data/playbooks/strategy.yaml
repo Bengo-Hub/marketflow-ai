@@ -51,7 +51,7 @@ playbooks:
       - Create once, distribute twice; each flagship piece is cut into shorter posts.
       - Keep the cadence the owner can sustain; fewer good posts beat a calendar nobody follows.
     starters:
-      - {title: "What should I post this week?", template: "Plan this week's posts for ${offering} on ${platforms}."}
+      - {title: "What should I post this week?", template: "Plan posts for ${offering} on ${platforms} for ${period}, in ${language}."}
 
   - key: offers
     name: Offer design

@@ -123,8 +123,20 @@ var errMediaOff = errors.New("making videos from a plan is not configured")
 // studio objectives and languages (marketflow-api creative.objectives and languages).
 var (
 	studioObjectives = map[string]bool{"sales": true, "leads": true, "awareness": true, "traffic": true}
-	studioLanguages  = map[string]bool{"en": true, "sw": true}
+	studioLanguages  = map[string]bool{"en": true, "sw": true, "mix": true}
 )
+
+// studioLanguage maps the optimiser's language (en, sw, mixed) to the Studio's code (en, sw, mix);
+// "" when it has none.
+func studioLanguage(lang string) string {
+	if lang == "mixed" {
+		lang = "mix"
+	}
+	if studioLanguages[lang] {
+		return lang
+	}
+	return ""
+}
 
 // makeMedia makes an approved run's script into a Studio video ad and starts its storyboard.
 // One call at a time per run (a Redis lock), and it is safe to call again: a run that already
@@ -177,7 +189,7 @@ func (h *OSHandler) makeMedia(ctx context.Context, tenantID uuid.UUID, run *osru
 	if script.Approach != "" {
 		ad["approach"] = script.Approach
 	}
-	if lang := run.Entities.Language; studioLanguages[lang] {
+	if lang := studioLanguage(run.Entities.Language); lang != "" {
 		ad["language"] = lang
 	}
 	vid, err := h.studio.createVideoAd(ctx, tenantID, out.BriefID, ad)
@@ -218,8 +230,8 @@ func briefBody(run *osrun.Run) map[string]any {
 	if obj := strings.ToLower(strings.TrimSpace(e.Objective)); studioObjectives[obj] {
 		body["objective"] = obj
 	}
-	if studioLanguages[e.Language] {
-		body["language"] = e.Language
+	if lang := studioLanguage(e.Language); lang != "" {
+		body["language"] = lang
 	}
 	if a := strings.TrimSpace(e.Audience); a != "" {
 		body["audience"] = trimRunes(a, 500)
