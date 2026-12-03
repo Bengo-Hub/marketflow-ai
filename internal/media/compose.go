@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 
@@ -136,24 +137,42 @@ func drawOverlay(canvas *image.RGBA, o Overlay) error {
 		o.Accent = defaultAccent
 	}
 	W, H := canvas.Bounds().Dx(), canvas.Bounds().Dy()
-
-	// A dark band over the lower 45%, fading in, so white text reads on any scene.
-	bandStart, peak := H*55/100, float64(bandAlpha)
-	if o.Strong {
-		// A layout retry after the review found the words hard to read: a taller, darker band.
-		bandStart, peak = H*42/100, 0xf2
-	}
-	for y := bandStart; y < H; y++ {
-		t := float64(y-bandStart) / float64(H-bandStart)
-		a := uint8(peak * min1(t*1.6))
-		draw.Draw(canvas, image.Rect(0, y, W, y+1), image.NewUniform(color.RGBA{0, 0, 0, a}), image.Point{}, draw.Over)
-	}
-
 	U := layoutUnit(W, H)
 	margin := U * 6 / 100
+	o = shortHeadline(o)
 	if pageOf(o.Contacts) != "" && !pageFits(W, H, o) {
 		o = o.withoutPage()
 	}
+
+	// The dark band follows the words (owner 2026-12-03: a long headline started above a band
+	// fixed at 55% and sat white on a light wall). It is fully dark from just above the first line
+	// and fades in over the space above that. On a scene, the band is darkened step by step until
+	// the brightest parts behind the words give white text at least 4.5:1 contrast (WCAG AA).
+	top := wordsTop(W, H, o)
+	fade := H * 10 / 100
+	start := min(H*55/100, top-H*3/100-fade)
+	peaks := []uint8{bandAlpha, 0xf2, 0xff}
+	if o.Strong {
+		// A layout retry after the review found the words hard to read: start darker and taller.
+		start, peaks = min(start, H*42/100), []uint8{0xf2, 0xff}
+	}
+	opaque := canvas.RGBAAt(W/2, H-1).A >= 0xf0
+	scene := canvas
+	if opaque {
+		scene = image.NewRGBA(canvas.Bounds())
+		draw.Draw(scene, scene.Bounds(), canvas, image.Point{}, draw.Src)
+	}
+	words := image.Rect(margin, max(0, top), W-margin, H-margin)
+	for i, peak := range peaks {
+		if i > 0 {
+			draw.Draw(canvas, canvas.Bounds(), scene, image.Point{}, draw.Src)
+		}
+		drawBand(canvas, start, fade, peak)
+		if !opaque || WhiteTextContrast(canvas, words) >= minTextContrast {
+			break
+		}
+	}
+
 	if o.Logo != nil {
 		// One logo helper for posters, motion posters, end cards and scene logos (logo_plate.go).
 		info := analyseLogo(o.Logo)
@@ -163,6 +182,78 @@ func drawOverlay(canvas *image.RGBA, o Overlay) error {
 
 	drawWords(canvas, bold, reg, o)
 	return nil
+}
+
+// minTextContrast is the least contrast of white words against what is behind them (WCAG AA for
+// normal text; the headline is large, but the contacts and subline are not).
+const minTextContrast = 4.5
+
+// drawBand darkens the frame from start: it fades in over fade pixels, then holds peak to the bottom.
+func drawBand(canvas *image.RGBA, start, fade int, peak uint8) {
+	W, H := canvas.Bounds().Dx(), canvas.Bounds().Dy()
+	start = max(0, start)
+	for y := start; y < H; y++ {
+		t := 1.0
+		if fade > 0 {
+			t = min1(float64(y-start) / float64(fade))
+		}
+		a := uint8(float64(peak) * t)
+		draw.Draw(canvas, image.Rect(0, y, W, y+1), image.NewUniform(color.RGBA{0, 0, 0, a}), image.Point{}, draw.Over)
+	}
+}
+
+// WhiteTextContrast is the contrast ratio of white text against the brightest tenth of the area
+// (its 90th percentile relative luminance), the parts a word may land on.
+func WhiteTextContrast(img *image.RGBA, r image.Rectangle) float64 {
+	r = r.Intersect(img.Bounds())
+	if r.Empty() {
+		return 21
+	}
+	step := max(1, max(r.Dx(), r.Dy())/120)
+	var lum []float64
+	lin := func(v uint8) float64 {
+		c := float64(v) / 255
+		if c <= 0.04045 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	for y := r.Min.Y; y < r.Max.Y; y += step {
+		for x := r.Min.X; x < r.Max.X; x += step {
+			c := img.RGBAAt(x, y)
+			lum = append(lum, 0.2126*lin(c.R)+0.7152*lin(c.G)+0.0722*lin(c.B))
+		}
+	}
+	sort.Float64s(lum)
+	l := lum[len(lum)*9/10]
+	return 1.05 / (l + 0.05)
+}
+
+// wordsTop is where the words begin, measured on a scratch canvas.
+func wordsTop(W, H int, o Overlay) int {
+	bold, reg, err := fonts()
+	if err != nil {
+		return H * 55 / 100
+	}
+	return drawWords(image.NewRGBA(image.Rect(0, 0, W, H)), bold, reg, o)
+}
+
+// shortHeadline splits a long catalogue name into a short headline and a subline when there is no
+// subline yet: "Tech Explorers: Digital Creativity & Coding (Ages 6-10)" reads "Tech Explorers"
+// over "Digital Creativity & Coding (Ages 6-10)", so the words cover less of the photo.
+func shortHeadline(o Overlay) Overlay {
+	head := strings.TrimSpace(o.Headline)
+	if strings.TrimSpace(o.Subline) != "" || len([]rune(head)) <= 28 {
+		return o
+	}
+	if i := strings.Index(head, ": "); i >= 3 {
+		o.Headline, o.Subline = strings.TrimSpace(head[:i]), strings.TrimSpace(head[i+2:])
+		return o
+	}
+	if i := strings.Index(head, " ("); i >= 3 && strings.HasSuffix(head, ")") {
+		o.Headline, o.Subline = strings.TrimSpace(head[:i]), strings.TrimSpace(head[i+2:len(head)-1])
+	}
+	return o
 }
 
 // pageFits reports whether the words with the lead page stay below the logo's row at the top.
@@ -246,9 +337,17 @@ func drawBlock(dst *image.RGBA, f *opentype.Font, text string, x, baselineBottom
 	}
 	lineH := int(size * 1.18)
 	top := baselineBottom - lineH*len(lines)
+	// A soft shadow under each line keeps the words apart from a busy photo (owner, 2026-12-03).
+	off := max(1, int(size/22))
+	shadow := &font.Drawer{Dst: dst, Src: image.NewUniform(color.RGBA{0, 0, 0, 0x8c}), Face: fc}
 	d := &font.Drawer{Dst: dst, Src: image.NewUniform(c), Face: fc}
 	for i, l := range lines {
-		d.Dot = fixed.P(x, top+lineH*(i+1)-int(size*0.22))
+		base := top + lineH*(i+1) - int(size*0.22)
+		for _, p := range [][2]int{{off, off}, {off / 2, off}, {off, off / 2}} {
+			shadow.Dot = fixed.P(x+p[0], base+p[1])
+			shadow.DrawString(l)
+		}
+		d.Dot = fixed.P(x, base)
 		d.DrawString(l)
 	}
 	return top
