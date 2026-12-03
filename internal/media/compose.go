@@ -70,6 +70,9 @@ type Overlay struct {
 	Points []string
 	// AccentWord is one headline word drawn on a soft highlight in the brand colour.
 	AccentWord string
+	// Language is the ad's language (en, sw or mix) for the words the compositor adds itself: the
+	// DM note's lead (dmLeadFor). "" is English.
+	Language string
 	// fit shrinks the rows and drops the subline when the words would climb into the logo's row.
 	fit int
 }

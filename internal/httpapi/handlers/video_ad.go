@@ -386,6 +386,8 @@ type storyboardRequest struct {
 	// Palette and Audience name the brand colours and who it is for in the still prompts.
 	Palette  posterPalette `json:"palette"`
 	Audience string        `json:"audience"`
+	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
+	OfferingFacts string `json:"offering_facts"`
 }
 
 // Storyboard handles POST /api/v1/internal/creative/storyboard (service key): starts the
@@ -453,6 +455,14 @@ func (h *OSHandler) Storyboard(w http.ResponseWriter, r *http.Request) {
 	}
 	jobKey := media.StoryboardJobID(req.VersionID)
 	prev, found, _ := h.jobs.Get(r.Context(), jobKey)
+	// The captions and end card words pass the words review before the stills are paid for, the
+	// same one call and 422 copy_review as a video ad's render (decisions log 187). A storyboard
+	// already running answers as it is, without a second review.
+	if !(found && prev.Status == media.JobRunning) &&
+		!h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA,
+			Captions: sceneCaptions(req.Scenes), Kind: team.CopyVideo, Facts: req.OfferingFacts}) {
+		return
+	}
 	_, chargeKey := media.NextCharge(jobKey, prev, found)
 	if found && prev.Status == media.JobDone {
 		chargeKey = restartKey(jobKey, prev.Attempt)

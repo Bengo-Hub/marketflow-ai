@@ -55,6 +55,9 @@ type posterRequest struct {
 	Points     []string `json:"points"`
 	AccentWord string   `json:"accent_word"`
 	Audience   string   `json:"audience"`
+	// Language is the brief's ad language (en, sw or mix): the words the compositor adds itself,
+	// such as the DM note's lead, are drawn in it. The owner's words are drawn as written.
+	Language string `json:"language"`
 	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
 	OfferingFacts string `json:"offering_facts"`
 }
@@ -147,7 +150,7 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 		TenantID: tenantID, VersionID: req.VersionID, Prompt: media.NeutralPrompt(req.Prompt, req.Cues), PhotoURLs: req.PhotoURLs,
 		Format: req.Format, Tier: req.Tier, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL, Brand: req.Brand, Place: req.Place, Audience: req.Audience,
 		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate,
-			Layout: req.Layout, Points: req.Points, AccentWord: req.AccentWord},
+			Layout: req.Layout, Points: req.Points, AccentWord: req.AccentWord, Language: req.Language},
 	})
 	if err != nil {
 		h.refund(r, tenantID, chargeKey)
@@ -236,7 +239,7 @@ func (h *OSHandler) recompose(w http.ResponseWriter, r *http.Request, tenantID u
 	res, err := h.posters.Recompose(ctx, media.PosterRequest{
 		TenantID: tenantID, VersionID: req.VersionID, Format: req.Format, LogoURL: req.LogoURL,
 		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate,
-			Layout: req.Layout, Points: req.Points, AccentWord: req.AccentWord},
+			Layout: req.Layout, Points: req.Points, AccentWord: req.AccentWord, Language: req.Language},
 	}, req.SceneURL)
 	if err != nil {
 		h.logger.Warn("recompose failed", zap.String("version_id", req.VersionID), zap.Error(err))

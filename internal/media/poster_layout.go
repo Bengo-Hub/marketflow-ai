@@ -51,8 +51,23 @@ const (
 	maxKeyword = 20
 )
 
-// dmLead is the note's first line above the keyword.
-const dmLead = "DM me the word"
+// dmLeads are the note's first line above the keyword, in the ad's language (decisions log 186).
+// Kenyan promotions write "Tuma neno ... kwa ..." for a keyword to send, so Swahili asks to send
+// this word by DM; the mix of English and Swahili uses the everyday "Ni-DM". The keyword itself is
+// drawn as the owner wrote it.
+var dmLeads = map[string]string{
+	"en":  "DM me the word",
+	"sw":  "Tuma neno hili kwa DM",
+	"mix": "Ni-DM neno hili",
+}
+
+// dmLeadFor is the note's lead in lang; English for "" or a language without one.
+func dmLeadFor(lang string) string {
+	if l, ok := dmLeads[strings.ToLower(strings.TrimSpace(lang))]; ok {
+		return l
+	}
+	return dmLeads["en"]
+}
 
 // Paper note colours: a warm cream paper with near-black words (far above 4.5:1).
 var (
@@ -227,7 +242,7 @@ func drawLayout(canvas *image.RGBA, bold, reg *opentype.Font, o Overlay) int {
 		}
 		y = drawCallouts(canvas, bold, reg, products, margin, y, textW, float64(U)/24*scale, o.Accent)
 	case LayoutKeywordDM:
-		y = drawNote(canvas, bold, reg, dmKeyword(o), margin, y, textW, U, scale, o.Accent)
+		y = drawNote(canvas, bold, reg, dmLeadFor(o.Language), dmKeyword(o), margin, y, textW, U, scale, o.Accent)
 	default:
 		y = drawRows(canvas, reg, bold, o.Layout, o.Points, margin, y, textW, float64(U)/24*scale, o.Accent)
 	}
@@ -500,13 +515,13 @@ func drawUseBox(dst *image.RGBA, bold, reg *opentype.Font, rows []string, x, bot
 }
 
 // drawNote draws the keyword DM note ending at bottom: a cream paper note with a strip of tape, a
-// folded corner and "DM me the word" over the keyword in the brand colour darkened to 4.5:1 on the
+// folded corner and the lead ("DM me the word" in English) over the keyword in the brand colour darkened to 4.5:1 on the
 // paper; it returns the top of the tape.
-func drawNote(dst *image.RGBA, bold, reg *opentype.Font, keyword string, x, bottom, width, unit int, scale float64, accent color.RGBA) int {
+func drawNote(dst *image.RGBA, bold, reg *opentype.Font, lead, keyword string, x, bottom, width, unit int, scale float64, accent color.RGBA) int {
 	leadSz := float64(unit) / 24 * scale
 	keySz := float64(unit) / 10 * scale
 	pad := int(leadSz * 0.9)
-	ll, lfc, lsz := fitLines(reg, dmLead, width-2*pad, leadSz, 1)
+	ll, lfc, lsz := fitLines(reg, lead, width-2*pad, leadSz, 1)
 	kl, kfc, ksz := fitLines(bold, keyword, width-2*pad, keySz, 1)
 	w := max(font.MeasureString(lfc, ll[0]).Ceil(), font.MeasureString(kfc, kl[0]).Ceil()) + 2*pad
 	h := pad + int(lsz*0.85) + int(lsz*0.4) + int(ksz*0.95) + int(ksz*0.25) + pad*2/3

@@ -192,3 +192,29 @@ func TestComboAndKeywordDMLayouts(t *testing.T) {
 		t.Error("CleanLayout for the new layouts")
 	}
 }
+
+// The DM note's lead follows the ad's language; the keyword is drawn as written (decisions log 186).
+func TestDMNoteLeadFollowsLanguage(t *testing.T) {
+	cases := map[string]string{"": "DM me the word", "en": "DM me the word", "sw": "Tuma neno hili kwa DM",
+		" SW ": "Tuma neno hili kwa DM", "mix": "Ni-DM neno hili", "fr": "DM me the word"}
+	for lang, want := range cases {
+		if got := dmLeadFor(lang); got != want {
+			t.Errorf("dmLeadFor(%q) = %q, want %q", lang, got, want)
+		}
+	}
+	dm := layoutOverlay(LayoutKeywordDM)
+	dm.AccentWord, dm.Language = "aloe", "sw"
+	if k := dmKeyword(dm); k != "ALOE" {
+		t.Fatalf("keyword = %q", k)
+	}
+	for format, size := range Formats {
+		f := fitLayout(size.X, size.Y, shortHeadline(dm))
+		if f.Layout != LayoutKeywordDM || f.Language != "sw" {
+			t.Fatalf("%s: layout %q language %q", format, f.Layout, f.Language)
+		}
+		canvas := image.NewRGBA(image.Rect(0, 0, size.X, size.Y))
+		if err := drawOverlay(canvas, f); err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+	}
+}
