@@ -55,6 +55,8 @@ type posterRequest struct {
 	Points     []string `json:"points"`
 	AccentWord string   `json:"accent_word"`
 	Audience   string   `json:"audience"`
+	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
+	OfferingFacts string `json:"offering_facts"`
 }
 
 // posterBudget sits under the internal route's 120 s request timeout.
@@ -283,7 +285,7 @@ const copyReviewBudget = 15 * time.Second
 // copy_review with a plain message and the suggested honest lines; nothing is made or charged.
 // Without the team or the tenant's facts the words pass, as before.
 func (h *OSHandler) posterCopyPasses(w http.ResponseWriter, r *http.Request, tenantID uuid.UUID, req posterRequest) bool {
-	return h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA})
+	return h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA, Facts: firstNonEmpty(req.OfferingFacts, req.Prompt)})
 }
 
 // copyPasses is the words review for posters, moving posters and video ads' on-screen words

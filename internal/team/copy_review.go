@@ -33,6 +33,10 @@ type CopyLines struct {
 	Captions []string `json:"-"`
 	// Kind is CopyVideo for a video's words; "" is a poster. It only changes the message.
 	Kind string `json:"-"`
+	// Facts are the ad's own offering from the catalogue (name, price, description), read with
+	// the brand's facts (owner, 2026-12-03: "8 weeks, KES 8,000" was refused on a course that is
+	// 8 weeks and KES 8,000, because only the brand context was read).
+	Facts string `json:"-"`
 }
 
 // CopyVideo marks a video's words in CopyLines.Kind.
@@ -81,6 +85,9 @@ func (r *Runtime) ReviewCopy(ctx context.Context, tc TenantContext, in CopyLines
 		blockers = append(blockers, "the business never makes this claim: "+claim)
 	}
 	facts := lawFacts(tc, nil)
+	if f := strings.TrimSpace(in.Facts); f != "" {
+		facts = "THIS AD'S OFFERING:\n" + trimTo(f, 1500) + "\n" + facts
+	}
 	laws := compliance.LawFindings(text, facts)
 	for _, f := range laws {
 		issues = append(issues, "marketing law ("+f.Law+"): "+f.Reason+": \""+f.Quote+"\"")
@@ -92,6 +99,10 @@ func (r *Runtime) ReviewCopy(ctx context.Context, tc TenantContext, in CopyLines
 		if v.Reason == "" {
 			v.Reason = blockers[0]
 		}
+	case answered && !v.OK && len(laws) == 0 && figuresInFacts(v.Claim, facts):
+		// The model doubts a claim whose every figure (price, length, age) is in the facts: a
+		// small model misreading the catalogue, not an unsupported claim. Let it through.
+		v = CopyVerdict{OK: true}
 	case answered && !v.OK:
 		// The model doubts a claim: refused, with its wording.
 	case len(laws) > 0 && !answered:
@@ -201,4 +212,49 @@ func copyMessage(v CopyVerdict, laws []compliance.LawFinding, kind string) strin
 	}
 	b.WriteString(" Nothing was charged.")
 	return b.String()
+}
+
+// figuresInFacts reports whether a doubted claim's figures are all in the facts: "8 weeks, KES
+// 8,000" against facts that say "8 weeks" and "KES 8,000". A claim with no figure is never let
+// through this way (a "best" or a "cure" carries no number).
+func figuresInFacts(claim, facts string) bool {
+	nums := claimFigures(claim)
+	if len(nums) == 0 {
+		return false
+	}
+	have := map[string]bool{}
+	for _, n := range claimFigures(facts) {
+		have[n] = true
+	}
+	for _, n := range nums {
+		if !have[n] {
+			return false
+		}
+	}
+	return true
+}
+
+// claimFigures are the numbers in s with thousands separators dropped ("8,000" and "8000" are one).
+func claimFigures(s string) []string {
+	var out []string
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() > 0 {
+			out = append(out, strings.TrimLeft(cur.String(), "0"))
+			cur.Reset()
+		}
+	}
+	rs := []rune(s)
+	for i, r := range rs {
+		switch {
+		case r >= '0' && r <= '9':
+			cur.WriteRune(r)
+		case r == ',' && cur.Len() > 0 && i+1 < len(rs) && rs[i+1] >= '0' && rs[i+1] <= '9':
+			// a thousands separator inside a number
+		default:
+			flush()
+		}
+	}
+	flush()
+	return out
 }

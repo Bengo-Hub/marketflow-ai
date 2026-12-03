@@ -267,7 +267,7 @@ func (h *OSHandler) Ad(w http.ResponseWriter, r *http.Request) {
 	// The on-screen captions and end card words pass the words review before anything is charged
 	// (decisions log 179): one small call; a failing claim is the poster's 422 copy_review.
 	if !h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA,
-		Captions: sceneCaptions(req.Scenes), Kind: team.CopyVideo}) {
+		Captions: sceneCaptions(req.Scenes), Kind: team.CopyVideo, Facts: req.OfferingFacts}) {
 		return
 	}
 	plan, ok := h.adPlan(w, r, areq)

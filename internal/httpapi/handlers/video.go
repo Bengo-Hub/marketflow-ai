@@ -54,6 +54,8 @@ type clipRequest struct {
 	// Palette and Audience name the brand colours and who it is for in the clip prompt.
 	Palette  posterPalette `json:"palette"`
 	Audience string        `json:"audience"`
+	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
+	OfferingFacts string `json:"offering_facts"`
 }
 
 // Clip handles POST /api/v1/internal/creative/clip (service key): starts a
@@ -99,7 +101,7 @@ func (h *OSHandler) Clip(w http.ResponseWriter, r *http.Request) {
 	}
 	// A moving poster's words pass the same review as a poster's before anything is charged
 	// (decisions log 179): a poster made before the review, or words changed since, are caught here.
-	if !h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA, Kind: team.CopyVideo}) {
+	if !h.copyPasses(w, r, tenantID, req.VersionID, team.CopyLines{Headline: req.Headline, Subline: req.Subline, CTA: req.CTA, Kind: team.CopyVideo, Facts: req.OfferingFacts}) {
 		return
 	}
 	// The platform owner's tenant gets the premium motion route by default (routing policy).
@@ -245,20 +247,22 @@ type adRequest struct {
 	// LogoEveryScene lays the logo small over every scene (creative.logo_every_scene); unset is on.
 	LogoEveryScene *bool `json:"logo_every_scene"`
 	// Palette and Audience name the brand colours and who it is for in the clip prompts.
-	Palette     posterPalette       `json:"palette"`
-	Audience    string              `json:"audience"`
-	TenantID    string              `json:"tenant_id"`
-	VersionID   string              `json:"version_id"`
-	Format      string              `json:"format"`
-	Tier        string              `json:"tier"`
-	Voice       string              `json:"voice"`    // a voice id or name; "" picks the best for the delivery
-	Delivery    string              `json:"delivery"` // ad (default) | ugc | kids | story | info
-	VoiceGender string              `json:"voice_gender"`
-	VoiceAccent string              `json:"voice_accent"` // e.g. african, kenyan, nigerian, british
-	Language    string              `json:"language"`
-	Scenes      []media.ScriptScene `json:"scenes"`
-	PhotoURLs   []string            `json:"photo_urls"`
-	FootageURLs []string            `json:"footage_urls"`
+	Palette  posterPalette `json:"palette"`
+	Audience string        `json:"audience"`
+	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
+	OfferingFacts string              `json:"offering_facts"`
+	TenantID      string              `json:"tenant_id"`
+	VersionID     string              `json:"version_id"`
+	Format        string              `json:"format"`
+	Tier          string              `json:"tier"`
+	Voice         string              `json:"voice"`    // a voice id or name; "" picks the best for the delivery
+	Delivery      string              `json:"delivery"` // ad (default) | ugc | kids | story | info
+	VoiceGender   string              `json:"voice_gender"`
+	VoiceAccent   string              `json:"voice_accent"` // e.g. african, kenyan, nigerian, british
+	Language      string              `json:"language"`
+	Scenes        []media.ScriptScene `json:"scenes"`
+	PhotoURLs     []string            `json:"photo_urls"`
+	FootageURLs   []string            `json:"footage_urls"`
 	// PhotoInfo describes photo_urls by index (offering photo or brand-library picture).
 	PhotoInfo []media.PhotoInfo `json:"photo_info"`
 	Accent    string            `json:"accent"`
