@@ -593,14 +593,14 @@ func (r *Runtime) runStep(ctx context.Context, tenantID uuid.UUID, st plannedSte
 	req := ai.ChatRequest{
 		Messages:    []ai.Message{{Role: "system", Content: system}, {Role: "user", Content: user.String()}},
 		Temperature: 0.7,
-		MaxTokens:   3500,
+		MaxTokens:   replyTokens(st.playbook.OutputContract),
 		CacheSystem: true,
 	}
 	if structured(st.playbook.OutputContract) {
 		req.ResponseFormat = ai.JSONObject
 	}
 	for attempt := 0; attempt < 2; attempt++ {
-		resp, _, err := r.router.Complete(ctx, class, req)
+		resp, call, err := r.router.Complete(ctx, class, req)
 		if err != nil {
 			out.Error = err.Error()
 			return out
@@ -621,10 +621,24 @@ func (r *Runtime) runStep(ctx context.Context, tenantID uuid.UUID, st plannedSte
 			return out
 		}
 		out.Error = perr.Error()
+		cut := cutOff(resp.Choices[0].Finish, perr)
+		r.logger.Warn("unusable structured reply", zap.String("contract", st.playbook.OutputContract),
+			zap.String("provider", call.Provider), zap.String("model", call.Model),
+			zap.String("finish", resp.Choices[0].Finish), zap.Int("reply_chars", len(reply)),
+			zap.Int("max_tokens", req.MaxTokens), zap.Bool("cut_off", cut), zap.String("error", perr.Error()))
 		if timeLeft(ctx) < minRepairTime {
 			// No time for a repair: show the raw draft rather than nothing.
 			out.Text = strings.TrimSpace(reply)
 			return out
+		}
+		if cut {
+			// A reply cut off at the token limit (a thinking model spends part of it before the
+			// answer) fails the same way when asked to "reply again" with the same limit
+			// (2026-12-03: four cut-off scripts in a row). Ask afresh with twice the room.
+			req.MaxTokens = min(req.MaxTokens*2, maxReplyTokens)
+			req.Messages = []ai.Message{req.Messages[0],
+				{Role: "user", Content: user.String() + "\n\nKeep every field short and finish the whole JSON object."}}
+			continue
 		}
 		// One repair attempt with the validation error.
 		req.Messages = append(req.Messages,

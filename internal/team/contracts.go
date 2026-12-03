@@ -172,6 +172,34 @@ func structured(contract string) bool {
 	return ok
 }
 
+// Reply token limits. A video script (hooks, up to a dozen scenes with visual, setting, words
+// and caption, plus the strategy) is the longest answer; thinking models spend part of the limit
+// before they answer, so 3500 cut scripts off mid-JSON (2026-12-03).
+const (
+	defaultReplyTokens = 3500
+	maxReplyTokens     = 12000
+)
+
+var contractReplyTokens = map[string]int{"video_script": 7000, "content_calendar": 6000, "ad_copy_batch": 5000}
+
+// replyTokens is the first reply limit for a contract.
+func replyTokens(contract string) int {
+	if n, ok := contractReplyTokens[contract]; ok {
+		return n
+	}
+	return defaultReplyTokens
+}
+
+// cutOff reports a reply that stopped at the token limit: the provider says so, or the JSON
+// simply ends early.
+func cutOff(finish string, err error) bool {
+	f := strings.ToLower(finish)
+	if f == "length" || f == "max_tokens" {
+		return true
+	}
+	return err != nil && strings.Contains(err.Error(), "unexpected end of JSON input")
+}
+
 // maxField caps any single text field; longer values are model drift.
 const maxField = 2200
 
