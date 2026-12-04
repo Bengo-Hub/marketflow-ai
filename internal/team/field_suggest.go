@@ -84,6 +84,16 @@ var FieldSpecs = map[string]FieldSpec{
 		"search_terms. Never the offering's brand name alone, never a page or menu word (pricing, about, login, careers), never a word in FORM " +
 		"avoid_words, never a phrase about a different kind of product than the description, never a competitor's name, no superlatives " +
 		"(best, cheapest), no place names (they are added later)", MaxChars: 80, MaxItems: 15},
+	// "Generate with AI" on the new-ad form's "Describe it in your words" (owner, 2026-12-05): a
+	// ready brief the marketing team reads, written from the chosen offering, goal, audience,
+	// type of ad, length and language in the form plus the brand context and market research.
+	"ad_brief": {Label: "Describe the ad", Ask: "a short brief for one ad about the offering in the form (FORM offer and FORM description), " +
+		"in the owner's own voice, three or four plain sentences: what the ad is for and its goal (FORM goal), who it speaks to (FORM audience, " +
+		"else the people who really buy this offering), the one problem or wish it opens on as a real moment with real people in action " +
+		"(a person speaking or reacting, hands using the product, a local place this market knows), one honest reason to believe from the " +
+		"facts, and the one next step it asks for. Name the type of ad and length when FORM kind or FORM seconds give them, and the " +
+		"language when FORM language gives it. Never invent a price, number, result or deadline the facts do not give, never a health " +
+		"cure or income claim, never another business's name", MaxChars: 600},
 	"banned_claims": {Label: "Claims never to make", Ask: "claims this kind of business must never make in ads (for example health cures or guaranteed income), one per line", MaxChars: 120, MaxItems: 6},
 	// The social inbox's automatic answer (Sprint 22), written as the Content Creator would. The
 	// owner edits it and switching the automatic reply on with it is the approval.
@@ -129,7 +139,7 @@ Plain, warm, specific language. No emojis and no em dashes. No hashtags unless t
 // complaints) and the owner's own knowledge base, market research included (an owner-side
 // caller only, never the public assistant).
 var adFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true,
-	"search_theme": true}
+	"search_theme": true, "ad_brief": true}
 
 // SuggestField generates one field.
 func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*FieldSuggestion, error) {
