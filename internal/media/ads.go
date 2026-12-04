@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -495,6 +496,9 @@ type AdPlan struct {
 	ClipUSD float64 `json:"clip_usd,omitempty"`
 	// Enhanced says the plan makes real scenes from the owner's photos and clips.
 	Enhanced bool `json:"enhanced,omitempty"`
+	// EnhanceDropped says the real scenes were asked for but left out to stay within the
+	// per-video limit (Plan), so the owner is told why the ad is plain.
+	EnhanceDropped bool `json:"enhance_dropped,omitempty"`
 }
 
 // WithoutAudioExtras is the plan without its sound cues and music: what is charged before the
@@ -515,6 +519,24 @@ const voiceUSDPer1000 = 0.10
 // reading the provider's cached estimate, with the route price as the fallback). It
 // fails only when a paid scene has no route at all.
 func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
+	plan, err := a.planOnce(ctx, req)
+	// Real scenes from the owner's photos and clips can push a template ad over the per-video
+	// limit (owner 2026-12-04: a Hadia ad planned at USD 2.52 over 2.00 could not be rendered at
+	// all). The ad is then planned the plain way, the owner's photos and clips as before, and the
+	// plan says the real scenes were left out.
+	var ue *UserError
+	if err != nil && req.Enhance && errors.As(err, &ue) && ue.OverLimit {
+		req.Enhance = false
+		if plain, perr := a.planOnce(ctx, req); perr == nil {
+			plain.EnhanceDropped = true
+			return plain, nil
+		}
+	}
+	return plan, err
+}
+
+// planOnce is Plan for the request as it is.
+func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 	plan := AdPlan{Kind: kindOf(req.Kind), Audio: audioLevelOf(req.Audio), Enhanced: req.Enhance && !isPresenterKind(req.Kind)}
 	two, turns := a.twoVoice(req), speakerTurns(req.Scenes)
 	frames := newFrameChooser(req.Photos, req.Footage, req.PhotoInfo)
@@ -612,7 +634,7 @@ func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
 	// No video ad costs more than the platform's max_video_budget_usd at provider prices, on any
 	// tier or tenant. A plan still over it is refused with what to change, before any spend.
 	if ceiling > 0 && plan.CostUSD > ceiling+0.005 {
-		return plan, &UserError{Msg: fmt.Sprintf("this video would cost about USD %.2f to make, over the USD %.2f limit per video; make it shorter, use fewer scenes or a standard quality", plan.CostUSD, ceiling)}
+		return plan, &UserError{OverLimit: true, Msg: fmt.Sprintf("this video would cost about USD %.2f to make, over the USD %.2f limit per video; make it shorter, use fewer scenes or a standard quality", plan.CostUSD, ceiling)}
 	}
 	return plan, nil
 }
@@ -838,6 +860,9 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The plan may have left out the real scenes from the owner's media to stay within the
+	// per-video limit (Plan): the render follows the plan, not the request.
+	req.Enhance = plan.Enhanced
 	outs := make([]sceneOut, len(req.Scenes))
 	// A two-voice ad (UGC with a man and a woman taking turns) reads each scene in its
 	// speaker's voice; every other ad has one voice.

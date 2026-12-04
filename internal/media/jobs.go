@@ -137,18 +137,18 @@ const (
 	// DrainTimeout bounds the wait for running jobs on shutdown: the job budget and a minute.
 	DrainTimeout = jobBudget + time.Minute
 	jobBeatStale = 2 * time.Minute // four missed heartbeats: the pod stopped
-	maxJobs      = 3                // per pod: each holds a temp dir and an ffmpeg run
+	maxJobs      = 3               // per pod: each holds a temp dir and an ffmpeg run
 )
 
 // Jobs runs media jobs in the background with their state in Redis.
 type Jobs struct {
-	redis  *redis.Client
-	ns     string
-	slots  chan struct{}
+	redis *redis.Client
+	ns    string
+	slots chan struct{}
 	// draining is set on shutdown: no new job starts here (marketflow-api re-queues it to
 	// another pod) while the running ones finish.
 	draining atomic.Bool
-	notify func(versionID string, job Job)
+	notify   func(versionID string, job Job)
 	// push sends a running render's steps to marketflow-api, one try, throttled (progress.go).
 	push   func(versionID string, job Job)
 	logger *zap.Logger
@@ -410,7 +410,11 @@ func jobFailure(err error) string {
 
 // UserError is a failure the owner can act on (a missing photo, a scene that
 // needs a presenter); its message is shown as is.
-type UserError struct{ Msg string }
+type UserError struct {
+	Msg string
+	// OverLimit marks a plan over the per-video cost limit (Ads.Plan falls back to plain scenes).
+	OverLimit bool
+}
 
 func (e *UserError) Error() string { return "media: " + e.Msg }
 

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -230,6 +231,14 @@ func (h *OSHandler) adPlan(w http.ResponseWriter, r *http.Request, areq media.Ad
 	plan, err := h.ads.Plan(ctx, areq)
 	if err != nil {
 		h.logger.Warn("video ad plan failed", zap.String("version_id", areq.VersionID), zap.Error(err))
+		// A plan the owner can fix (over the per-video limit, a missing photo) says what to change;
+		// only a provider outage is a 503 "try again" (2026-12-04: the over-limit plan read as an
+		// outage and the owner could never render).
+		var ue *media.UserError
+		if errors.As(err, &ue) {
+			writeError(w, http.StatusUnprocessableEntity, ue.Msg)
+			return plan, false
+		}
 		writeError(w, http.StatusServiceUnavailable, "no video provider can make this ad right now; nothing was charged")
 		return plan, false
 	}
