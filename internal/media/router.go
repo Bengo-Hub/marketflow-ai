@@ -1,6 +1,7 @@
 package media
 
 import (
+	"context"
 	"math"
 	"sort"
 	"sync"
@@ -124,7 +125,13 @@ func (r *Router) OrderPreferred(cap Capability, tier string, seconds float64, av
 	var eligible []Route
 	cheapest := 0.0
 	for _, rt := range r.routes {
-		if rt.Capability != cap || rt.Quality < floor || !tierAllows(tier, rt.MinTier) || !tierAtMost(tier, rt.MaxTier) {
+		if rt.Capability != cap {
+			continue
+		}
+		// Configured and learned tuning (route_tuning.go): the cap each attempt gets and the
+		// fallback flag the order below reads.
+		rt = tunedRoute(context.Background(), rt)
+		if rt.Quality < floor || !tierAllows(tier, rt.MinTier) || !tierAtMost(tier, rt.MaxTier) {
 			continue
 		}
 		if rt.MaxSeconds > 0 && seconds > float64(rt.MaxSeconds) {

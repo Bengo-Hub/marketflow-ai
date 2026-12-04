@@ -197,12 +197,14 @@ func (c *Clips) Animate(ctx context.Context, req ClipRequest, path string) (stri
 		if ctx.Err() != nil {
 			break
 		}
+		start := time.Now()
 		actx, cancel := context.WithTimeout(ctx, rt.Timeout)
 		src, err := c.animate(actx, rt, req)
 		if err == nil {
 			err = c.save(actx, src, path)
 		}
 		cancel()
+		observeAttempt(ctx, rt, time.Since(start), err, ctx.Err() != nil)
 		if err != nil {
 			lastErr = err
 			c.router.Failed(rt.Key, err, ctx.Err() != nil)

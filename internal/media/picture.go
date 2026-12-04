@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"strings"
+	"time"
 
 	"go.uber.org/zap"
 )
@@ -60,6 +61,7 @@ func (p *Posters) Picture(ctx context.Context, req PictureRequest) (*PictureResu
 		if ctx.Err() != nil {
 			break
 		}
+		start := time.Now()
 		actx, acancel := context.WithTimeout(ctx, rt.Timeout)
 		link, err := p.scene(actx, rt, scene)
 		var img image.Image
@@ -67,6 +69,7 @@ func (p *Posters) Picture(ctx context.Context, req PictureRequest) (*PictureResu
 			img, err = p.download(actx, link)
 		}
 		acancel()
+		observeAttempt(ctx, rt, time.Since(start), err, ctx.Err() != nil)
 		if err != nil {
 			lastErr = err
 			p.router.Failed(rt.Key, err, ctx.Err() != nil)

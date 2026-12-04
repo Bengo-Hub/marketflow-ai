@@ -145,6 +145,7 @@ func (p *Posters) Make(ctx context.Context, req PosterRequest) (*PosterResult, e
 		if ctx.Err() != nil {
 			break
 		}
+		start := time.Now()
 		actx, acancel := context.WithTimeout(ctx, rt.Timeout)
 		sceneURL, err := p.scene(actx, rt, req)
 		var scene image.Image
@@ -152,6 +153,7 @@ func (p *Posters) Make(ctx context.Context, req PosterRequest) (*PosterResult, e
 			scene, err = p.download(actx, sceneURL)
 		}
 		acancel()
+		observeAttempt(ctx, rt, time.Since(start), err, ctx.Err() != nil)
 		if err != nil {
 			lastErr = err
 			p.router.Failed(rt.Key, err, ctx.Err() != nil)

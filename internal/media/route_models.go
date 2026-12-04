@@ -61,6 +61,8 @@ type RouteModels struct {
 	VoiceFalPremium  string // fal text to speech (elevenlabs/tts/eleven-v4)
 	VoiceFalStandard string // fal text to speech (elevenlabs/tts/eleven-v4-turbo)
 	TimingsViaScribe bool
+	// Tuning is each route key's configured time cap and fallback flag (route_tuning.go).
+	Tuning map[string]RouteTuning
 }
 
 // slotKind says how a slot's value is checked.
@@ -117,6 +119,7 @@ func RouteModelsFromSettings(settings map[string]string, fal FalLookup, logger *
 		*s.field(&m) = v
 	}
 	m.TimingsViaScribe = parseFlag(settings[RouteKeyTimingsViaScribe])
+	m.Tuning = parseRouteTuning(settings, logger)
 	return m
 }
 

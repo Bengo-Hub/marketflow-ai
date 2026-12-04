@@ -104,9 +104,11 @@ func (p *Presenters) Make(ctx context.Context, req PresenterRequest) (*Presenter
 		if ctx.Err() != nil {
 			break
 		}
+		start := time.Now()
 		actx, cancel := context.WithTimeout(ctx, rt.Timeout)
 		url, err := p.run(actx, rt, req)
 		cancel()
+		observeAttempt(ctx, rt, time.Since(start), err, ctx.Err() != nil)
 		if err != nil {
 			lastErr = err
 			p.router.Failed(rt.Key, err, ctx.Err() != nil)
