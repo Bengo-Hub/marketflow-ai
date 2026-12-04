@@ -359,6 +359,9 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	if brief != nil {
 		task += settingRule
 	}
+	// Every ad: pictures follow the words beat by beat, a named place is visited, real clips land
+	// on their beats (footage_pool.go).
+	task += beatRule + footageTask(in.FootageInfo)
 	step := r.runStepSafe(ctx, in.TenantID, plannedStep{member: m, playbook: pb, task: task}, spec, tc, brief.Text(), 0)
 	// One more try when the writer's answer was unusable (owner 2026-12-03: a model under high
 	// demand returned cut-off JSON and the owner's script failed twice): the router may land on a
@@ -391,6 +394,7 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	if err := json.Unmarshal(step.Output, &v); err != nil {
 		return out, fmt.Errorf("team: unreadable script: %w", err)
 	}
+	fitFootageStarts(&v, in.FootageInfo)
 	fitTemplate(&v, in.Photos, in.Footage, in.Presenter)
 	fitOwnerScenes(&v, in)
 	// Offers and calls to action the brief does not back are taken out and reported for review.

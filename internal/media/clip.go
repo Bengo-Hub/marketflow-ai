@@ -405,7 +405,7 @@ func clipPrompt(p string) string {
 	// audit: garbled captions in Hailuo clips), so the ban names each kind of writing.
 	// A clip is never lip-synced: a face talking or smiling at the camera under the voice-over looks
 	// like a broken presenter (owner, 2026-11-24), so people in it keep to what they are doing.
-	return p + ". " + silentPeople + " No text, no letters, no subtitles, no captions, no signs, no screen writing, no logos added. Keep the product unchanged."
+	return p + ". " + silentPeople + " " + productHandling + " No text, no letters, no subtitles, no captions, no signs, no screen writing, no logos added. Keep the product unchanged."
 }
 
 // save downloads the provider's clip to path (bounded).

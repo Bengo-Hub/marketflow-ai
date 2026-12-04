@@ -205,7 +205,7 @@ func StillPrompt(format, delivery, visual string) string {
 	if delivery == DeliveryUGC {
 		return ugcStillPrompt(format, visual) + " " + silentPeople + " " + realPeople
 	}
-	return scenePrompt(visual) + " " + silentPeople + " " + realPeople + " " + capitalise(orientation(format)) + " frame."
+	return scenePrompt(visual) + " " + adLook + " " + silentPeople + " " + realPeople + " " + capitalise(orientation(format)) + " frame."
 }
 
 // ActorPrompt is the exact prompt the presenter's actor still is drawn from, in the ad's shape:

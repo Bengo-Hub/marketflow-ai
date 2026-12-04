@@ -33,6 +33,7 @@ func posterScenePrompt(req PosterRequest) string {
 	if layout == LayoutHero {
 		b.WriteString(" The product is the hero: a clean, styled pack shot or flat lay with simple props.")
 	}
+	b.WriteString(posterLook)
 	if layout == LayoutCombo {
 		b.WriteString(" The products are shown together as one set, side by side in the upper half.")
 	}
