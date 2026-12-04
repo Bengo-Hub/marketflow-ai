@@ -758,6 +758,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Use(httpware.RequireServiceKey(internalKey))
 		r.Post("/triage", triageHandler.Triage)
 		r.Post("/os/daily-brief", osHandler.DailyBrief)
+		// "Made for you today": one set of video and poster ideas per business per day (plan item 55).
+		r.Post("/os/today-prompts", osHandler.TodayPrompts)
 		r.Post("/os/meeting-prep", osHandler.MeetingPrep)
 		// A content_planner agent's weekly calendar (Sprint 20 #84); it only plans.
 		r.Post("/os/content-calendar", osHandler.InternalContentCalendar)
