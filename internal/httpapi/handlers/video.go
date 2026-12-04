@@ -463,7 +463,8 @@ func (h *OSHandler) startJob(w http.ResponseWriter, r *http.Request, tenantID uu
 			writeError(w, http.StatusInternalServerError, "video price is not configured")
 			return
 		}
-		dec, err := h.spend(r.Context(), tenantID, int64(units), key, label)
+		// Media is paid from bought credits first (decision 240).
+		dec, err := h.spend(WithBoughtFirst(r.Context()), tenantID, int64(units), key, label)
 		switch {
 		case err != nil:
 			release()

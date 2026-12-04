@@ -147,7 +147,7 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "poster price is not configured")
 			return
 		}
-		dec, err := h.spend(r.Context(), tenantID, int64(price), "render:"+req.VersionID, "Poster")
+		dec, err := h.spend(WithBoughtFirst(r.Context()), tenantID, int64(price), "render:"+req.VersionID, "Poster")
 		switch {
 		case err != nil:
 			h.logger.Warn("poster credit check failed", zap.String("version_id", req.VersionID), zap.Error(err))

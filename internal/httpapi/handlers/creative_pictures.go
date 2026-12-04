@@ -110,7 +110,7 @@ func (h *OSHandler) Pictures(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		key := "picture:" + req.JobID + ":" + strconv.Itoa(i)
-		dec, err := h.spend(r.Context(), tenantID, int64(price), key, "Picture made with AI")
+		dec, err := h.spend(WithBoughtFirst(r.Context()), tenantID, int64(price), key, "Picture made with AI")
 		if err != nil {
 			h.logger.Warn("picture credit check failed", zap.String("job_id", req.JobID), zap.Error(err))
 			break

@@ -64,9 +64,13 @@ func (c *HTTPCreditSpender) Spend(ctx context.Context, tenantID uuid.UUID, units
 // SpendFor spends with the description shown on the tenant's credit history
 // ("Marketing team request", "Ad copy batch").
 func (c *HTTPCreditSpender) SpendFor(ctx context.Context, tenantID uuid.UUID, units int64, key, description string) (CreditDecision, error) {
-	resp, err := c.post(ctx, "/api/v1/s2s/credits/ai_credits/consume", map[string]any{
+	body := map[string]any{
 		"tenant_id": tenantID.String(), "units": units, "key": key, "description": description,
-	})
+	}
+	if BoughtFirst(ctx) {
+		body["bought_first"] = true
+	}
+	resp, err := c.post(ctx, "/api/v1/s2s/credits/ai_credits/consume", body)
 	if err != nil {
 		return CreditDecision{}, fmt.Errorf("ai credit spend: %w", err)
 	}
@@ -214,4 +218,20 @@ func (c *HTTPCreditSpender) Refund(ctx context.Context, tenantID uuid.UUID, key 
 		return fmt.Errorf("ai credit refund: status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+type boughtFirstKey struct{}
+
+// WithBoughtFirst marks the spends made with ctx to be paid from bought credits before the plan's
+// included credits (owner, decision 240): media (posters, pictures, storyboards, renders, clips,
+// presenters, voice) and the team's premium-model turns. A trial's starter credits then never pay
+// for paid providers while bought credits are there. Light chat keeps the default order.
+func WithBoughtFirst(ctx context.Context) context.Context {
+	return context.WithValue(ctx, boughtFirstKey{}, true)
+}
+
+// BoughtFirst reports whether ctx was marked by WithBoughtFirst.
+func BoughtFirst(ctx context.Context) bool {
+	v, _ := ctx.Value(boughtFirstKey{}).(bool)
+	return v
 }

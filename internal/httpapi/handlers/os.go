@@ -333,7 +333,8 @@ func (h *OSHandler) Ask(w http.ResponseWriter, r *http.Request) {
 		h.runTurn(ctx, r, tenantID, req, runID, "", sink)
 		return
 	}
-	turnKey, ok := h.charge(w, r, tenantID, 1, "os:"+runID+":turn", "Marketing team request")
+	// A team turn runs on premium models, so it is paid from bought credits first (decision 240).
+	turnKey, ok := h.charge(w, r.WithContext(WithBoughtFirst(r.Context())), tenantID, 1, "os:"+runID+":turn", "Marketing team request")
 	if !ok {
 		return
 	}
@@ -363,7 +364,7 @@ func (h *OSHandler) chargeTeamWork(ctx context.Context, tenantID uuid.UUID, key 
 	if h.credits == nil {
 		return "", nil
 	}
-	dec, err := h.spend(ctx, tenantID, 1, key, "Marketing team request")
+	dec, err := h.spend(WithBoughtFirst(ctx), tenantID, 1, key, "Marketing team request")
 	if err != nil {
 		return "", fmt.Errorf("credits could not be checked: %w", err)
 	}

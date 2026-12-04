@@ -193,7 +193,7 @@ func (h *OSHandler) chargeExtras(tenantID uuid.UUID, versionID, renderKey, label
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	dec, err := h.spend(ctx, tenantID, int64(units), media.AudioChargeKey(renderKey), label)
+	dec, err := h.spend(WithBoughtFirst(ctx), tenantID, int64(units), media.AudioChargeKey(renderKey), label)
 	if err != nil || !dec.Allowed {
 		h.logger.Warn("extras not charged", zap.String("label", label), zap.String("version_id", versionID), zap.Int("credits", units), zap.Error(err))
 		return 0
