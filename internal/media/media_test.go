@@ -266,8 +266,8 @@ func TestRouterOrderByTier(t *testing.T) {
 		return out
 	}
 	std := keys(r.Order(CapPosterImage, TierStandard, nil))
-	if strings.Join(std, ",") != "fal/seedream-v5-lite,higgsfield/recraft-v4.1,fal/nano-banana-2" {
-		t.Fatalf("standard order = %v (premium-only route must be out)", std)
+	if strings.Join(std, ",") != "fal/seedream-v5-lite,fal/nano-banana-2,higgsfield/recraft-v4.1" {
+		t.Fatalf("standard order = %v (premium-only route out, the text-only fallback last)", std)
 	}
 	prem := keys(r.Order(CapPosterImage, TierPremium, nil))
 	if prem[0] != "fal/nano-banana-pro" || strings.Contains(strings.Join(prem, ","), "recraft") {
