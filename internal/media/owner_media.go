@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"image"
 	"math"
 	"os"
 	"os/exec"
@@ -30,7 +29,7 @@ import (
 //     reference), then it is animated like any b-roll scene;
 //   - b_roll: the storyboard still is animated, so cutaways move as well;
 //   - owner_footage: the clip's best moment is taken (motion without a hard cut, the shaky first
-//     moments skipped), a clip close to the ad's shape fills the frame, and a clip with footage to
+//     moments skipped), it is cropped to fill the frame, and a clip with footage to
 //     spare speeds up towards the cut;
 //   - the voice-over, captions and end card are as before (the owner likes the voice).
 // The paid scenes are priced in the plan like a presenter ad's clips. Without Enhance (the owner's
@@ -122,23 +121,19 @@ const (
 	rampSpeed = 1.5
 	// rampFrom is where in the scene the speed-up starts (a share of the scene).
 	rampFrom = 0.6
-	// coverWithin is how close a clip's shape must be to the ad's to fill it (crop) instead of
-	// being fitted over a blurred fill.
-	coverWithin = 0.15
 )
 
-// FootageCut is where and how an owner's clip is cut into its scene.
+// FootageCut is where and how an owner's clip is cut into its scene (it is always cropped to
+// fill the frame, frame_fill.go).
 type FootageCut struct {
 	StartAt   float64
 	RampAt    float64 // seconds into the scene where the speed-up starts (0: none)
 	RampSpeed float64
-	Cover     bool // the clip fills the frame (shape close to the ad's)
 }
 
 var (
 	ptsTimeRe = regexp.MustCompile(`pts_time:([0-9.]+)`)
 	sceneRe   = regexp.MustCompile(`lavfi\.scene_score=([0-9.]+)`)
-	sizeRe    = regexp.MustCompile(`, (\d{2,5})x(\d{2,5})[, \[]`)
 )
 
 // sceneScores samples a clip at 5 frames a second and returns each sample's time and its
@@ -198,8 +193,8 @@ func bestWindow(times, scores []float64, total, d float64) float64 {
 	return math.Round(best*100) / 100
 }
 
-// planCut is the cut for a clip of length total in a scene of seconds, its shape w x h, in an ad of size.
-func planCut(times, scores []float64, total, seconds float64, w, h int, size image.Point) FootageCut {
+// planCut is the cut for a clip of length total in a scene of seconds.
+func planCut(times, scores []float64, total, seconds float64) FootageCut {
 	cut := FootageCut{}
 	// With footage to spare, the scene takes 1.5x its length after the ramp starts, so the
 	// window it needs is longer than the scene.
@@ -210,22 +205,17 @@ func planCut(times, scores []float64, total, seconds float64, w, h int, size ima
 		cut.RampAt, cut.RampSpeed = math.Round(seconds*rampFrom*100)/100, rampSpeed
 	}
 	cut.StartAt = bestWindow(times, scores, total, need)
-	if w > 0 && h > 0 && size.X > 0 && size.Y > 0 {
-		r, want := float64(w)/float64(h), float64(size.X)/float64(size.Y)
-		cut.Cover = math.Abs(r-want)/want <= coverWithin
-	}
 	return cut
 }
 
-// FootageCut reads an owner's clip and plans its scene of the given length in the format: the
-// best moment, the speed-up and whether it fills the frame. A clip that cannot be read keeps the
-// plain cut (from the start, fitted), so the ad is still made.
+// FootageCut reads an owner's clip and plans its scene of the given length: the best moment and
+// the speed-up. A clip that cannot be read keeps the plain cut (from the start), so the ad is
+// still made.
 func (a *Assembler) FootageCut(ctx context.Context, url, format string, seconds float64, dir string) FootageCut {
 	if a == nil || !a.Ready() || url == "" {
 		return FootageCut{}
 	}
-	size, ok := Formats[format]
-	if !ok {
+	if _, ok := Formats[format]; !ok {
 		return FootageCut{}
 	}
 	f, err := os.CreateTemp(dir, "footage-*")
@@ -246,24 +236,7 @@ func (a *Assembler) FootageCut(ctx context.Context, url, format string, seconds 
 	if err != nil {
 		return FootageCut{}
 	}
-	w, h := probeShape(ctx, a.ffmpeg, path)
-	return planCut(times, scores, total, seconds, w, h, size)
-}
-
-// probeShape is a video's stored width and height (0, 0 when unread).
-func probeShape(ctx context.Context, ffmpeg, path string) (int, int) {
-	b, _ := runReport(ctx, ffmpeg, path)
-	for _, line := range strings.Split(string(b), "\n") {
-		if !strings.Contains(line, "Video:") {
-			continue
-		}
-		if m := sizeRe.FindStringSubmatch(line); m != nil {
-			w, _ := strconv.Atoi(m[1])
-			h, _ := strconv.Atoi(m[2])
-			return w, h
-		}
-	}
-	return 0, 0
+	return planCut(times, scores, total, seconds)
 }
 
 // rampFilter is the filter that plays a scene's clip at 1x up to at, then speed times faster.
@@ -319,7 +292,6 @@ func (a *Assembler) ClipFrames(ctx context.Context, url string, n int) (frames [
 	}
 	return frames, seconds, cuts, nil
 }
-
 
 // refStill draws a product_scene still on an edit route with the owner's photo as the reference,
 // so the product is the real one. With no edit route usable the photo itself is the still (the

@@ -1016,22 +1016,31 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	for i, s := range req.Scenes {
 		o := outs[i]
 		sp := plan.Scenes[i]
-		// Every scene is fitted, never cropped (owner, 2026-11-19): clips made from frames
-		// already in the ad's shape fill it exactly, and anything else keeps all its content.
-		sc := AdScene{Seconds: o.seconds, AudioURL: o.cache.AudioURL, Speaker: o.cache.Speaker, Fit: true}
+		// Every scene fills the frame (owner, 2026-12-04, frame_fill.go): clips are made from
+		// frames already in the ad's shape, footage is cropped, and a still in another shape is
+		// cropped or made again at the shape. Nothing is fitted over a blurred fill.
+		sc := AdScene{Seconds: o.seconds, AudioURL: o.cache.AudioURL, Speaker: o.cache.Speaker}
 		switch {
 		case o.cache.VideoURL != "":
 			sc.VideoURL = o.cache.VideoURL
 		case sp.Work == WorkFootage:
 			sc.VideoURL = sp.source
 			if plan.Enhanced {
-				// The clip's best moment, filling the frame when its shape is close, sped up towards the cut.
+				// The clip's best moment, sped up towards the cut when there is footage to spare.
 				cut := a.asm.FootageCut(ctx, sp.source, req.Format, o.seconds, dir)
 				sc.StartAt, sc.RampAt, sc.RampSpeed = cut.StartAt, cut.RampAt, cut.RampSpeed
-				sc.Fit = !cut.Cover
 			}
 		default:
 			sc.ImageURL = sp.source
+			if a.frames != nil {
+				name := sceneName(sp) + "-still"
+				if link, usd, err := a.frames.fitShape(ctx, req.TenantID, req.VersionID, name, sp.source, req.Format); err == nil {
+					sc.ImageURL = link
+					cost += usd
+				} else {
+					a.logger.Warn("still not fitted to the ad's shape; it is cropped", zap.String("scene", sp.SceneID), zap.Error(err))
+				}
+			}
 		}
 		scenes[i] = sc
 		for _, w := range o.cache.Words {
@@ -1300,7 +1309,8 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 	case WorkClip:
 		secs := clipSeconds(out.seconds)
 		// The start frame is fitted to the ad's shape first, so every clip comes out that shape.
-		frame, err := a.frames.fit(ctx, req.TenantID, req.VersionID, sceneName(sp)+"-frame", sp.source, req.Format)
+		frame, fitUSD, err := a.frames.fitShape(ctx, req.TenantID, req.VersionID, sceneName(sp)+"-frame", sp.source, req.Format)
+		cost += fitUSD
 		if err != nil {
 			return fmt.Errorf("media: clip scene %s: %w", sp.SceneID, err)
 		}
@@ -1318,7 +1328,8 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 		if err != nil {
 			return fmt.Errorf("media: clip scene %s: %w", sp.SceneID, err)
 		}
-		route, cost = rt.Key, rt.Cost(float64(secs))
+		route = rt.Key
+		cost += rt.Cost(float64(secs))
 	}
 	key, url, _, err := a.files.PutClip(ctx, req.TenantID, req.VersionID+"-"+sceneName(sp), path)
 	if err != nil {

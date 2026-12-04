@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Bengo-Hub/httpware/objectstore"
 	"github.com/google/uuid"
 )
 
@@ -20,10 +21,9 @@ import (
 const (
 	// maxSourceVideoBytes matches httpware's video-sources limit.
 	maxSourceVideoBytes = 1 << 30
-	// uploadLongSide and uploadShortSide bound the delivered picture (1080p either way round);
+	// uploadLongSide bounds the delivered picture's longest edge (1080p either way round);
 	// a smaller video is never scaled up.
-	uploadLongSide  = 1920
-	uploadShortSide = 1080
+	uploadLongSide = 1920
 	// uploadMaxFPS caps the frame rate: a 60 fps phone clip plays smoothly at 30 on every feed
 	// and costs half the bits.
 	uploadMaxFPS = 30
@@ -89,19 +89,23 @@ func (a *Assembler) Transcode(ctx context.Context, tenantID uuid.UUID, versionID
 	if seconds > float64(limit) {
 		return nil, fmt.Errorf("media: the video is %.0f s long; up to %d s can be used", seconds, limit)
 	}
-	w, h, err := a.probeSize(ctx, raw)
-	if err != nil {
+	if _, _, err := a.probeSize(ctx, raw); err != nil {
 		return nil, err
 	}
-	tw, th := fitWithin(w, h)
-	enc := DefaultEncodeProfile().With(encode)
-	out := filepath.Join(dir, "upload.mp4")
-	args := []string{"-i", raw, "-map", "0:v:0", "-map", "0:a:0?",
-		"-vf", fmt.Sprintf("scale=%d:%d:flags=lanczos,setsar=1,format=yuv420p", tw, th), "-fpsmax", strconv.Itoa(uploadMaxFPS)}
-	args = append(args, enc.VideoArgs(tw, th, uploadMaxFPS, a.threads)...)
-	args = append(append(args, enc.AudioArgs()...), "-movflags", "+faststart", out)
-	if err := a.run(ctx, args...); err != nil {
+	// One optimiser for every stored video (owner, 2026-12-04; httpware objectstore.OptimiseVideo):
+	// H.264 and AAC, at most 1920 on the longest edge with the orientation kept, at most 30 fps,
+	// fast start and no metadata. The original stays when the copy is not smaller. The ads'
+	// delivery profile (encode) does not shape uploads.
+	_ = encode
+	res, err := objectstore.OptimiseVideo(ctx, a.ffmpeg, raw, filepath.Join(dir, "upload.mp4"),
+		objectstore.VideoProfile{MaxSide: uploadLongSide, MaxFPS: uploadMaxFPS})
+	if err != nil {
 		return nil, fmt.Errorf("media: encode the video: %w", err)
+	}
+	out := res.Path
+	tw, th, err := a.probeSize(ctx, out)
+	if err != nil {
+		return nil, err
 	}
 	sum, err := fileSHA256(out)
 	if err != nil {
@@ -117,20 +121,6 @@ func (a *Assembler) Transcode(ctx context.Context, tenantID uuid.UUID, versionID
 		}
 	}
 	return &MediaResult{URL: link, Key: key, Bytes: n, Seconds: seconds, Width: tw, Height: th, SHA256: sum}, nil
-}
-
-// fitWithin is the delivered size of a w x h video: within 1080p either way round, the shape
-// kept, both sides even, never larger than the source.
-func fitWithin(w, h int) (int, int) {
-	long, short := uploadLongSide, uploadShortSide
-	scale := 1.0
-	if w >= h {
-		scale = min(1, float64(long)/float64(w), float64(short)/float64(h))
-	} else {
-		scale = min(1, float64(short)/float64(w), float64(long)/float64(h))
-	}
-	tw, th := int(float64(w)*scale), int(float64(h)*scale)
-	return max(2, tw-tw%2), max(2, th-th%2)
 }
 
 var videoSizeRe = regexp.MustCompile(`Video: [^\n]*?(\d{2,5})x(\d{2,5})`)

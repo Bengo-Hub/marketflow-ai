@@ -2,7 +2,6 @@ package media
 
 import (
 	"context"
-	"image"
 	"strings"
 	"testing"
 )
@@ -111,16 +110,15 @@ func TestBestWindowAvoidsCutsAndPrefersMotion(t *testing.T) {
 	}
 }
 
-// A clip with footage to spare is sped up towards the cut; one close to the ad's shape fills it.
-func TestPlanCutRampsAndCovers(t *testing.T) {
-	portrait := image.Pt(1080, 1920)
-	c := planCut(nil, nil, 20, 4, 720, 1280, portrait)
-	if c.RampSpeed <= 1 || c.RampAt <= 0 || c.RampAt >= 4 || !c.Cover {
+// A clip with footage to spare is sped up towards the cut; a short one plays as shot.
+func TestPlanCutRamps(t *testing.T) {
+	c := planCut(nil, nil, 20, 4)
+	if c.RampSpeed <= 1 || c.RampAt <= 0 || c.RampAt >= 4 {
 		t.Fatalf("cut %+v", c)
 	}
-	c = planCut(nil, nil, 4, 4, 1920, 1080, portrait)
-	if c.RampSpeed != 0 || c.Cover {
-		t.Fatalf("short landscape clip %+v", c)
+	c = planCut(nil, nil, 4, 4)
+	if c.RampSpeed != 0 {
+		t.Fatalf("short clip %+v", c)
 	}
 	f := rampFilter("0:v", "ramped", 2.4, 1.5)
 	if !strings.Contains(f, "trim=0:2.400") || !strings.Contains(f, "/1.500") || !strings.HasSuffix(f, "[ramped]") {

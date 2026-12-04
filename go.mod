@@ -7,7 +7,7 @@ replace github.com/Bengo-Hub/shared-auth-client => github.com/Bengo-Hub/auth-cli
 
 require (
 	github.com/Bengo-Hub/cache v0.5.11
-	github.com/Bengo-Hub/httpware v0.23.0
+	github.com/Bengo-Hub/httpware v0.27.1
 	github.com/Bengo-Hub/shared-auth-client v0.4.1
 	github.com/Bengo-Hub/shared-events v0.11.0
 	github.com/Bengo-Hub/shared-ratelimit v0.3.1

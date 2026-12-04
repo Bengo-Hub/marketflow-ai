@@ -4,6 +4,8 @@ github.com/Bengo-Hub/cache v0.5.11 h1:sq4Oc5rnTHozz6mZp699rI/YUVj5zAn80K+czvb9y/
 github.com/Bengo-Hub/cache v0.5.11/go.mod h1:E84NxTCaQD5/Z+9aFlFrg02E+EQaAfYP4UmzxRHgp2A=
 github.com/Bengo-Hub/httpware v0.23.0 h1:5DsMVg04IWa4/KF/eAeNMgX59zkfhRwp5oOtt2LkOHI=
 github.com/Bengo-Hub/httpware v0.23.0/go.mod h1:DVl7z6zy4Zy0HZgDabwexmHrQSya1yFssci2Y40lYcI=
+github.com/Bengo-Hub/httpware v0.27.1 h1:1lBsBJe/d+MlM8aH0EES53SjkX5p+jV7GTcjH132v7w=
+github.com/Bengo-Hub/httpware v0.27.1/go.mod h1:r2DF8OhzHmKSZpnoKVPGxZtjNAWgXBl5SxUqx+xRLtc=
 github.com/Bengo-Hub/shared-events v0.11.0 h1:4ARROvi7hRDIM1iIFRxWVv2cryeOKj68LlbdPrwkN3Q=
 github.com/Bengo-Hub/shared-events v0.11.0/go.mod h1:yL2IdQYZP9ITesXzKL0Bx9yQsLMAUxk8lPnfM5cJ90g=
 github.com/Bengo-Hub/shared-ratelimit v0.3.1 h1:Tz+3QYZgDLzKv6wDQJBA1148Q2390z5MH92Bp5DC5nA=

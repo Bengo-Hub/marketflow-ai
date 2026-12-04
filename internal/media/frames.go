@@ -1,17 +1,10 @@
 package media
 
 import (
-	"context"
-	"fmt"
 	"image"
-	"image/color"
-	"image/draw"
 	"math"
 	"strings"
 	"unicode"
-
-	"github.com/google/uuid"
-	xdraw "golang.org/x/image/draw"
 )
 
 // Start frames (2026-11-19 audit, finding 4). Every scene that is not the presenter starts from
@@ -253,51 +246,8 @@ func aspectClose(w, h int, size image.Point) bool {
 	return math.Abs(a-b)/b < 0.02
 }
 
-// FitFrame places the whole image in the format over a blurred, darkened fill of itself: nothing
-// is cropped, and every clip made from it comes out in the ad's shape.
-func FitFrame(src image.Image, size image.Point) *image.RGBA {
-	canvas := image.NewRGBA(image.Rect(0, 0, size.X, size.Y))
-	// The fill: the image covering the frame at a sixteenth of the size, scaled back up (a cheap
-	// blur), then darkened so the fitted picture stands out.
-	small := image.NewRGBA(image.Rect(0, 0, max(1, size.X/16), max(1, size.Y/16)))
-	cover(small, src)
-	xdraw.ApproxBiLinear.Scale(canvas, canvas.Bounds(), small, small.Bounds(), draw.Src, nil)
-	draw.Draw(canvas, canvas.Bounds(), image.NewUniform(color.RGBA{0, 0, 0, 0x50}), image.Point{}, draw.Over)
-	sb := src.Bounds()
-	scale := math.Min(float64(size.X)/float64(sb.Dx()), float64(size.Y)/float64(sb.Dy()))
-	w, h := int(float64(sb.Dx())*scale), int(float64(sb.Dy())*scale)
-	x0, y0 := (size.X-w)/2, (size.Y-h)/2
-	xdraw.CatmullRom.Scale(canvas, image.Rect(x0, y0, x0+w, y0+h), src, sb, draw.Over, nil)
-	return canvas
-}
-
 // frameFitter stores start frames fitted to the ad's format.
 type frameFitter struct {
 	store Store
 	posts *Posters
-}
-
-// fit returns a link to the scene's start frame in the format's shape: the link itself when the
-// picture already has that shape, else a fitted copy stored with the version's stills.
-func (f *frameFitter) fit(ctx context.Context, tenantID uuid.UUID, versionID, name, link, format string) (string, error) {
-	size, ok := Formats[format]
-	if !ok || f == nil || f.store == nil || f.posts == nil {
-		return link, nil
-	}
-	img, err := f.posts.download(ctx, link)
-	if err != nil {
-		return "", fmt.Errorf("media: start frame: %w", err)
-	}
-	if b := img.Bounds(); aspectClose(b.Dx(), b.Dy(), size) {
-		return link, nil
-	}
-	data, err := EncodeJPEG(FitFrame(img, size))
-	if err != nil {
-		return "", err
-	}
-	_, url, err := f.store.PutPoster(ctx, tenantID, versionID+"-"+name, data)
-	if err != nil {
-		return "", fmt.Errorf("media: store start frame: %w", err)
-	}
-	return url, nil
 }

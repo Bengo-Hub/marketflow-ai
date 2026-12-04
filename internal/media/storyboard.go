@@ -654,7 +654,7 @@ func (s *Storyboards) ComposeEndCardPreview(ctx context.Context, req EndCardPrev
 	if err != nil {
 		return nil, err
 	}
-	img := FitFrame(scene, layer.Bounds().Size())
+	img := CoverFrame(scene, layer.Bounds().Size())
 	draw.Draw(img, img.Bounds(), layer, image.Point{}, draw.Over)
 	data, err := EncodeJPEG(img)
 	if err != nil {

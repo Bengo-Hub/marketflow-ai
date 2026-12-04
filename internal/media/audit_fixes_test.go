@@ -98,7 +98,8 @@ func TestLandscapeSizesEverywhere(t *testing.T) {
 	}
 }
 
-func TestFitFrameKeepsTheWholePicture(t *testing.T) {
+// Owner 2026-12-04: no blurred side bars. A picture in another shape fills the whole frame.
+func TestCoverFrameFillsWithoutBars(t *testing.T) {
 	src := image.NewRGBA(image.Rect(0, 0, 300, 600)) // portrait, bright red
 	for y := 0; y < 600; y++ {
 		for x := 0; x < 300; x++ {
@@ -106,20 +107,21 @@ func TestFitFrameKeepsTheWholePicture(t *testing.T) {
 		}
 	}
 	size := Formats["1920x1080"]
-	out := FitFrame(src, size)
+	out := CoverFrame(src, size)
 	if out.Bounds().Dx() != 1920 || out.Bounds().Dy() != 1080 {
 		t.Fatalf("size %v", out.Bounds())
 	}
-	// The picture is fitted by height, so its top and bottom rows are in the frame, centred.
-	if c := out.RGBAAt(960, 2); c.R < 200 {
-		t.Fatalf("top of the picture cropped: %v", c)
+	for _, p := range []image.Point{{20, 540}, {1900, 540}, {960, 2}, {960, 1077}} {
+		if c := out.RGBAAt(p.X, p.Y); c.R < 200 || c.G > 40 {
+			t.Fatalf("frame not filled by the picture at %v: %v", p, c)
+		}
 	}
-	if c := out.RGBAAt(960, 1077); c.R < 200 {
-		t.Fatalf("bottom of the picture cropped: %v", c)
+	// A portrait picture in a landscape ad keeps a quarter if cropped: a frame is made instead.
+	if s := cropShare(300, 600, size); s >= cropKeep {
+		t.Fatalf("crop share %.2f", s)
 	}
-	// The sides are the darkened fill.
-	if c := out.RGBAAt(20, 540); c.R > 230 {
-		t.Fatalf("side is not the darkened fill: %v", c)
+	if s := cropShare(1080, 1350, Formats["1080x1080"]); s < cropKeep {
+		t.Fatalf("a 4:5 picture in a square ad should be cropped, share %.2f", s)
 	}
 	if !aspectClose(1920, 1080, size) || aspectClose(1080, 1920, size) {
 		t.Fatal("aspectClose")

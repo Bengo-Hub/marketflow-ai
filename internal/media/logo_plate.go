@@ -294,7 +294,7 @@ func WatermarkCorner(frames []image.Image, format string, logo image.Image) stri
 		if f == nil {
 			continue
 		}
-		canvas := FitFrame(f, size)
+		canvas := CoverFrame(f, size)
 		bl, okL := busyness(canvas, left)
 		br, okR := busyness(canvas, right)
 		if okL && okR {

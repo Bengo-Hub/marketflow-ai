@@ -11,20 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestFitWithinKeepsShapeAndNeverUpscales(t *testing.T) {
-	for _, c := range []struct{ w, h, tw, th int }{
-		{3840, 2160, 1920, 1080}, // 4K landscape to 1080p
-		{2160, 3840, 1080, 1920}, // 4K portrait
-		{1280, 720, 1280, 720},   // smaller: kept
-		{1440, 1440, 1080, 1080}, // square: the short side bounds it
-		{1081, 1921, 1080, 1918}, // odd sizes come out even
-	} {
-		if tw, th := fitWithin(c.w, c.h); tw != c.tw || th != c.th {
-			t.Errorf("fitWithin(%d,%d) = %dx%d, want %dx%d", c.w, c.h, tw, th, c.tw, c.th)
-		}
-	}
-}
-
 // deletingStore records the deleted original.
 type deletingStore struct {
 	fileStore
