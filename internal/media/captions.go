@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"strings"
 
@@ -93,15 +94,33 @@ const (
 
 // ComposeCaption draws one spoken-word caption on a transparent canvas of the format:
 // bold white text with a black outline, at most 2 lines, centred low in the safe band.
+//
+// Captions sit at the bottom left on a translucent dark box, the way YouTube shows its own
+// captions (owner, 2026-12-05): centred outlined words read as a title over the picture, and the
+// box keeps them readable over any scene.
 func ComposeCaption(format, text string) (*image.RGBA, error) {
-	return composeText(format, text, captionBottomY, false, captionDivisor)
+	return composeTextStyled(format, text, captionBottomY, false, captionDivisor, captionBoxStyle)
 }
+
+// textStyle is how a text overlay is laid out: centred with an outline, or left with a box.
+type textStyle struct {
+	left bool
+	box  bool
+}
+
+var (
+	centredOutline  = textStyle{}
+	captionBoxStyle = textStyle{left: true, box: true}
+)
+
+// captionBoxAlpha is the box's opacity (YouTube's default caption window is about 75% black).
+const captionBoxAlpha = 0xBF
 
 // ComposeSceneCaption draws a scene's on-screen caption (the script's caption field) in the same
 // style, a little smaller, in the lower third just above the spoken words, so it covers neither
 // them nor a presenter's face.
 func ComposeSceneCaption(format, text string) (*image.RGBA, error) {
-	return composeText(format, text, introBottom, false, sceneCaptionDivisor)
+	return composeTextStyled(format, text, introBottom, false, sceneCaptionDivisor, captionBoxStyle)
 }
 
 // noteTop places the AI disclosure between the spoken captions (which end at captionBottomY) and
@@ -116,6 +135,11 @@ func ComposeNote(format, text string) (*image.RGBA, error) {
 
 // composeText draws text at width/divisor points, shrinking to fit two lines in the safe band.
 func composeText(format, text string, y float64, fromTop bool, divisor float64) (*image.RGBA, error) {
+	return composeTextStyled(format, text, y, fromTop, divisor, centredOutline)
+}
+
+// composeTextStyled is composeText in a given style.
+func composeTextStyled(format, text string, y float64, fromTop bool, divisor float64, st textStyle) (*image.RGBA, error) {
 	size, ok := Formats[format]
 	if !ok {
 		return nil, fmt.Errorf("media: unknown format %q", format)
@@ -158,9 +182,29 @@ func composeText(format, text string, y float64, fromTop bool, divisor float64) 
 	outline := max(2, int(fontSize*0.09))
 	black := image.NewUniform(color.Black)
 	white := image.NewUniform(color.White)
+	leftX := (W - maxW) / 2
+	if st.box {
+		// One box per line, hugging its words, like a caption window.
+		padX, padY := int(fontSize*0.35), int(fontSize*0.12)
+		box := image.NewUniform(color.NRGBA{R: 8, G: 8, B: 8, A: captionBoxAlpha})
+		for i, l := range lines {
+			tw := font.MeasureString(fc, l).Ceil()
+			x0 := (W - tw) / 2
+			if st.left {
+				x0 = leftX
+			}
+			r := image.Rect(x0-padX, top+lineH*i-padY, x0+tw+padX, top+lineH*(i+1)+padY).Intersect(canvas.Bounds())
+			draw.Draw(canvas, r, box, image.Point{}, draw.Over)
+		}
+		outline = 0 // the box carries the contrast
+	}
 	for i, l := range lines {
 		tw := font.MeasureString(fc, l).Ceil()
-		base := fixed.P((W-tw)/2, top+lineH*(i+1)-int(fontSize*0.25))
+		x := (W - tw) / 2
+		if st.left {
+			x = leftX
+		}
+		base := fixed.P(x, top+lineH*(i+1)-int(fontSize*0.25))
 		// The outline: the line drawn in black around a ring, then white on top.
 		for dy := -outline; dy <= outline; dy++ {
 			for dx := -outline; dx <= outline; dx++ {

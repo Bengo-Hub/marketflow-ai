@@ -60,7 +60,8 @@ func TestCaptionLines(t *testing.T) {
 	}
 }
 
-// Captions are white with a black outline, at most two lines, inside the 9:16 safe band and low
+// Captions are white on a dark box (spoken and scene captions, at the left) or with a black
+// outline (intro and AI note), at most two lines, inside the 9:16 safe band and low
 // in it (J7: never over a presenter's face): spoken words end at 72% of the height, a scene
 // caption sits just above them in the lower third, and neither reaches above 45%.
 func TestCaptionsStayInTheSafeBand(t *testing.T) {
@@ -277,4 +278,24 @@ func abs(v int) int {
 		return -v
 	}
 	return v
+}
+
+// Spoken captions start at the safe band's left edge, YouTube style, not centred.
+func TestCaptionsSitAtTheLeft(t *testing.T) {
+	img, err := ComposeCaption("1080x1920", "Hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	minX := img.Bounds().Dx()
+	b := img.Bounds()
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			if img.RGBAAt(x, y).A != 0 && x < minX {
+				minX = x
+			}
+		}
+	}
+	if minX > 1080/6 {
+		t.Fatalf("a short caption starts at x=%d; want it at the left edge of the safe band (%d)", minX, 1080/6)
+	}
 }

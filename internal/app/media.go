@@ -201,10 +201,10 @@ func mediaPolicySource(resolver *providers.Resolver) media.PolicySource {
 var defaultReviewTargets = []llm.Target{
 	// Groq's Llama 4 Scout was retired (404, 2026-11-24) and Groq lists no vision model now. An
 	// older Gemini Flash is a separate capacity pool when the newest one answers 503 "high demand".
-	{Provider: "gemini", Model: "gemini-3.8-flash", MaxTokens: 600},
-	{Provider: "gemini", Model: "gemini-3.7-flash", MaxTokens: 600},
-	{Provider: "openrouter", Model: "google/gemma-4-31b-it:free", MaxTokens: 600},
-	{Provider: "anthropic", Model: "claude-haiku-4-5", MaxTokens: 600},
+	{Provider: "gemini", Model: "gemini-3.8-flash", MaxTokens: 1500},
+	{Provider: "gemini", Model: "gemini-3.7-flash", MaxTokens: 1500},
+	{Provider: "openrouter", Model: "google/gemma-4-31b-it:free", MaxTokens: 1500},
+	{Provider: "anthropic", Model: "claude-haiku-5-5", MaxTokens: 1500},
 }
 
 // reviewTargets are the configured targets, then every default not already listed, so a free tier
@@ -258,8 +258,10 @@ func mediaReviewer(resolver *providers.Resolver, router *llm.Router) *media.Revi
 		// Standard, not Nano: a call carrying images needs more than Nano's 10 s per target and
 		// 20 s in all (gemini-3.8-flash timed out there, 2026-11-24).
 		resp, c, err := router.CompleteOn(ctx, llm.Standard, targets, ai.ChatRequest{
-			Messages:    []ai.Message{{Role: "system", Content: system}, {Role: "user", Content: user, Images: images}},
-			Temperature: 0.1, MaxTokens: 600,
+			Messages: []ai.Message{{Role: "system", Content: system}, {Role: "user", Content: user, Images: images}},
+			// 1500 and a JSON object reply: at 600 a verdict listing several issues was cut before its
+			// closing brace, every review read as "no JSON" and was skipped (2026-12-04 posters).
+			Temperature: 0.1, MaxTokens: 1500, ResponseFormat: ai.JSONObject,
 		})
 		if err != nil {
 			return "", "", 0, err
