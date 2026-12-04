@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestRouteModelsFromSettings(t *testing.T) {
 	}, fixtureFal, nil)
 	want := RouteModels{PosterPremium: "fal-ai/nano-banana-pro-2", VideoStandard: "fal-ai/minimax/hailuo-2.4-fast/standard/image-to-video",
 		VoiceFalPremium: "elevenlabs/tts/eleven-v5", VoicePremium: "eleven_v5", TimingsViaScribe: true}
-	if m != want {
+	if !reflect.DeepEqual(m, want) {
 		t.Fatalf("got %+v\nwant %+v", m, want)
 	}
 
@@ -71,7 +72,7 @@ func TestRouteModelsFromSettings(t *testing.T) {
 	if m.PosterStandard != "bytedance/seedream/v9/edit" || m.TimingsViaScribe {
 		t.Fatalf("unknown list: %+v", m)
 	}
-	if m := RouteModelsFromSettings(nil, nil, nil); m != (RouteModels{}) {
+	if m := RouteModelsFromSettings(nil, nil, nil); !reflect.DeepEqual(m, RouteModels{}) {
 		t.Fatalf("no settings keeps every default: %+v", m)
 	}
 }

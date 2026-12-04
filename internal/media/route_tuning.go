@@ -83,6 +83,9 @@ func parseRouteTuning(settings map[string]string, logger *zap.Logger) map[string
 			out[route] = t
 		}
 	}
+	if len(out) == 0 {
+		return nil // nothing configured: a RouteModels with no tuning stays the zero value
+	}
 	return out
 }
 
