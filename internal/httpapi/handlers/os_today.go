@@ -22,6 +22,7 @@ type todayPromptsRequest struct {
 	Offerings    []team.TodayOffering `json:"offerings"`
 	MarketFacts  []string             `json:"market_facts"`
 	Language     string               `json:"language"`
+	Place        string               `json:"place"`
 }
 
 // TodayPrompts handles POST /api/v1/internal/os/today-prompts (S2S): the Marketing Manager, the
@@ -47,7 +48,7 @@ func (h *OSHandler) TodayPrompts(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := h.runtime.TodayPrompts(r.Context(), team.TodayRequest{
 		TenantID: tenantID, Date: req.Date, Count: req.Count, ModelClass: req.ModelClass, Shared: req.Shared,
-		BusinessType: req.BusinessType, Offerings: req.Offerings, MarketFacts: req.MarketFacts, Language: req.Language,
+		BusinessType: req.BusinessType, Offerings: req.Offerings, MarketFacts: req.MarketFacts, Language: req.Language, Place: req.Place,
 	})
 	if err != nil {
 		h.logger.Warn("today's ideas not written", zap.String("tenant_id", req.TenantID), zap.Error(err))

@@ -52,7 +52,7 @@ func ideasJSON(list ...TodayPrompt) string {
 	return string(b)
 }
 
-var longPrompt = "Make a 20 second vertical video ad for Tech Explorers for parents in Nairobi whose children are at home for the school holiday, open on a child bored at home, show them building a game, and end with Book a seat on WhatsApp."
+var longPrompt = "Make a 20 second vertical video ad for Tech Explorers for parents whose children are at home for the school holiday, open on a child bored at home, show them building a game, and end with Book a seat on WhatsApp."
 
 func TestCleanTodayIdeas(t *testing.T) {
 	allowed := []string{"Tech Explorers: Digital Creativity & Coding (Ages 6-10)", "POS System"}
@@ -108,6 +108,26 @@ func TestTodayPromptsOneCallWithSeasonAndOfferings(t *testing.T) {
 		if !strings.Contains(user, want) {
 			t.Errorf("facts miss %q", want)
 		}
+	}
+}
+
+func TestTodayPromptsNameOnlyTheBusinessesOwnTown(t *testing.T) {
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(sys, u string) string {
+		if !strings.Contains(u, "PLACE (the business's own town): Kisumu") || !strings.Contains(sys, "only if it is PLACE") {
+			t.Errorf("the town rule or PLACE is missing")
+		}
+		return ideasJSON(
+			idea("Nairobi", "video", "Shea Butter Body Lotion", "wrong town", strings.Replace(longPrompt, "for parents", "for parents in Nairobi", 1)),
+			idea("Kisumu", "poster", "Shea Butter Body Lotion", "own town", strings.Replace(longPrompt, "for parents", "for parents in Kisumu", 1)),
+		)
+	}, nil)
+	res, err := r.TodayPrompts(context.Background(), TodayRequest{TenantID: uuid.New(), Date: "2026-12-04", Count: 3, Place: "Kisumu",
+		Offerings: []TodayOffering{{Name: "Shea Butter Body Lotion"}}})
+	if err != nil || len(res.Prompts) != 1 || res.Prompts[0].Title != "Kisumu" {
+		t.Fatalf("got %+v, %v; want only the Kisumu idea", res, err)
+	}
+	if namesNoOtherTown("Parents in Nairobi CBD", "") || !namesNoOtherTown("Meeting room at Kisumu hub", "Kisumu") || !namesNoOtherTown("a numeric meridian", "") {
+		t.Error("town check wrong")
 	}
 }
 
