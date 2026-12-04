@@ -8,12 +8,15 @@
 package llm
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/bengobox/marketflow-ai/internal/costledger"
 )
 
 // Class is a model tier picked by task, not by provider.
@@ -95,6 +98,67 @@ type Policy struct {
 	// script's Strategist step), under the target's own timeout, so a slow provider cannot eat the
 	// budget of the step after it. Stored entries merge over the code defaults (StepTimeout).
 	StepTimeouts map[string]int `json:"step_timeouts_seconds,omitempty"`
+	// FreeTurnClass is the dearest class a free turn (inside a tenant's free daily allowance,
+	// WithFreeTurn) may use: a call asking for a dearer class runs on this one instead (owner,
+	// 2026-12-04: free turns prefer the cheaper models). "" keeps the default, standard; "off"
+	// lets free turns use any class.
+	FreeTurnClass string `json:"free_turn_class,omitempty"`
+}
+
+// FreeTurnOff turns the free turn cap off (Policy.FreeTurnClass).
+const FreeTurnOff = "off"
+
+// freeTurnCap is the dearest class a free turn may use, or "" when there is no cap.
+func (p Policy) freeTurnCap() Class {
+	switch p.FreeTurnClass {
+	case FreeTurnOff:
+		return ""
+	case "":
+		return Standard
+	}
+	if c, err := ParseClass(p.FreeTurnClass); err == nil {
+		return c
+	}
+	return Standard
+}
+
+// capFreeTurn is the class a call on ctx runs on: class itself, or the free turn cap when the
+// call is a free turn and class is dearer.
+func (p Policy) capFreeTurn(ctx context.Context, class Class) Class {
+	if !IsFreeTurn(ctx) {
+		return class
+	}
+	limit := p.freeTurnCap()
+	if limit == "" || classRank(class) <= classRank(limit) {
+		return class
+	}
+	return limit
+}
+
+func classRank(c Class) int {
+	for i, k := range Classes {
+		if k == c {
+			return i
+		}
+	}
+	return len(Classes)
+}
+
+type freeTurnKey struct{}
+
+// WithFreeTurn marks the calls made with ctx as a free turn (the tenant pays nothing for it).
+func WithFreeTurn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freeTurnKey{}, true)
+}
+
+// IsFreeTurn reports a context marked with WithFreeTurn, or whose cost scope names a free kind
+// of use (costledger.SetKind with chat_free or help_free), so one call both prices and caps.
+func IsFreeTurn(ctx context.Context) bool {
+	if v, _ := ctx.Value(freeTurnKey{}).(bool); v {
+		return true
+	}
+	_, kind := costledger.Of(ctx)
+	return costledger.IsFree(kind)
 }
 
 // StepTimeout is the per-call cap of a named step: the policy's value, else fallback.
@@ -250,6 +314,10 @@ func ParsePolicy(raw string, base Policy) (Policy, error) {
 	}
 	if stored.Decide.MonthlyUSDCeiling > 0 {
 		out.Decide.MonthlyUSDCeiling = stored.Decide.MonthlyUSDCeiling
+	}
+	out.FreeTurnClass = base.FreeTurnClass
+	if stored.FreeTurnClass != "" {
+		out.FreeTurnClass = stored.FreeTurnClass
 	}
 	if len(base.StepTimeouts)+len(stored.StepTimeouts) > 0 {
 		out.StepTimeouts = make(map[string]int, len(base.StepTimeouts)+len(stored.StepTimeouts))

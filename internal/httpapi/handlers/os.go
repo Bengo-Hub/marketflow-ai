@@ -16,6 +16,7 @@ import (
 	authclient "github.com/Bengo-Hub/shared-auth-client"
 	"github.com/bengobox/marketflow-ai/internal/agent"
 	"github.com/bengobox/marketflow-ai/internal/agent/tools"
+	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
 	"github.com/bengobox/marketflow-ai/internal/library"
 	"github.com/bengobox/marketflow-ai/internal/llm"
@@ -36,9 +37,11 @@ import (
 type OSHandler struct {
 	// chatFree, when set, lets Vera's own answers use the free chat allowance (WithChatAllowance).
 	chatFree *chatAllowance
+	// costs records media provider costs per tenant (WithCostLedger); nil records nothing.
+	costs *costledger.Ledger
 	// router serves small drafting calls (agent_draft.go); nil turns them off.
-	router  *llm.Router
-	runtime *team.Runtime
+	router   *llm.Router
+	runtime  *team.Runtime
 	opt      *promptopt.Optimizer
 	lib      *library.Library
 	source   team.ContextSource
@@ -106,6 +109,15 @@ func SetTenantSlugResolver(fn func(ctx context.Context, slug string) (uuid.UUID,
 // X-Tenant-ID must match their token; only privileged callers may name
 // another tenant in the header.
 func tenantFromAuth(r *http.Request) (uuid.UUID, int, string) {
+	id, status, msg := tenantFromClaims(r)
+	// The tenant found here is the one this request's AI cost is recorded against (costledger).
+	if status == 0 {
+		costledger.SetTenant(r.Context(), id)
+	}
+	return id, status, msg
+}
+
+func tenantFromClaims(r *http.Request) (uuid.UUID, int, string) {
 	header := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
 	claims, ok := authclient.ClaimsFromContext(r.Context())
 	if !ok {
@@ -191,7 +203,7 @@ type askSink interface {
 
 type jsonSink struct{ w http.ResponseWriter }
 
-func (jsonSink) progress(team.Progress)        {}
+func (jsonSink) progress(team.Progress) {}
 func (s jsonSink) fail(status int, msg string) {
 	if status == http.StatusPaymentRequired {
 		writeCreditsExhausted(s.w, msg)
@@ -199,7 +211,7 @@ func (s jsonSink) fail(status int, msg string) {
 	}
 	writeError(s.w, status, msg)
 }
-func (s jsonSink) done(out askResponse)        { writeJSON(s.w, http.StatusOK, out) }
+func (s jsonSink) done(out askResponse) { writeJSON(s.w, http.StatusOK, out) }
 
 // sseSink streams progress so the console can say who is working on what.
 // Headers go out when it is created, so errors after that are events, not
@@ -249,9 +261,9 @@ func (s *sseSink) done(out askResponse) {
 }
 
 type askResponse struct {
-	RunID          string       `json:"run_id"`
-	Result         *team.Result `json:"result"`
-	Answer         string       `json:"answer,omitempty"`
+	RunID  string       `json:"run_id"`
+	Result *team.Result `json:"result"`
+	Answer string       `json:"answer,omitempty"`
 	// AnswerReviewNotes are the marketing-law notes on Answer (advice only, rag.ChatResult).
 	AnswerReviewNotes []string `json:"answer_review_notes,omitempty"`
 	CreditsCharged    int      `json:"credits_charged"`
@@ -310,6 +322,7 @@ func (h *OSHandler) Ask(w http.ResponseWriter, r *http.Request) {
 	// 2026-12-01). The route is known only after the request is read, so the turn is not charged
 	// up front: team work is charged just before it starts (BeforeWork), and Vera's answer counts
 	// against the allowance. Only a business with no allowance left and no credits is stopped here.
+	costledger.SetKind(r.Context(), costledger.KindTeam)
 	if h.chatFree != nil {
 		if !h.chatFree.left(r.Context(), tenantID) && h.balance(r.Context(), tenantID) == 0 {
 			writeCreditsExhausted(w, "")
@@ -379,6 +392,10 @@ func (h *OSHandler) askSinkFor(w http.ResponseWriter, r *http.Request, req askRe
 // (Ask) and the WhatsApp assistant (WhatsAppAsk) share it, so a turn behaves the same on both.
 // turnKey is the credit spend to refund when nothing was produced ("" when nothing was charged).
 func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.UUID, req askRequest, runID, turnKey string, sink askSink) {
+	// Every turn's model calls are costed to the tenant (a WhatsApp turn has no request scope).
+	if id, _ := costledger.Of(ctx); id != tenantID {
+		ctx = costledger.With(ctx, tenantID, costledger.KindTeam)
+	}
 	if h.teamTurn(ctx, r, tenantID, req, runID, turnKey, sink) {
 		return
 	}
@@ -427,6 +444,9 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 	if sid != uuid.Nil {
 		out.SessionID = sid.String()
 	}
+	if res.Route != team.RouteChat {
+		costledger.CountUnit(ctx) // a team turn; Vera's own answer is counted as a chat turn below
+	}
 	if res.Route == team.RouteChat && h.pipeline != nil {
 		// Vera answers herself, with the conversation so far, when no specialist is needed.
 		sink.progress(team.Progress{Stage: "answering", Member: "manager", Label: "Looking up the answer"})
@@ -434,6 +454,14 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 		if chatSID == uuid.Nil {
 			chatSID = uuid.New()
 		}
+		// Vera's own answer is a chat turn: free use (and the cheaper models) while the free
+		// allowance lasts, as on the chat page.
+		if req.deferredCharge && h.chatFree != nil && h.chatFree.left(ctx, tenantID) {
+			costledger.SetKind(ctx, costledger.KindChatFree)
+		} else {
+			costledger.SetKind(ctx, costledger.KindChatPaid)
+		}
+		costledger.CountUnit(ctx)
 		chat, err := h.pipeline.Chat(ctx, rag.ChatInput{TenantID: tenantID, SessionID: chatSID, Question: req.Text,
 			History: history, BusinessType: h.chatBusinessType(ctx, tenantID)})
 		if err != nil {
@@ -591,10 +619,10 @@ func (h *OSHandler) Team(w http.ResponseWriter, r *http.Request) {
 }
 
 type agentRunRequest struct {
-	RunID         string         `json:"run_id"`
-	TenantID      string         `json:"tenant_id"`
-	SystemPrompt  string         `json:"system_prompt"`
-	AllowedTools  []string       `json:"allowed_tools"`
+	RunID        string   `json:"run_id"`
+	TenantID     string   `json:"tenant_id"`
+	SystemPrompt string   `json:"system_prompt"`
+	AllowedTools []string `json:"allowed_tools"`
 	// NoTools asks for a plain completion with no tools (ticketing's summaries and reply drafts).
 	// An empty allowed_tools still means the read-only knowledge tools.
 	NoTools       bool           `json:"no_tools"`

@@ -92,6 +92,8 @@ type Router struct {
 	loadedAt time.Time
 	br       *breaker.Set // one breaker per provider and model
 	nowFn    func() time.Time
+	// onCall receives every finished call (the per-tenant cost ledger); nil records nothing.
+	onCall func(ctx context.Context, c Call)
 }
 
 // Config configures a Router.
@@ -100,6 +102,8 @@ type Config struct {
 	Policy    PolicySource // optional; nil uses the defaults only
 	Defaults  Policy
 	Logger    *zap.Logger
+	// OnCall, when set, receives every finished call with its context (costledger).
+	OnCall func(ctx context.Context, c Call)
 }
 
 // NewRouter builds a router.
@@ -116,6 +120,7 @@ func NewRouter(cfg Config) *Router {
 		logger:    logger.Named("llm.router"),
 		br:        breaker.New(breakerFailures, breakerCooldown, authCooldown),
 		nowFn:     time.Now,
+		onCall:    cfg.OnCall,
 	}
 	r.br.Now = func() time.Time { return r.nowFn() } // one clock, replaceable in tests
 	return r
@@ -151,7 +156,7 @@ func (r *Router) Policy(ctx context.Context) Policy {
 func (r *Router) usable(ctx context.Context, class Class, req ai.ChatRequest) []resolvedTarget {
 	var out []resolvedTarget
 	policy := r.Policy(ctx)
-	for _, t := range r.order(policy.Classes[class]) {
+	for _, t := range r.order(policy.Classes[policy.capFreeTurn(ctx, class)]) {
 		p, ok := r.resolve(ctx, t)
 		if !ok || (t.Provider == "anthropic" && len(req.Tools) > 0) {
 			// Tool loops stay on OpenAI-compatible providers: a Claude tool turn would
@@ -257,6 +262,7 @@ func (r *Router) complete(ctx context.Context, class Class, targets []resolvedTa
 		metricCalls.WithLabelValues(string(class), t.Provider, call.Model, "ok").Inc()
 		observe(call)
 		MeterFrom(ctx).Add(call)
+		r.record(ctx, call)
 		return resp, call, nil
 	}
 	if lastErr == nil {
@@ -305,7 +311,24 @@ func (r *Router) Stream(ctx context.Context, class Class, req ai.ChatRequest) (<
 		metricCalls.WithLabelValues(string(class), t.Provider, model, "ok").Inc()
 		call := Call{Class: class, Provider: t.Provider, Model: model, Paid: paidTarget(t)}
 		MeterFrom(ctx).Add(call)
-		return relay(first, ch, cancel), call, nil
+		// Streams carry no usage, so the cost ledger gets an estimate when the stream ends:
+		// about four characters a token, prompt and reply (owner, 2026-12-04: every call costed).
+		promptChars := 0
+		for _, m := range req.Messages {
+			promptChars += len(m.Content)
+		}
+		started := r.nowFn()
+		return relayCounted(first, ch, cancel, func(replyChars int) {
+			if r.onCall == nil {
+				return
+			}
+			est := call
+			est.Usage = ai.Usage{PromptTokens: promptChars / 4, CompletionTokens: replyChars / 4}
+			est.Usage.TotalTokens = est.Usage.PromptTokens + est.Usage.CompletionTokens
+			est.CostUSD = EstimateUSD(t, est.Usage)
+			est.LatencyMs = r.nowFn().Sub(started).Milliseconds()
+			r.onCall(ctx, est)
+		}), call, nil
 	}
 	if lastErr == nil {
 		lastErr = ctx.Err()
@@ -357,8 +380,20 @@ func (r *Router) openStream(ctx context.Context, rt resolvedTarget, req ai.ChatR
 // relay hands the caller the first delta and the rest of the stream, and
 // releases the attempt context when the stream ends.
 func relay(first ai.StreamDelta, src <-chan ai.StreamDelta, done context.CancelFunc) <-chan ai.StreamDelta {
+	return relayCounted(first, src, done, nil)
+}
+
+// relayCounted is relay that reports the characters streamed when the stream ends (ended may
+// be nil).
+func relayCounted(first ai.StreamDelta, src <-chan ai.StreamDelta, done context.CancelFunc, ended func(chars int)) <-chan ai.StreamDelta {
 	out := make(chan ai.StreamDelta, 100)
 	go func() {
+		chars := len(first.Content)
+		defer func() {
+			if ended != nil {
+				ended(chars)
+			}
+		}()
 		defer done()
 		defer close(out)
 		out <- first
@@ -366,6 +401,7 @@ func relay(first ai.StreamDelta, src <-chan ai.StreamDelta, done context.CancelF
 			return
 		}
 		for d := range src {
+			chars += len(d.Content)
 			out <- d
 		}
 	}()

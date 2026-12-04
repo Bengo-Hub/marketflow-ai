@@ -39,6 +39,9 @@ type AppConfig struct {
 	// FXCacheTTL is how long treasury's rate is reused before it is read again; the last good
 	// rate is kept with no expiry for outages.
 	FXCacheTTL time.Duration `env:"MF_FX_CACHE_TTL" envDefault:"6h"`
+	// CostFlushEvery is how often finished days of per-tenant AI cost are sent to
+	// subscriptions-api (costledger.Run); failed runs back off up to six hours.
+	CostFlushEvery time.Duration `env:"MF_COST_FLUSH_EVERY" envDefault:"15m"`
 	// FXDefaultKESPerUSD is the configured last resort when treasury has never answered. It
 	// replaces the output registry's own fx_rate, which is no longer a source of rates.
 	FXDefaultKESPerUSD float64 `env:"MF_FX_DEFAULT_KES_PER_USD" envDefault:"129"`

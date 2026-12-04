@@ -16,6 +16,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/chatallowance"
 	"github.com/bengobox/marketflow-ai/internal/compliance"
+	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
 	"github.com/bengobox/marketflow-ai/internal/llm"
 	"github.com/bengobox/marketflow-ai/internal/rag"
@@ -37,6 +38,8 @@ type ChatHandler struct {
 	allowance *chatallowance.Allowance
 	// planTurns is the business's free chat turns a day from its plan (nil or 0: the default).
 	planTurns func(ctx context.Context, tenantID uuid.UUID) int
+	// freeBudget is the tenant's free-use budget this month (free_budget.go); nil keeps none.
+	freeBudget func(ctx context.Context, tenantID uuid.UUID) (FreeBudget, bool)
 	// kesPerUSD is the platform rate for showing KES values in USD (usage card).
 	kesPerUSD func(ctx context.Context) (float64, bool)
 	// tenantType reads the tenant's own business type and whether the owner chose it (cached
@@ -63,10 +66,7 @@ func (h *ChatHandler) turnIsFree(ctx context.Context, tenantID uuid.UUID) bool {
 	if h.allowance == nil {
 		return false
 	}
-	free := 0
-	if h.planTurns != nil {
-		free = h.planTurns(ctx, tenantID)
-	}
+	free := h.freeTurns(ctx, tenantID)
 	return !h.allowance.NeedsCreditFor(ctx, tenantID, time.Now(), free)
 }
 
@@ -76,10 +76,7 @@ func (h *ChatHandler) FreeTurnLeft(ctx context.Context, tenantID uuid.UUID) bool
 	if h.allowance == nil {
 		return false
 	}
-	free := 0
-	if h.planTurns != nil {
-		free = h.planTurns(ctx, tenantID)
-	}
+	free := h.freeTurns(ctx, tenantID)
 	return h.allowance.Status(ctx, tenantID, time.Now(), free).HasFreeTurn()
 }
 
@@ -174,6 +171,14 @@ func (h *ChatHandler) chargeMessage(w http.ResponseWriter, r *http.Request, tena
 	if !billable {
 		return "", true
 	}
+	// The turn's model calls are costed to this tenant, as free use while the free allowance
+	// lasts (which also keeps them on the cheaper models, llm.Policy.FreeTurnClass).
+	costledger.SetTenant(r.Context(), tenantID)
+	costledger.SetKind(r.Context(), costledger.KindChatPaid)
+	if h.FreeTurnLeft(r.Context(), tenantID) {
+		costledger.SetKind(r.Context(), costledger.KindChatFree)
+	}
+	costledger.CountUnit(r.Context())
 	// The turn is counted first, whatever happens next, so the business's usage card always moves
 	// (a missing credit client once left every tenant's count at zero).
 	if free := h.turnIsFree(r.Context(), tenantID); free || h.credits == nil {
@@ -395,6 +400,10 @@ func (h *ChatHandler) WithKESPerUSD(rate func(ctx context.Context) (float64, boo
 type allowanceStatus struct {
 	chatallowance.Status
 	KESPerUSD float64 `json:"kes_per_usd,omitempty"`
+	// The free-use budget this month (free_budget.go); FreeBudgetReached means the free turns
+	// have stopped for the month and turns use credits.
+	*FreeBudget
+	FreeBudgetReached bool `json:"free_budget_reached,omitempty"`
 }
 
 // Allowance handles GET /api/v1/chat/allowance (signed in): today's free chat turns, how many
@@ -418,11 +427,11 @@ func (h *ChatHandler) Allowance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "X-Tenant-ID does not match your account")
 		return
 	}
-	free := 0
-	if h.planTurns != nil {
-		free = h.planTurns(r.Context(), tenantID)
-	}
+	free := h.freeTurns(r.Context(), tenantID)
 	out := allowanceStatus{Status: h.allowance.Status(r.Context(), tenantID, time.Now(), free)}
+	if b, ok := h.budget(r.Context(), tenantID); ok && b.BudgetKES > 0 {
+		out.FreeBudget, out.FreeBudgetReached = &b, b.Reached()
+	}
 	if h.kesPerUSD != nil {
 		if rate, ok := h.kesPerUSD(r.Context()); ok {
 			out.KESPerUSD = rate

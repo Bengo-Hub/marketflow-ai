@@ -59,19 +59,22 @@ type TenantContext struct {
 	// OSContext.BusinessTypeChosen); a chosen type, generic included, is final in chat.
 	BusinessTypeChosen bool `json:"business_type_chosen,omitempty"`
 
-	MarketingContext string           `json:"marketing_context"` // JSON or text, size-capped by the API
+	MarketingContext string `json:"marketing_context"` // JSON or text, size-capped by the API
 	// conversation is Request.Conversation, set by Ask for the steps (never loaded).
 	conversation string
-	Offerings        []string         `json:"offerings"`
-	Members          []MemberOverride `json:"members"`
-	Features         map[string]bool  `json:"features,omitempty"`
-	HasPlan          bool             `json:"has_plan"`
+	Offerings    []string         `json:"offerings"`
+	Members      []MemberOverride `json:"members"`
+	Features     map[string]bool  `json:"features,omitempty"`
+	HasPlan      bool             `json:"has_plan"`
 	// Exempt is the platform owner's own tenant only (marketflow-api OSContext.Exempt; demo
 	// tenants are never exempt in AI work): it gets every plan level, such as the top sound level.
-	Exempt bool `json:"exempt,omitempty"`
-	MarketSignals    *MarketSignals   `json:"market_signals,omitempty"`
+	Exempt        bool           `json:"exempt,omitempty"`
+	MarketSignals *MarketSignals `json:"market_signals,omitempty"`
 	// ChatTurnsDaily is the plan's free chat turns a day (0: the default allowance).
 	ChatTurnsDaily int `json:"chat_turns_daily,omitempty"`
+	// FreeAIBudgetKES is the AI cost a month the free turns may use (marketflow-api
+	// ai.free_use_budget); 0 means no budget.
+	FreeAIBudgetKES float64 `json:"free_ai_budget_kes,omitempty"`
 	// PaymentMethods and Glossary are the team's terms (marketflow-api service config
 	// marketing.payment_methods and marketing.glossary): guardrail.TermsBlock and FixTerms.
 	PaymentMethods []string         `json:"payment_methods,omitempty"`

@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 
+	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/google/uuid"
 )
 
@@ -16,10 +17,20 @@ func (h *OSHandler) takeAITurn(w http.ResponseWriter, r *http.Request, tenantID 
 		return true
 	}
 	ctx := r.Context()
-	if !h.chatFree.left(ctx, tenantID) && h.credits != nil && h.balance(ctx, tenantID) == 0 {
-		writeCreditsExhausted(w, "Your free AI turns for today are used up and there are no AI credits left. Buy a bundle from your billing page to keep going.")
+	left := h.chatFree.left(ctx, tenantID)
+	if !left && h.credits != nil && h.balance(ctx, tenantID) == 0 {
+		writeCreditsExhausted(w, "Your free AI turns are used up (for today, or for this month once their cost reached your plan's free share) and there are no AI credits left. Buy a bundle from your billing page to keep going.")
 		return false
 	}
+	// A free help call is costed as free use and kept on the cheaper models (costledger,
+	// llm.Policy.FreeTurnClass).
+	costledger.SetTenant(ctx, tenantID)
+	if left {
+		costledger.SetKind(ctx, costledger.KindHelpFree)
+	} else {
+		costledger.SetKind(ctx, costledger.KindHelpPaid)
+	}
+	costledger.CountUnit(ctx)
 	if !h.chatFree.count(ctx, tenantID) {
 		_, _ = h.chargeQuiet(ctx, tenantID, 1, "os:help:"+uuid.NewString(), what)
 	}

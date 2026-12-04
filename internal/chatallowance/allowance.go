@@ -137,3 +137,10 @@ func (a *Allowance) Status(ctx context.Context, tenantID uuid.UUID, now time.Tim
 	st.FreeLeft = max(0, st.FreePerDay-st.UsedToday)
 	return st
 }
+
+// OverBudget reports a month's free use that has cost its budget (owner, 2026-12-04: free
+// turns stop when their month-to-date AI cost passes a share of the plan price). A budget of 0
+// or less means none.
+func OverBudget(spentKES, budgetKES float64) bool {
+	return budgetKES > 0 && spentKES >= budgetKES
+}

@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/assistgate"
 	"github.com/bengobox/marketflow-ai/internal/chatallowance"
 	"github.com/bengobox/marketflow-ai/internal/config"
+	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/decide"
 	"github.com/bengobox/marketflow-ai/internal/fxrate"
 	"github.com/bengobox/marketflow-ai/internal/httpapi"
@@ -105,13 +106,17 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// providers are resolved DB-first with env fallback and re-read every five
 	// minutes, and the routing policy is the platform ProviderSetting
 	// ai_routing/policy merged over the code defaults.
+	// Every model call's cost is recorded per tenant and per day (costledger; owner 2026-12-04).
+	costLedger := costledger.New(redisClient, cfg.Redis.Namespace, logger)
+	costledger.SetDefault(costLedger)
 	modelRouter := llm.NewRouter(llm.Config{
+		OnCall:    func(ctx context.Context, c llm.Call) { costLedger.Record(ctx, c.CostUSD) },
 		Providers: newLLMProviders(resolver, &cfg.AI, logger),
 		Policy:    routingPolicySource(resolver),
 		// The default routing names provider aliases; the models behind them come from
 		// Platform > Providers, then MF_AI_* env (newLLMProviders).
 		Defaults: llm.DefaultPolicy(llm.Defaults{}),
-		Logger:    logger,
+		Logger:   logger,
 	})
 	nanoLLM := modelRouter.Client(llm.Nano)
 	standardLLM := modelRouter.Client(llm.Standard)
@@ -440,6 +445,24 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	chatHandler.WithFAQSuggester(osContext.SuggestFAQ)
 	// The usage card shows KES values in USD at the platform's treasury rate.
 	chatHandler.WithKESPerUSD(fxSource.KESPerUSD)
+	// The free-use budget (owner, 2026-12-04): free turns stop for the month once their
+	// month-to-date cost passes the tenant's budget (marketflow-api ai.free_use_budget, a share of
+	// the plan price, in the cached tenant context). The platform tenant has none.
+	chatHandler.WithFreeBudget(func(ctx context.Context, tenantID uuid.UUID) (handlers.FreeBudget, bool) {
+		tc, err := osContext.Load(ctx, tenantID)
+		if err != nil || tc.Exempt || tc.FreeAIBudgetKES <= 0 {
+			return handlers.FreeBudget{}, false
+		}
+		usd, ok := costLedger.FreeMonthUSD(ctx, tenantID)
+		if !ok {
+			return handlers.FreeBudget{}, false
+		}
+		rate, ok := fxSource.KESPerUSD(ctx)
+		if !ok || rate <= 0 {
+			return handlers.FreeBudget{}, false
+		}
+		return handlers.FreeBudget{SpentKES: usd * rate, BudgetKES: tc.FreeAIBudgetKES}, true
+	})
 	// Two voices in UGC ads (owner, 2026-11-14): MF_AD_TWO_VOICE_PLAYBOOKS names the playbooks
 	// whose scripts may be read by a man and a woman taking turns (default ugc-video; "off").
 	teamRuntime := team.New(team.Config{
@@ -460,6 +483,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// Vera's own answers use the chat page's free daily allowance; team work costs credits
 		// (owner 2026-12-01).
 		WithChatAllowance(chatHandler.FreeTurnLeft, chatHandler.CountChatTurn).
+		// Media jobs' and pictures' provider costs per tenant (costledger).
+		WithCostLedger(costLedger).
 		// "Describe your agent" drafts an agent on the nano class (agent_draft.go).
 		WithRouter(modelRouter)
 	// Kept media turns, WhatsApp approval codes and make-media (Sprint 15 #134/#138, Sprint 17):
@@ -495,6 +520,19 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// Provider balances feed every media pipeline's route choice and the platform
 	// owner's low-balance alerts, so the watcher runs whatever the storage state.
 	stopBackground := startBalanceWatch(cfg, resolver, redisClient, logger)
+	// Each finished day of per-tenant AI cost goes to subscriptions-api (costledger.Run: bounded
+	// tries per day, backoff between failed runs). It stops with the other background work.
+	if rep, ok := creditSpender.(costledger.Reporter); ok {
+		flushCtx, stopFlush := context.WithCancel(context.Background())
+		go costLedger.Run(flushCtx, rep, cfg.App.CostFlushEvery)
+		stopBalance := stopBackground
+		stopBackground = func() {
+			stopFlush()
+			if stopBalance != nil {
+				stopBalance()
+			}
+		}
+	}
 	var mediaJobs *media.Jobs
 	switch {
 	case err != nil:
@@ -598,6 +636,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// middleware marketflow-api uses, so a request can be followed across both services.
 	r.Use(httpware.Logging(logger))
 	r.Use(httpware.Recover(logger))
+	// An empty cost scope per request; handlers name the tenant and the kind of use (costledger).
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			next.ServeHTTP(w, req.WithContext(costledger.WithScope(req.Context())))
+		})
+	})
 	// Longer for AI responses; streamed (SSE) answers end on their own or on disconnect.
 	r.Use(httpware.BypassForStreaming(chimiddleware.Timeout(120 * time.Second)))
 	// Platform apps and ALLOWED_ORIGINS get credentialed CORS. The embeddable chat widget runs on

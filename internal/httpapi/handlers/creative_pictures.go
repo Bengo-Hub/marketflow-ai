@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/media"
 	"github.com/bengobox/marketflow-ai/internal/registry"
 )
@@ -141,10 +142,15 @@ func (h *OSHandler) Pictures(w http.ResponseWriter, r *http.Request) {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			prompt := media.NeutralPrompt(req.Prompts[i], req.Cues)
-			res, err := h.posters.Picture(ctx, media.PictureRequest{Prompt: prompt, Format: req.Format, Tier: req.Tier})
+			// The picture's own cost is recorded below, so its calls run outside the cost scope.
+			res, err := h.posters.Picture(costledger.With(ctx, uuid.Nil, ""), media.PictureRequest{Prompt: prompt, Format: req.Format, Tier: req.Tier})
 			if err != nil {
 				h.logger.Warn("picture failed", zap.String("job_id", req.JobID), zap.Int("index", i), zap.Error(err))
 				return
+			}
+			if h.costs != nil {
+				h.costs.Add(ctx, tenantID, costledger.KindMedia, res.CostUSD)
+				h.costs.Count(ctx, tenantID, costledger.KindMedia)
 			}
 			out[i] = &madePicture{Index: i, Prompt: req.Prompts[i], JPEG: base64.StdEncoding.EncodeToString(res.JPEG),
 				Width: res.Width, Height: res.Height, SHA256: res.SHA256, Route: res.Route, CostUSD: res.CostUSD, Credits: credits[i]}

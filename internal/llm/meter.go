@@ -123,3 +123,10 @@ func observe(c Call) {
 	}
 	metricCost.WithLabelValues(string(c.Class), c.Provider, c.Model).Add(c.CostUSD)
 }
+
+// record hands a finished call to the router's OnCall hook (the per-tenant cost ledger).
+func (r *Router) record(ctx context.Context, c Call) {
+	if r.onCall != nil {
+		r.onCall(ctx, c)
+	}
+}

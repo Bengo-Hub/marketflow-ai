@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
+	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/media"
 	"github.com/bengobox/marketflow-ai/internal/registry"
 	"github.com/bengobox/marketflow-ai/internal/team"
@@ -225,6 +226,8 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 			chargeKey, credits = key, price
 		}
 	}
+	costledger.SetKind(r.Context(), costledger.KindScript)
+	costledger.CountUnit(r.Context())
 	res, err := h.runtime.WriteVideoScript(r.Context(), team.VideoScriptRequest{TenantID: tenantID, Offering: req.Offering,
 		Facts: req.Facts, Format: req.Format, Objective: req.Objective, Audience: req.Audience, Language: req.Language,
 		Seconds: req.Seconds, Photos: req.Photos, Footage: req.Footage,
@@ -476,7 +479,18 @@ func (h *OSHandler) startJob(w http.ResponseWriter, r *http.Request, tenantID uu
 	}
 	// The job outlives this request, so its refund uses a detached context.
 	refund := func(key string) { h.refundKey(tenantID, key) }
-	if err := h.jobs.Start(versionID, credits, attempt, chargeKey, release, refund, work); err != nil {
+	// The job's provider cost (its model calls included, media.MediaResult.CostUSD) is costed to
+	// the tenant once it is made. The job context carries no cost scope, so those model calls
+	// are not counted twice.
+	costed := func(ctx context.Context) (*media.MediaResult, error) {
+		res, err := work(ctx)
+		if res != nil && h.costs != nil {
+			h.costs.Add(ctx, tenantID, costledger.KindMedia, res.CostUSD)
+			h.costs.Count(ctx, tenantID, costledger.KindMedia)
+		}
+		return res, err
+	}
+	if err := h.jobs.Start(versionID, credits, attempt, chargeKey, release, refund, costed); err != nil {
 		h.refundKey(tenantID, chargeKey)
 		writeError(w, http.StatusServiceUnavailable, "video jobs are unavailable right now; nothing was charged")
 		return
