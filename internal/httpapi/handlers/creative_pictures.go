@@ -130,7 +130,7 @@ func (h *OSHandler) Pictures(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), posterBudget)
+	ctx, cancel := posterContext(w, r)
 	defer cancel()
 	out := make([]*madePicture, len(keys))
 	var wg sync.WaitGroup

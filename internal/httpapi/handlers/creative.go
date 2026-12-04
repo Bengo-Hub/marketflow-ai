@@ -62,8 +62,25 @@ type posterRequest struct {
 	OfferingFacts string `json:"offering_facts"`
 }
 
-// posterBudget sits under the internal route's 120 s request timeout.
-const posterBudget = 110 * time.Second
+// posterBudget covers a slow scene route (Seedream edits measured 65 s of
+// inference), a fallback and the self-review. It runs past the router's 120 s
+// request timeout on purpose: posterContext lifts that cap for these handlers.
+const posterBudget = 240 * time.Second
+
+// posterContext gives a poster handler its own posterBudget deadline in place
+// of the router's shorter one, and stretches the response write deadline to
+// match. The work still stops when the caller hangs up.
+func posterContext(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(posterBudget + 15*time.Second))
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), posterBudget)
+	parent := r.Context()
+	stop := context.AfterFunc(parent, func() {
+		if errors.Is(parent.Err(), context.Canceled) {
+			cancel() // the caller left; a router deadline alone does not stop the work
+		}
+	})
+	return ctx, func() { stop(); cancel() }
+}
 
 // Poster handles POST /api/v1/internal/creative/poster (service key). It charges
 // the poster price once per version (a retry of the same version is not charged
@@ -144,7 +161,7 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), posterBudget)
+	ctx, cancel := posterContext(w, r)
 	defer cancel()
 	res, err := h.posters.Make(ctx, media.PosterRequest{
 		TenantID: tenantID, VersionID: req.VersionID, Prompt: media.NeutralPrompt(req.Prompt, req.Cues), PhotoURLs: req.PhotoURLs,
@@ -234,7 +251,7 @@ func (h *OSHandler) recompose(w http.ResponseWriter, r *http.Request, tenantID u
 		writeError(w, http.StatusBadRequest, "accent must be a #rrggbb colour")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), posterBudget)
+	ctx, cancel := posterContext(w, r)
 	defer cancel()
 	res, err := h.posters.Recompose(ctx, media.PosterRequest{
 		TenantID: tenantID, VersionID: req.VersionID, Format: req.Format, LogoURL: req.LogoURL,
@@ -265,7 +282,7 @@ func (h *OSHandler) textCard(w http.ResponseWriter, r *http.Request, tenantID uu
 		writeError(w, http.StatusBadRequest, "accent must be a #rrggbb colour")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), posterBudget)
+	ctx, cancel := posterContext(w, r)
 	defer cancel()
 	res, err := h.posters.TextCard(ctx, media.PosterRequest{
 		TenantID: tenantID, VersionID: req.VersionID, Format: req.Format, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL,

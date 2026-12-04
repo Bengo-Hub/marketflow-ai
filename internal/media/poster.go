@@ -23,12 +23,16 @@ import (
 // (docs/integrations/video-generation-providers.md, routes 1 and 2). Quality
 // scores are provisional until the golden-brief eval sets them.
 var PosterRoutes = []Route{
-	{Key: "fal/seedream-v5-lite", Provider: "fal", Capability: CapPosterImage, PriceUSD: 0.035, Quality: 4, PAYG: true, Timeout: 60 * time.Second},
-	{Key: "fal/nano-banana-2", Provider: "fal", Capability: CapPosterImage, PriceUSD: 0.08, Quality: 4.5, PAYG: true, Timeout: 60 * time.Second},
+	// Timeouts follow measured fal times (2026-12-04): a Seedream edit spent 65 s in
+	// inference alone, so a 60 s cap paid for every scene and then threw it away.
+	{Key: "fal/seedream-v5-lite", Provider: "fal", Capability: CapPosterImage, PriceUSD: 0.035, Quality: 4, PAYG: true, Timeout: 150 * time.Second},
+	{Key: "fal/nano-banana-2", Provider: "fal", Capability: CapPosterImage, PriceUSD: 0.08, Quality: 4.5, PAYG: true, Timeout: 120 * time.Second},
 	// Cross-provider fallback: a clean graphic model that takes the brand palette.
-	// Its price is not published per model; the estimate is checked by the first paid render.
-	{Key: "higgsfield/recraft-v4.1", Provider: "higgsfield", Capability: CapPosterImage, PriceUSD: 0.04, Quality: 3.5, PAYG: true, Timeout: 60 * time.Second},
-	{Key: "fal/nano-banana-pro", Provider: "fal", Capability: CapPosterImage, PriceUSD: 0.15, Quality: 5, PAYG: true, Timeout: 90 * time.Second, MinTier: TierPremium},
+	// It is text to image only, so it ignores the owner's photos: tried only after
+	// every route that uses them. Its price is not published per model; the
+	// estimate is checked by the first paid render.
+	{Key: "higgsfield/recraft-v4.1", Provider: "higgsfield", Capability: CapPosterImage, PriceUSD: 0.04, Quality: 3.5, PAYG: true, Timeout: 90 * time.Second, Fallback: true},
+	{Key: "fal/nano-banana-pro", Provider: "fal", Capability: CapPosterImage, PriceUSD: 0.15, Quality: 5, PAYG: true, Timeout: 180 * time.Second, MinTier: TierPremium},
 }
 
 // PosterRequest is one poster to make.
@@ -102,7 +106,7 @@ func NewPosters(keys KeySource, store Store, logger *zap.Logger) *Posters {
 		logger = zap.NewNop()
 	}
 	return &Posters{router: NewRouter(PosterRoutes), keys: keys, store: store, queue: newQueueClient(),
-		fetch: fetchClient(20 * time.Second), logger: logger.Named("media.posters"), budget: 120 * time.Second,
+		fetch: fetchClient(20 * time.Second), logger: logger.Named("media.posters"), budget: 240 * time.Second,
 		endpoints: DefaultImageEndpoints()}
 }
 
