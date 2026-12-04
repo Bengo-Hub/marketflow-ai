@@ -196,6 +196,9 @@ type AdRequest struct {
 	// Enhance makes real scenes from the owner's photos and clips in a template ad instead of
 	// showing them as they are (owner_media.go); the paid scenes are priced in the plan.
 	Enhance bool
+	// PlainScenes are scenes shown as they are even when Enhance is on: Plan fills it to keep the
+	// ad within the per-video limit, from the last scene backwards, so the opening stays real.
+	PlainScenes []string
 }
 
 // MusicCache is one version's generated music, kept for its revisions.
@@ -499,6 +502,9 @@ type AdPlan struct {
 	// EnhanceDropped says the real scenes were asked for but left out to stay within the
 	// per-video limit (Plan), so the owner is told why the ad is plain.
 	EnhanceDropped bool `json:"enhance_dropped,omitempty"`
+	// PlainScenes are the scenes kept as they are to fit the per-video limit while the rest are
+	// real scenes (Plan); empty when every asked-for real scene fits.
+	PlainScenes []string `json:"plain_scenes,omitempty"`
 }
 
 // WithoutAudioExtras is the plan without its sound cues and music: what is charged before the
@@ -526,6 +532,26 @@ func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
 	// plan says the real scenes were left out.
 	var ue *UserError
 	if err != nil && req.Enhance && errors.As(err, &ue) && ue.OverLimit {
+		// First keep as many real scenes as fit (owner 2026-12-05: the Hadia ad came out as
+		// moving photos with no people in action): the real scenes are turned plain from the last
+		// one backwards, so the opening scene, the hook, is the last to lose its people.
+		var clips []string
+		for _, sp := range plan.Scenes {
+			if sp.Work == WorkClip && !slices.Contains(req.PlainScenes, sp.SceneID) {
+				clips = append(clips, sp.SceneID)
+			}
+		}
+		trimmed := req
+		trimmed.PlainScenes = slices.Clone(req.PlainScenes)
+		for i := len(clips) - 1; i > 0; i-- {
+			trimmed.PlainScenes = append(trimmed.PlainScenes, clips[i])
+			if fit, ferr := a.planOnce(ctx, trimmed); ferr == nil {
+				fit.PlainScenes = trimmed.PlainScenes
+				return fit, nil
+			} else if !errors.As(ferr, &ue) || !ue.OverLimit {
+				break
+			}
+		}
 		req.Enhance = false
 		if plain, perr := a.planOnce(ctx, req); perr == nil {
 			plain.EnhanceDropped = true
@@ -592,6 +618,9 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 		}
 		if p, ok := ownerClipPrompt(s, sp, i); ok && !sp.Cached {
 			sp.Prompt = clipPrompt(withBrandCues(p, req.Palette, req.Audience))
+		}
+		if i == 0 && !sp.Cached && sp.Work != WorkPresenter {
+			hookPeople(&sp)
 		}
 		if sp.Cached {
 			plan.Cached++
@@ -862,7 +891,7 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	}
 	// The plan may have left out the real scenes from the owner's media to stay within the
 	// per-video limit (Plan): the render follows the plan, not the request.
-	req.Enhance = plan.Enhanced
+	req.Enhance, req.PlainScenes = plan.Enhanced, plan.PlainScenes
 	outs := make([]sceneOut, len(req.Scenes))
 	// A two-voice ad (UGC with a man and a woman taking turns) reads each scene in its
 	// speaker's voice; every other ad has one voice.

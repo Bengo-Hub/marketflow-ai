@@ -374,6 +374,20 @@ func showsWriting(visual string) bool {
 // silentPeople is the rule for people in every picture and clip that is not a lip-synced presenter.
 const silentPeople = "Anyone in view is busy with what they are doing, looking at their work or each other, mouth closed, not talking and not looking at the camera."
 
+// reactingPeople replaces silentPeople in an ad's opening scene (owner, 2026-12-05: "Three
+// toasters again?" opened on people who did not react). The hook's person shows the moment on
+// their face and hands, still without speaking, since only a presenter scene is lip-synced.
+const reactingPeople = "The main person reacts visibly to the moment the voice-over names: a clear facial expression " +
+	"(raised eyebrows, a tired sigh, a surprised laugh) and a natural gesture with their hands, lips together or only " +
+	"slightly parted, never speaking or mouthing words, not looking at the camera."
+
+// hookPeople turns an opening scene's silent people into a visible reaction in both its picture
+// and its clip prompt.
+func hookPeople(sp *ScenePlan) {
+	sp.StillPrompt = strings.Replace(sp.StillPrompt, silentPeople, reactingPeople, 1)
+	sp.Prompt = strings.Replace(sp.Prompt, silentPeople, reactingPeople, 1)
+}
+
 // defaultMotion is the motion when a scene gives none.
 const defaultMotion = "Slow, smooth camera push-in; subtle natural motion in the scene"
 

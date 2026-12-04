@@ -155,3 +155,25 @@ func TestValidateProductScene(t *testing.T) {
 		t.Fatalf("no product photo: %v", err)
 	}
 }
+
+// A scene Plan keeps plain to fit the per-video limit stays a still while the others become
+// real scenes.
+func TestPlainScenesStayStill(t *testing.T) {
+	req := AdRequest{Kind: AdTemplate, Enhance: true, PlainScenes: []string{"s3"}}
+	for id, want := range map[string]string{"s1": WorkClip, "s3": WorkStill} {
+		sp := ScenePlan{Work: WorkStill, Frame: FrameGenerated, source: "https://x/b.jpg"}
+		enhanceScene(req, ScriptScene{ID: id, Shot: ShotBRoll}, &sp, false)
+		if sp.Work != want {
+			t.Errorf("%s: work %s, want %s", id, sp.Work, want)
+		}
+	}
+}
+
+// The opening scene shows a reaction; later scenes keep their people silent.
+func TestHookPeopleReact(t *testing.T) {
+	sp := ScenePlan{StillPrompt: "A kitchen. " + silentPeople, Prompt: "Push in. " + silentPeople}
+	hookPeople(&sp)
+	if strings.Contains(sp.StillPrompt, silentPeople) || !strings.Contains(sp.Prompt, reactingPeople) {
+		t.Fatalf("opening scene not turned into a reaction: %+v", sp)
+	}
+}

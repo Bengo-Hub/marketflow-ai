@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -87,7 +88,7 @@ func productScenePrompt(format, delivery, visual string, palette [][3]int, audie
 // enhanceScene turns a planned template scene into a paid clip when the ad makes scenes from the
 // owner's media. Presenter ads already animate their product and b-roll scenes.
 func enhanceScene(req AdRequest, s ScriptScene, sp *ScenePlan, static bool) {
-	if !req.Enhance || isPresenterKind(req.Kind) || static || sp.source == "" {
+	if !req.Enhance || isPresenterKind(req.Kind) || static || sp.source == "" || slices.Contains(req.PlainScenes, s.ID) {
 		return
 	}
 	switch s.Shot {
