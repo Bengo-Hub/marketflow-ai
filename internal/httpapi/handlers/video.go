@@ -174,6 +174,9 @@ type scriptRequest struct {
 	// and style of a working ad to follow (owner, 2026-12-02).
 	Tactics []string         `json:"tactics,omitempty"`
 	Remix   *team.RemixStyle `json:"remix,omitempty"`
+	// FootageInfo describes the owner's clips and the moments inside them (marketflow-api
+	// footage_info.go), so a real place lands on the beat the voice-over names it.
+	FootageInfo []team.FootageInfo `json:"footage_info,omitempty"`
 }
 
 // Script handles POST /api/v1/internal/creative/script (service key): the
@@ -229,7 +232,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		BrandPhotos: req.BrandPhotos, ActorNameStyle: req.ActorNameStyle, ActorNames: req.ActorNames,
 		Delivery: req.Delivery, Approach: req.Approach, Reviews: req.Reviews, PresenterSpeaker: req.PresenterSpeaker,
 		Place: req.Place, ActorPrompt: req.ActorPrompt, Series: validSeries(req.Series),
-		Tactics: team.ValidTactics(req.Tactics), Remix: req.Remix, OwnerScenes: req.OwnerScenes})
+		Tactics: team.ValidTactics(req.Tactics), Remix: req.Remix, OwnerScenes: req.OwnerScenes, FootageInfo: req.FootageInfo})
 	if err != nil {
 		h.refundKey(tenantID, chargeKey)
 		if errors.Is(err, team.ErrScriptBlocked) {

@@ -37,6 +37,8 @@ type VideoScriptRequest struct {
 	Seconds   int    // the target length, 15 to 60
 	Photos    int    // how many product photos the owner gave
 	Footage   int    // how many video clips the owner gave
+	// FootageInfo describes the clips and the moments inside them, when known.
+	FootageInfo []FootageInfo
 	// Presenter allows presenter scenes: an AI presenter talking to camera (presenter ads).
 	Presenter bool
 	// BrandPhotos is how many of the Photos (the last ones) are the business's brand images.

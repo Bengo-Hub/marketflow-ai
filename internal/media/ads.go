@@ -89,6 +89,9 @@ type ScriptScene struct {
 	// Move is the camera move of a scene animated from the owner's photo ("slow orbit"); empty
 	// takes a default by the scene's place (owner_media.go).
 	Move string `json:"move,omitempty"`
+	// StartS is where an owner_footage scene starts inside its clip (seconds); 0 is the start or
+	// the renderer's own choice.
+	StartS float64 `json:"start_s,omitempty"`
 }
 
 // SceneCache is one rendered scene kept for later versions of the ad: its voice-over and,
@@ -1025,7 +1028,10 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 			sc.VideoURL = o.cache.VideoURL
 		case sp.Work == WorkFootage:
 			sc.VideoURL = sp.source
-			if plan.Enhanced {
+			// The writer chose the moment inside the clip that matches the words (start_s): it wins.
+			if s.StartS > 0 {
+				sc.StartAt = s.StartS
+			} else if plan.Enhanced {
 				// The clip's best moment, sped up towards the cut when there is footage to spare.
 				cut := a.asm.FootageCut(ctx, sp.source, req.Format, o.seconds, dir)
 				sc.StartAt, sc.RampAt, sc.RampSpeed = cut.StartAt, cut.RampAt, cut.RampSpeed

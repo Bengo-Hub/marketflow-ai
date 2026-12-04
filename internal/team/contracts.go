@@ -50,6 +50,29 @@ type Scene struct {
 	// Move is the camera move of a scene animated from the owner's photo (product_clip,
 	// product_scene): "slow orbit", "push-in to the label" (owner_media.go).
 	Move string `json:"move,omitempty"`
+	// StartS is where an owner_footage scene starts inside its clip, in seconds, chosen from the
+	// clip's known moments (FootageInfo); 0 lets the renderer pick the moment.
+	StartS float64 `json:"start_s,omitempty"`
+}
+
+// FootageInfo is what is known of one owner clip (marketflow-api footage_info.go): Index is the
+// 1-based clip number a scene's asset uses, Scenes the moments inside it with their time ranges.
+type FootageInfo struct {
+	Index       int            `json:"index"`
+	Name        string         `json:"name,omitempty"`
+	Description string         `json:"description,omitempty"`
+	Seconds     float64        `json:"seconds,omitempty"`
+	HasVoice    bool           `json:"has_voice,omitempty"`
+	Scenes      []FootageScene `json:"scenes,omitempty"`
+}
+
+// FootageScene is one moment inside a clip.
+type FootageScene struct {
+	StartS float64  `json:"start_s"`
+	EndS   float64  `json:"end_s"`
+	Label  string   `json:"label"`
+	Tags   []string `json:"tags,omitempty"`
+	Says   string   `json:"says,omitempty"`
 }
 
 // maxSFX caps a sound cue; a longer one is dropped rather than failing the script.
