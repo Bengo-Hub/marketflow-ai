@@ -216,15 +216,31 @@ func reviewTargets(raw string) []llm.Target {
 		_ = json.Unmarshal([]byte(raw), &list)
 	}
 	seen := map[string]bool{}
-	var out []llm.Target
+	var paid, free []llm.Target
 	for _, t := range append(list, defaultReviewTargets...) {
-		if k := t.Provider + "/" + t.Model; t.Provider != "" && !seen[k] {
-			seen[k] = true
-			out = append(out, t)
+		k := t.Provider + "/" + t.Model
+		if t.Provider == "" || t.Model == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		// Each model gets a fair share of the review's time: one that hangs (gemini-3.7-flash took
+		// its whole 30 s on 2026-12-05) never leaves the next one nothing.
+		if t.TimeoutSeconds <= 0 || t.TimeoutSeconds > reviewTargetSeconds {
+			t.TimeoutSeconds = reviewTargetSeconds
+		}
+		if strings.HasSuffix(t.Model, ":free") {
+			free = append(free, t)
+		} else {
+			paid = append(paid, t)
 		}
 	}
-	return out
+	// Paid models first, free ones last (owner, 2026-12-05): every hadia video review was skipped
+	// because the free models used up the time before Claude Haiku was reached.
+	return append(paid, free...)
 }
+
+// reviewTargetSeconds caps one model's turn in a review call.
+const reviewTargetSeconds = 20
 
 // mediaReviewer wires the self-review: its settings from ProviderSetting platform / media / review
 // (reused for a minute, the last good copy kept on a failed read) and its model call through the
@@ -255,9 +271,11 @@ func mediaReviewer(resolver *providers.Resolver, router *llm.Router) *media.Revi
 	}
 	call := func(ctx context.Context, system, user string, images []string) (string, string, float64, error) {
 		targets := reviewTargets(settings(ctx).Targets)
+		// Premium's longer budget: a review carries up to eight frames, and with one model busy (503)
+		// and one slow, the standard budget ran out before a working model was tried (2026-12-05).
 		// Standard, not Nano: a call carrying images needs more than Nano's 10 s per target and
 		// 20 s in all (gemini-3.8-flash timed out there, 2026-11-24).
-		resp, c, err := router.CompleteOn(ctx, llm.Standard, targets, ai.ChatRequest{
+		resp, c, err := router.CompleteOn(ctx, llm.Premium, targets, ai.ChatRequest{
 			Messages: []ai.Message{{Role: "system", Content: system}, {Role: "user", Content: user, Images: images}},
 			// 1500 and a JSON object reply: at 600 a verdict listing several issues was cut before its
 			// closing brace, every review read as "no JSON" and was skipped (2026-12-04 posters).
