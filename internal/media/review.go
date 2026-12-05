@@ -121,7 +121,7 @@ const (
 	DefaultReviewFrames    = 8
 	maxReviewRetries       = 3
 	reviewImageLongSide    = 768
-	reviewCallTimeout      = 40 * time.Second
+	reviewCallTimeout      = 75 * time.Second // room for three models at 20 s each plus the reply
 	reviewFrameExtractTime = 30 * time.Second
 )
 

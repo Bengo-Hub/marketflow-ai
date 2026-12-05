@@ -21,7 +21,7 @@ func TestReviewTargetsPaidFirstAndCapped(t *testing.T) {
 			t.Fatalf("a paid model (%s) comes after a free one: %+v", tg.Model, got)
 		}
 	}
-	if got[0].Model != "gemini-3.8-flash" {
-		t.Fatalf("the configured order of paid models is kept: %+v", got)
+	if got[0].Provider != "anthropic" {
+		t.Fatalf("Claude is tried first: %+v", got)
 	}
 }

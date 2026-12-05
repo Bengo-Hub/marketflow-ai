@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -236,6 +237,9 @@ func reviewTargets(raw string) []llm.Target {
 	}
 	// Paid models first, free ones last (owner, 2026-12-05): every hadia video review was skipped
 	// because the free models used up the time before Claude Haiku was reached.
+	// Anthropic first among the paid models (owner, 2026-12-05: the Claude credit is paid for and
+	// it answered reliably while both Gemini Flash models timed out on eight frames).
+	sort.SliceStable(paid, func(i, j int) bool { return paid[i].Provider == "anthropic" && paid[j].Provider != "anthropic" })
 	return append(paid, free...)
 }
 
