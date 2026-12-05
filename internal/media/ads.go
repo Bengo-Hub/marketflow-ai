@@ -153,6 +153,12 @@ type AdRequest struct {
 	// Audio is the soundtrack's level (AudioVoice, AudioSFX, AudioTrack, AudioScore), decided
 	// from the tenant's plan features (Ads.AudioLevel); "" is voice.
 	Audio string
+	// AudioMode is music only (AudioModeMusic, no narrator) or music and voice (audio_mode.go);
+	// "" is music and voice, as before modes existed.
+	AudioMode string
+	// LogoFallbacks are logos to try in order when LogoURL cannot be read (the account logo, the
+	// brief's); the ad carries the first that can, or none.
+	LogoFallbacks []string
 	// Mood describes the ad's feel for generated music ("warm, hopeful"); "" uses the delivery.
 	Mood string
 	// ActorURL is the approved actor still every presenter scene is lip-synced from, and
@@ -349,6 +355,7 @@ func (a *Ads) PresenterReady() bool {
 
 // Validate refuses a script this ad cannot render, before anything is paid.
 func (a *Ads) Validate(req AdRequest) error {
+	req = WithAudioMode(req)
 	if _, ok := Formats[req.Format]; !ok {
 		return &UserError{Msg: "format must be " + FormatsText}
 	}
@@ -438,7 +445,8 @@ func (a *Ads) Validate(req AdRequest) error {
 		}
 		chars += words
 	}
-	if chars == 0 || chars > MaxAdVoiceChars {
+	// A music-only ad may have no words at all: its captions carry the message.
+	if (chars == 0 && !musicOnly(req)) || chars > MaxAdVoiceChars {
 		return &UserError{Msg: fmt.Sprintf("the voice-over is 1 to %d characters (about 60 seconds)", MaxAdVoiceChars)}
 	}
 	return nil
@@ -493,7 +501,8 @@ type ScenePlan struct {
 // AdPlan prices an ad scene by scene before anything is paid.
 type AdPlan struct {
 	Kind       string      `json:"kind"`
-	Audio      string      `json:"audio"` // the soundtrack level
+	Audio      string      `json:"audio"`      // the soundtrack level
+	AudioMode  string      `json:"audio_mode"` // music or music_voice (audio_mode.go)
 	Scenes     []ScenePlan `json:"scenes"`
 	VoiceChars int         `json:"voice_chars"` // characters still to be voiced
 	VoiceUSD   float64     `json:"voice_usd"`
@@ -533,6 +542,7 @@ const voiceUSDPer1000 = 0.10
 // reading the provider's cached estimate, with the route price as the fallback). It
 // fails only when a paid scene has no route at all.
 func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
+	req = WithAudioMode(req)
 	plan, err := a.planOnce(ctx, req)
 	// Real scenes from the owner's photos and clips can push a template ad over the per-video
 	// limit (owner 2026-12-04: a Hadia ad planned at USD 2.52 over 2.00 could not be rendered at
@@ -571,7 +581,8 @@ func (a *Ads) Plan(ctx context.Context, req AdRequest) (AdPlan, error) {
 
 // planOnce is Plan for the request as it is.
 func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
-	plan := AdPlan{Kind: kindOf(req.Kind), Audio: audioLevelOf(req.Audio), Enhanced: req.Enhance && !isPresenterKind(req.Kind)}
+	plan := AdPlan{Kind: kindOf(req.Kind), Audio: audioLevelOf(req.Audio), AudioMode: AudioModeOf(req.AudioMode),
+		Enhanced: req.Enhance && !isPresenterKind(req.Kind)}
 	two, turns := a.twoVoice(req), speakerTurns(req.Scenes)
 	frames := newFrameChooser(req.Photos, req.Footage, req.PhotoInfo)
 	adSeconds := endCardTail
@@ -654,12 +665,10 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 	}
 	// Music is priced before the budget fit so the fit counts it (it was left out before
 	// 2026-11-20, so an "in budget" plan could still run over by the music bed).
-	if plan.Audio == AudioScore {
-		if c := a.cachedMusic(ctx, req, musicPrompt(req.Mood, req.Delivery, a.audio.MusicStyle, musicArc(req.Scenes)), adSeconds); c != nil {
-			plan.MusicRoute = c.Route // the earlier version's music is reused at no cost
-		} else {
-			plan.MusicUSD, plan.MusicRoute = a.sounds.Quote(ctx, CapMusic, tierOf(req), adSeconds)
-		}
+	// The score level's own track, or a music-only ad's library bed (audio_mode.go); the earlier
+	// version's track and a bed already in the library cost nothing.
+	if prompt, library := a.adMusic(req); prompt != "" {
+		plan.MusicUSD, plan.MusicRoute = a.quoteMusic(ctx, req, prompt, library, adSeconds)
 	}
 	ceiling := req.MaxVideoUSD
 	if ceiling <= 0 {
@@ -905,6 +914,7 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	if !a.Ready() {
 		return nil, ErrNoFFmpeg
 	}
+	req = WithAudioMode(req)
 	if err := a.Validate(req); err != nil {
 		return nil, err
 	}
@@ -912,6 +922,9 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The logo every ad carries (owner, 2026-12-05: "it is rarely shown"): the brand's own, else
+	// the first fallback that can be read; none leaves it out, it never fails the ad.
+	req.LogoURL = a.resolveLogo(ctx, req)
 	// The plan may have left out the real scenes from the owner's media to stay within the
 	// per-video limit (Plan): the render follows the plan, not the request.
 	req.Enhance, req.PlainScenes = plan.Enhanced, plan.PlainScenes
@@ -1028,7 +1041,11 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 		total += o.seconds
 	}
 	if total > MaxAdSeconds {
-		return nil, &UserError{Msg: fmt.Sprintf("the voice-over runs %.0f seconds with the end card; shorten the script to fit %d", total, MaxAdSeconds)}
+		what := "the voice-over runs"
+		if musicOnly(req) {
+			what = "the scenes run"
+		}
+		return nil, &UserError{Msg: fmt.Sprintf("%s %.0f seconds with the end card; shorten the script to fit %d", what, total, MaxAdSeconds)}
 	}
 	paid := []int{}
 	for i, sp := range plan.Scenes {
@@ -1082,8 +1099,13 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	mix := AudioMix{VoiceFilter: a.audio.VoiceFilter, SFXGain: a.audio.SFXGain, VoiceMatchLUFS: a.audio.VoiceMatchLUFS}
 	if musicURL != "" {
 		// Any music, generated or the owner's track, is ducked under the voice (2026-11-19 audit:
-		// a flat bed under the speech read as an echo).
-		d := a.audio.Ducking()
+		// a flat bed under the speech read as an echo) and lifts between lines; with no voice at all
+		// (music only) it is the full bed (audio_mode.go).
+		voiced := false
+		for _, o := range outs {
+			voiced = voiced || o.cache.AudioURL != ""
+		}
+		d := a.audio.MusicMix(voiced)
 		mix.Duck = &d
 	}
 
@@ -1261,8 +1283,8 @@ func (a *Ads) startSounds(ctx context.Context, req AdRequest, plan AdPlan, outs 
 			})
 		}()
 	}
-	if audioLevelOf(req.Audio) == AudioScore {
-		prompt := musicPrompt(req.Mood, req.Delivery, a.audio.MusicStyle, musicArc(req.Scenes))
+	if prompt, library := a.adMusic(req); prompt != "" {
+		total := a.musicSeconds(library, total)
 		if c := a.cachedMusic(ctx, req, prompt, total); c != nil {
 			// The same music as the version this one was revised from: no new track, no cost.
 			snd.music = &SoundResult{URL: c.URL, Key: c.Key, Route: c.Route}

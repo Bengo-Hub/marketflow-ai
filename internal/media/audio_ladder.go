@@ -65,6 +65,14 @@ type AudioConfig struct {
 	// MusicGain is the generated music's base gain; Duck the rest of its mix.
 	MusicGain float64
 	Duck      Ducking
+	// MusicLiftGain is the bed between spoken lines in an ad with a voice (audio_mode.go): above
+	// MusicGain, the music lifts in the gaps while the duck keeps it where it was under the words.
+	// MusicOnlyGain is the bed of an ad with no voice at all, the full level before the master.
+	MusicLiftGain float64
+	MusicOnlyGain float64
+	// LibraryMusicSeconds is the length a platform library bed is made at, so one track serves an
+	// ad of any length.
+	LibraryMusicSeconds float64
 	// MusicStyle closes every music prompt; MusicModel is the ElevenLabs Music model id.
 	MusicStyle string
 	MusicModel string
@@ -117,10 +125,15 @@ func DefaultAudioConfig() AudioConfig {
 		SFXGain:     0.35,
 		SFXSeconds:  2,
 		// 2026-11-19 audit: a lower bed and a firmer duck, so the music never sits on the speech.
-		MusicGain:  0.25,
-		Duck:       Ducking{Threshold: 0.015, Ratio: 12, AttackMS: 20, ReleaseMS: 450, FadeIn: 0.5, FadeOut: 1.5},
-		MusicStyle: defaultMusicStyle,
-		MusicModel: defaultMusicModel,
+		MusicGain: 0.25,
+		Duck:      Ducking{Threshold: 0.015, Ratio: 12, AttackMS: 20, ReleaseMS: 450, FadeIn: 0.5, FadeOut: 1.5},
+		// Audio modes (owner, 2026-12-05): the bed lifts about 3 dB between lines; a music-only bed
+		// plays near full level, with headroom for the cues before the -14 LUFS master.
+		MusicLiftGain:       0.35,
+		MusicOnlyGain:       0.8,
+		LibraryMusicSeconds: MaxAdSeconds,
+		MusicStyle:          defaultMusicStyle,
+		MusicModel:          defaultMusicModel,
 		// Two voices for UGC only (owner, 2026-11-14).
 		TwoVoiceDeliveries: map[string]bool{DeliveryUGC: true},
 		VoiceMatchLUFS:     defaultVoiceMatchLUFS,
@@ -207,6 +220,15 @@ func AudioConfigFromEnv(getenv func(string) string) (AudioConfig, error) {
 	}
 	gain("MF_AUDIO_SFX_GAIN", &cfg.SFXGain)
 	gain("MF_AUDIO_MUSIC_GAIN", &cfg.MusicGain)
+	gain("MF_AUDIO_MUSIC_LIFT_GAIN", &cfg.MusicLiftGain)
+	gain("MF_AUDIO_MUSIC_ONLY_GAIN", &cfg.MusicOnlyGain)
+	if v := get("MF_AUDIO_LIBRARY_MUSIC_SECONDS"); v != "" {
+		if s, err := strconv.ParseFloat(v, 64); err != nil || math.IsNaN(s) || s < minMusicSeconds || s > 2*MaxAdSeconds {
+			errs = append(errs, fmt.Errorf("MF_AUDIO_LIBRARY_MUSIC_SECONDS must be %g to %d seconds", minMusicSeconds, 2*MaxAdSeconds))
+		} else {
+			cfg.LibraryMusicSeconds = s
+		}
+	}
 	if v := get("MF_AUDIO_SFX_SECONDS"); v != "" {
 		if s, err := strconv.ParseFloat(v, 64); err != nil || math.IsNaN(s) {
 			errs = append(errs, fmt.Errorf("MF_AUDIO_SFX_SECONDS must be a number"))

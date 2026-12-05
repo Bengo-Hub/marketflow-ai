@@ -193,6 +193,10 @@ type IntroCard struct {
 	Brand  string
 	Theme  string
 	Accent color.RGBA
+	// Logo, when set, is drawn above the brand on Plate (owner, 2026-12-05: the opening brand
+	// card shows the logo, as the reference ads do from their first frame).
+	Logo  image.Image
+	Plate PlateStyle
 }
 
 // Intro timing and place.
@@ -217,7 +221,8 @@ func ComposeIntro(format string, in IntroCard) (*image.RGBA, error) {
 	W, H := size.X, size.Y
 	canvas := image.NewRGBA(image.Rect(0, 0, W, H))
 	brand, theme := strings.TrimSpace(in.Brand), strings.TrimSpace(in.Theme)
-	if brand == "" && theme == "" {
+	logo := analyseLogo(in.Logo)
+	if brand == "" && theme == "" && logo.img == nil {
 		return canvas, nil
 	}
 	unit := float64(layoutUnit(W, H))
@@ -247,10 +252,26 @@ func ComposeIntro(format string, in IntroCard) (*image.RGBA, error) {
 	if brand != "" {
 		chipH, gap = int(chipSize*1.9), int(themeSize*0.35)
 	}
-	blockH := chipH + gap + lineH*len(lines)
+	// The logo sits above the brand: about a fifth of the frame wide, at most a sixth of its short
+	// side tall, with its plate's padding around it.
+	var logoSize image.Point
+	logoH := 0
+	if logo.img != nil {
+		logoSize = logoBox(logo.img, W*22/100, min(W, H)/6)
+		if logoSize.X > 0 && logoSize.Y > 0 {
+			logoH = logoSize.Y + 2*(max(logoSize.X, logoSize.Y)/9) + int(themeSize*0.5)
+		}
+	}
+	blockH := logoH + chipH + gap + lineH*len(lines)
 	top := int(float64(H)*introBottom) - blockH
 	if minTop := int(float64(H) * safeBandTop); top < minTop {
 		top = minTop
+	}
+	if logoH > 0 {
+		pad := max(logoSize.X, logoSize.Y) / 9
+		x0 := (W - logoSize.X) / 2
+		drawLogo(canvas, logo, image.Rect(x0, top+pad, x0+logoSize.X, top+pad+logoSize.Y), in.Plate)
+		top += logoH
 	}
 	accent := in.Accent
 	if accent.A == 0 {

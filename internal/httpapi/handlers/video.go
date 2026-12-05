@@ -148,6 +148,9 @@ type scriptRequest struct {
 	// OwnerScenes asks the writer to plan real scenes around the owner's photos and clips
 	// (media/owner_media.go) instead of showing them as they are.
 	OwnerScenes bool `json:"owner_scenes"`
+	// AudioMode is music (no narrator: the captions carry the message) or music_voice; "" is
+	// music_voice, as before modes existed (media/audio_mode.go).
+	AudioMode string `json:"audio_mode"`
 	// Kind is the video type: template (default), presenter or presenter_premium. A
 	// presenter type lets the script use presenter scenes.
 	Kind   string `json:"kind"`
@@ -242,7 +245,8 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		BrandPhotos: req.BrandPhotos, ActorNameStyle: req.ActorNameStyle, ActorNames: req.ActorNames,
 		Delivery: req.Delivery, Approach: req.Approach, Reviews: req.Reviews, PresenterSpeaker: req.PresenterSpeaker,
 		Place: req.Place, ActorPrompt: req.ActorPrompt, Series: validSeries(req.Series),
-		Tactics: team.ValidTactics(req.Tactics), Remix: req.Remix, OwnerScenes: req.OwnerScenes, FootageInfo: req.FootageInfo})
+		Tactics: team.ValidTactics(req.Tactics), Remix: req.Remix, OwnerScenes: req.OwnerScenes, FootageInfo: req.FootageInfo,
+		MusicOnly: media.AudioModeOf(req.AudioMode) == media.AudioModeMusic})
 	if err != nil {
 		h.refundKey(tenantID, chargeKey)
 		if errors.Is(err, team.ErrScriptBlocked) {
@@ -294,6 +298,10 @@ type adRequest struct {
 	PhotoInfo []media.PhotoInfo `json:"photo_info"`
 	Accent    string            `json:"accent"`
 	LogoURL   string            `json:"logo_url"`
+	// LogoURLs are fallback logos tried in order when logo_url cannot be read (the account logo,
+	// the brief's); AudioMode is music (no narrator) or music_voice; "" is music_voice.
+	LogoURLs  []string `json:"logo_urls"`
+	AudioMode string   `json:"audio_mode"`
 	// MusicURL is the owner's licensed music bed (marketflow-api checks the confirmation).
 	MusicURL string `json:"music_url"`
 	// Mood is the ad's feel for generated music at the score level, e.g. the script's

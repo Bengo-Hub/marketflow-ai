@@ -74,6 +74,11 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro
 	areq.Encode = req.Encode
 	areq.Enhance = req.Enhance
+	areq.AudioMode, areq.LogoFallbacks = media.AudioModeOf(req.AudioMode), req.LogoURLs
+	// A music-only ad has no narrator: its scenes are shaped once here, so the plan, the words
+	// checks and the render all see the same script.
+	areq = media.WithAudioMode(areq)
+	req.Scenes = areq.Scenes
 	if err := h.ads.Validate(areq); err != nil {
 		writeError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), "media: "))
 		return req, areq, tenantID, false

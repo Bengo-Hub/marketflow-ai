@@ -250,9 +250,27 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 	}
 	// The intro (J7): the brand and the theme over the opening, in the scene captions' place, so
 	// the first scene's own caption waits until it has gone.
-	introEnd := 0.0
-	if req.Intro != nil && (strings.TrimSpace(req.Intro.Brand) != "" || strings.TrimSpace(req.Intro.Theme) != "") {
-		img, err := ComposeIntro(req.Format, *req.Intro)
+	// The logo is read once; a missing or broken logo leaves it out quietly, never failing the ad.
+	var logo image.Image
+	if req.LogoURL != "" && a.posts != nil {
+		if l, err := a.posts.download(ctx, req.LogoURL); err == nil {
+			logo = l
+		} else {
+			a.logger.Info("logo not drawn", zap.Error(err))
+		}
+	}
+	introEnd, introLogo := 0.0, false
+	if req.Intro != nil && (strings.TrimSpace(req.Intro.Brand) != "" || strings.TrimSpace(req.Intro.Theme) != "" || logo != nil) {
+		// The opening brand card shows the logo (owner, 2026-12-05), on the end card's plate.
+		in := *req.Intro
+		if in.Logo == nil {
+			in.Logo = logo
+		}
+		if req.EndCard != nil && in.Plate.Style == "" && len(in.Plate.Tints) == 0 {
+			in.Plate = req.EndCard.Plate
+		}
+		introLogo = in.Logo != nil
+		img, err := ComposeIntro(req.Format, in)
 		if err != nil {
 			return nil, err
 		}
@@ -283,15 +301,6 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		}
 		layers = append(layers, layer{p, l.Start, math.Min(l.End, total), req.Style.OnScreenIn})
 	}
-	// The logo is read once; a missing or broken logo leaves it out quietly, never failing the ad.
-	var logo image.Image
-	if req.LogoURL != "" && a.posts != nil {
-		if l, err := a.posts.download(ctx, req.LogoURL); err == nil {
-			logo = l
-		} else {
-			a.logger.Info("logo not drawn", zap.Error(err))
-		}
-	}
 	logoUntil := total
 	if req.EndCard != nil {
 		card := *req.EndCard
@@ -318,7 +327,12 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		layers = append(kept, layer{p, start, total, ""})
 		logoUntil = start
 	}
-	if req.SceneLogo && logo != nil && logoUntil > 0 {
+	// The corner logo starts as the intro's own logo goes, so the opening never shows two.
+	logoFrom := 0.0
+	if introLogo {
+		logoFrom = introEnd
+	}
+	if req.SceneLogo && logo != nil && logoUntil > logoFrom {
 		plate := PlateStyle{}
 		if req.EndCard != nil {
 			plate = req.EndCard.Plate
@@ -326,7 +340,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		if wm, err := ComposeWatermark(req.Format, logo, req.SceneLogoCorner, plate); err == nil && wm != nil {
 			p := filepath.Join(dir, "scenelogo.png")
 			if err := writePNG(p, wm); err == nil {
-				layers = append(layers, layer{p, 0, logoUntil, ""})
+				layers = append(layers, layer{p, logoFrom, logoUntil, ""})
 			}
 		}
 	}

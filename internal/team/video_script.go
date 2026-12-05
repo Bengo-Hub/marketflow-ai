@@ -80,6 +80,10 @@ type VideoScriptRequest struct {
 	// camera moves on the product photos, the product placed in new settings, the best moments
 	// of the clips, mixed with b-roll (ownerMediaTask; media/owner_media.go renders them).
 	OwnerScenes bool
+	// MusicOnly writes an ad with no narrator (owner, 2026-12-05: music only is the default): the
+	// captions carry the message as short on-screen lines over background music, every voiceover
+	// but a presenter's stays empty, and each scene's duration sets its length.
+	MusicOnly bool
 }
 
 // SeriesPart is one ad of a teaser series: 3 to 5 short linked ads, the offer hidden until the
@@ -433,7 +437,10 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	// The hooks are scored before render and the best one opens the ad when the writer's own pick
 	// scores clearly lower; the quality checks below then read the opening as it now is.
 	out.HookScores = r.scoreHooks(ctx, v.Hooks, in.Offering, lawFacts(tc, spec)+"\n"+in.Facts, r.lib.Quality.HookMaxChars)
-	if f := applyBestHook(&v, out.HookScores, r.hookCfg.Margin); f != nil {
+	if in.MusicOnly {
+		// No narrator: the opening caption is the hook, so no hook is spoken over it.
+		clearNarration(&v, in.Presenter)
+	} else if f := applyBestHook(&v, out.HookScores, r.hookCfg.Margin); f != nil {
 		out.Findings = append(out.Findings, *f)
 	}
 	out.Findings = append(out.Findings, QualityFindings(v, r.lib.Quality)...)
@@ -564,14 +571,18 @@ func scriptTask(in VideoScriptRequest) string {
 		fmt.Fprintf(&b, "The brand's market is %s people: every person in a visual or the actor is %s "+
 			"(for example \"a %s cashier\"), never another background unless the owner asked for it.\n", p, p, p)
 	}
-	fmt.Fprintf(&b, "The voiceover of each scene is what the narrator says during it. Keep all the voiceover together under %d characters "+
-		"so the ad fits %d seconds. Each caption is at most 5 words: the scene's one idea, shown small near the bottom of the screen, "+
-		"never a repeat of the voiceover.", in.Seconds*14, in.Seconds)
-	// The opening (owner 2026-11-30, J7): the first second and a half shows the brand's name and the
-	// first caption as the ad's theme, so the first scene must say at once what the ad is about.
-	b.WriteString(" The first scene is the hook: its first sentence, about two seconds spoken, says what the ad is about in the buyer's terms, " +
-		"and the brand or product is named naturally in the first or second sentence (the opening screen also shows the brand's name small). " +
-		"The first scene's caption is the ad's theme in at most 5 words, such as the result or the offer, never the brand's name alone.")
+	if in.MusicOnly {
+		b.WriteString(musicOnlyTask(in.Seconds, in.Presenter))
+	} else {
+		fmt.Fprintf(&b, "The voiceover of each scene is what the narrator says during it. Keep all the voiceover together under %d characters "+
+			"so the ad fits %d seconds. Each caption is at most 5 words: the scene's one idea, shown small near the bottom of the screen, "+
+			"never a repeat of the voiceover.", in.Seconds*14, in.Seconds)
+		// The opening (owner 2026-11-30, J7): the first second and a half shows the brand's name and the
+		// first caption as the ad's theme, so the first scene must say at once what the ad is about.
+		b.WriteString(" The first scene is the hook: its first sentence, about two seconds spoken, says what the ad is about in the buyer's terms, " +
+			"and the brand or product is named naturally in the first or second sentence (the opening screen also shows the brand's name small). " +
+			"The first scene's caption is the ad's theme in at most 5 words, such as the result or the offer, never the brand's name alone.")
+	}
 	b.WriteString(hookRule)
 	b.WriteString(" Set mood to a few words on how the background music should feel. Give a scene an sfx cue " +
 		"(at most 60 characters, a plain sound such as \"soft whoosh\") only where a sound lifts that moment; most scenes have none. " +
