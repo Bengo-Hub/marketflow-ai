@@ -136,6 +136,10 @@ func planScreens(scenes []ScriptScene, rules ScreenRules, shots []Screenshot, si
 			if !ok || !fitsDevice(shot, size, device) {
 				continue
 			}
+			// The drawn payment notice goes only on a scene that shows a payment (pay_notice.go).
+			if shot.ID == PayNoticeID && !payScene(sc) {
+				continue
+			}
 			// The least used first, and among equals one the owner chose for this device.
 			if pick == "" || used[shot.ID] < used[pick] || (used[shot.ID] == used[pick] && shot.Device == device && chosen != device) {
 				pick, chosen = shot.ID, shot.Device
@@ -152,14 +156,19 @@ func planScreens(scenes []ScriptScene, rules ScreenRules, shots []Screenshot, si
 
 // prepareScreens downloads the screenshots and plans their scenes onto the plan.
 func (s *Storyboards) prepareScreens(ctx context.Context, req *StoryboardRequest, bp *brandPlan, generated func(string) bool) {
-	if req.Screens == nil || !req.Screens.Enabled || len(req.Screenshots) == 0 {
+	rules := DefaultScreenRules()
+	if req.Screens != nil {
+		rules = *req.Screens
+	}
+	if !rules.Enabled {
 		return
 	}
-	wanted := false
+	wanted, pay := false, false
 	for _, sc := range req.Scenes {
 		wanted = wanted || (generated(sc.ID) && sceneDevice(sc) != "")
+		pay = pay || (generated(sc.ID) && payScene(sc))
 	}
-	if !wanted {
+	if !wanted || (len(req.Screenshots) == 0 && !pay) {
 		return
 	}
 	sizes := map[string]image.Point{}
@@ -178,7 +187,15 @@ func (s *Storyboards) prepareScreens(ctx context.Context, req *StoryboardRequest
 		}
 		bp.screens[shot.ID], sizes[shot.ID] = img, img.Bounds().Size()
 	}
-	for _, p := range planScreens(req.Scenes, *req.Screens, req.Screenshots, sizes, generated, func(id string) bool {
+	shots := req.Screenshots
+	if pay && !anyFits(shots, sizes, DevicePhone) {
+		// No phone screenshot of the business's own: the drawn notice (decision 241).
+		if img, err := PayNoticeScreen(payAmount(req.EndCard), 1080, 2160); err == nil {
+			bp.screens[PayNoticeID], sizes[PayNoticeID] = img, img.Bounds().Size()
+			shots = append(append([]Screenshot(nil), shots...), Screenshot{ID: PayNoticeID, Device: DevicePhone})
+		}
+	}
+	for _, p := range planScreens(req.Scenes, rules, shots, sizes, generated, func(id string) bool {
 		_, ok := bp.placements[id]
 		return ok
 	}) {
