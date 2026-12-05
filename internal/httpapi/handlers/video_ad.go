@@ -64,7 +64,7 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 		Audio: h.audioLevel(r.Context(), tenantID), Mood: req.Mood, NoAILabel: req.noAILabel(), Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People,
 		EndCard: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate}}
 	areq.AutoPremium, areq.PremiumBudgetUSD = h.premiumDefault(r.Context(), tenantID)
-	areq.MaxVideoUSD = capUSD(media.Policy(r.Context()).MaxVideoUSD, req.EpisodeCapUSD)
+	areq.MaxVideoUSD = withBudget(capUSD(media.Policy(r.Context()).MaxVideoUSD, req.EpisodeCapUSD), req.BudgetUSD)
 	areq.Brand, areq.Place = req.Brand, req.Place
 	areq.LogoEveryScene = req.LogoEveryScene == nil || *req.LogoEveryScene
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro
@@ -338,6 +338,11 @@ type adQuote struct {
 	// PlainCredits is the price with the owner's photos and clips shown as they are, sent when the
 	// plan makes scenes from them (owner_media.go).
 	PlainCredits int `json:"plain_credits,omitempty"`
+	// FullQuality* are set when the plan stepped scenes down to stay under the per-video ceiling:
+	// the budget to raise this video to (RaiseBudgetUSD, sent back as budget_usd) and the credits
+	// the full-quality ad charges. The owner raises it or keeps the cap (owner, 2026-12-05).
+	RaiseBudgetUSD     float64 `json:"raise_budget_usd,omitempty"`
+	FullQualityCredits int     `json:"full_quality_credits,omitempty"`
 }
 
 // AdQuote handles POST /api/v1/internal/creative/ad/quote (service key) with the render's
@@ -373,6 +378,9 @@ func (h *OSHandler) AdQuote(w http.ResponseWriter, r *http.Request) {
 				q.PlainCredits = c
 			}
 		}
+	}
+	if usd, c, ok := h.fullQualityOf(r, reg, areq, plan); ok {
+		q.RaiseBudgetUSD, q.FullQualityCredits = usd, c
 	}
 	if h.credits != nil {
 		q.Balance = h.balance(r.Context(), tenantID)
@@ -774,4 +782,37 @@ func capUSD(platform, episode float64) float64 {
 		return episode
 	}
 	return platform
+}
+
+// maxRaisedBudgetUSD bounds what one video's raised budget may be, whatever is sent.
+const maxRaisedBudgetUSD = 25.0
+
+// withBudget is the ceiling with the owner's raise for this video: the higher of the two, the
+// raise held to maxRaisedBudgetUSD.
+func withBudget(ceiling, budget float64) float64 {
+	budget = min(budget, maxRaisedBudgetUSD)
+	if budget > ceiling {
+		return budget
+	}
+	return ceiling
+}
+
+// fullQualityOf is what the ad costs with nothing stepped down for the per-video ceiling, when
+// the plan had to step down: the raise the owner can choose (raise_budget_usd, rounded up to the
+// next half dollar) and its credits. ok is false when the plan kept full quality.
+func (h *OSHandler) fullQualityOf(r *http.Request, reg registry.Registry, areq media.AdRequest, plan media.AdPlan) (usd float64, credits int, ok bool) {
+	if len(plan.PlainScenes) == 0 && !plan.EnhanceDropped {
+		return 0, 0, false
+	}
+	full := areq
+	full.MaxVideoUSD = maxRaisedBudgetUSD
+	fp, err := h.ads.Plan(r.Context(), full)
+	if err != nil || len(fp.PlainScenes) > 0 || fp.EnhanceDropped || fp.CostUSD <= plan.CostUSD {
+		return 0, 0, false
+	}
+	c, err := adCredits(reg, fp)
+	if err != nil {
+		return 0, 0, false
+	}
+	return math.Ceil(fp.CostUSD*2) / 2, c, true
 }

@@ -260,6 +260,10 @@ type adRequest struct {
 	// EpisodeCapUSD is a story episode's provider-cost cap (marketflow-api story.max_episode_usd);
 	// the lower of it and the platform's per-video ceiling applies (0: none).
 	EpisodeCapUSD float64 `json:"episode_cap_usd"`
+	// BudgetUSD is the owner's raised budget for this one video (marketflow-api metadata.budget_usd):
+	// when it is above the per-video ceiling, the ad is planned at full quality up to it (owner,
+	// 2026-12-05: quality is never cut silently; the owner raises the budget or keeps the cap).
+	BudgetUSD float64 `json:"budget_usd"`
 	// LogoEveryScene lays the logo small over every scene (creative.logo_every_scene); unset is on.
 	LogoEveryScene *bool `json:"logo_every_scene"`
 	// Palette and Audience name the brand colours and who it is for in the clip prompts.
