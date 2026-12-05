@@ -17,7 +17,9 @@ import (
 //   - pressure without a fact (compliance.LawFindings): urgency, scarcity, a "was" price or an
 //     unproven "best" the facts do not back is a finding for the owner (severity review) and
 //     ranks the draft lower. It never blocks, rewrites or empties a draft (owner, 2026-11-17);
-//     invented prices, banned claims and the compliance blocks still block;
+//     invented prices, banned claims and the compliance blocks still block. Since 2026-12-05 the
+//     dark patterns among them (a timer, stock, a review or a "was/now" price the facts do not
+//     back) are severity high: still kept as written, but marked for the owner to fix;
 //   - format (lawFormatFindings): every draft opens with a hook and ends with one specific call
 //     to action on one channel; a poster headline is short. These are advice (severity low).
 // The rest (relevance, emotion, identity, perceived value, repetition) is scored by the decide
@@ -42,15 +44,35 @@ func lawFacts(tc TenantContext, spec *promptopt.TaskSpec) string {
 	return b.String()
 }
 
-// lawFindingsFor turns the pressure checks on one draft into review findings, all of severity
-// review: the owner sees them (marketflow-api's FlaggedForReview holds an autopilot video for
-// them) and the draft is kept as written.
+// lawFindingsFor turns the pressure checks on one draft into findings. The owner sees them
+// (marketflow-api's FlaggedForReview holds an autopilot video for them) and the draft is kept as
+// written. A law used without its fact is a review finding, except the dark patterns below.
 func lawFindingsFor(id, text, facts string) []Finding {
 	var out []Finding
 	for _, f := range compliance.LawFindings(text, facts) {
-		out = append(out, Finding{Quote: id + ": " + f.Quote, Issue: "marketing law (" + f.Law + "): " + f.Reason, Severity: "review", Fix: f.Fix})
+		out = append(out, lawFinding(id, f))
 	}
 	return out
+}
+
+// darkPatterns are the laws whose unbacked use is a dark pattern (owner, 2026-12-05: persuasion is
+// strong but honest, and the honesty check rejects fake timers, invented stock, fake reviews and
+// fake "was/now" prices). The checks themselves are compliance.LawFindings's (the facts the writer
+// was given decide what is backed); here an unbacked one is severity high, shown as "Must fix".
+var darkPatterns = map[string]string{
+	"urgency":     "a countdown or deadline",
+	"scarcity":    "a stock or \"only N left\" claim",
+	"contrast":    "a \"was/now\" price or discount",
+	"testimonial": "a review or testimonial",
+}
+
+// lawFinding is one law finding on a draft: high for a dark pattern, review for the other laws.
+func lawFinding(id string, f compliance.LawFinding) Finding {
+	if what, ok := darkPatterns[f.Law]; ok {
+		return Finding{Quote: id + ": " + f.Quote, Severity: "high", Fix: f.Fix,
+			Issue: "dark pattern (" + f.Law + "): " + what + " the facts do not back; " + f.Reason}
+	}
+	return Finding{Quote: id + ": " + f.Quote, Issue: "marketing law (" + f.Law + "): " + f.Reason, Severity: "review", Fix: f.Fix}
 }
 
 // channelRes caches the compiled channel patterns per list entry (reviews run concurrently).

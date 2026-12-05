@@ -465,8 +465,14 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	})
 	// Two voices in UGC ads (owner, 2026-11-14): MF_AD_TWO_VOICE_PLAYBOOKS names the playbooks
 	// whose scripts may be read by a man and a woman taking turns (default ugc-video; "off").
+	// Hook scoring before render (drama-grade ads, Phase 4): MF_HOOK_SCORE_BUDGET, MF_HOOK_SWAP_MARGIN.
+	hookCfg, hookErr := team.HookScoreConfigFromEnv(os.Getenv)
+	if hookErr != nil {
+		logger.Warn("hook scoring config: using the defaults for the bad values", zap.Error(hookErr))
+	}
 	teamRuntime := team.New(team.Config{
-		Library: lib, Opt: optimizer, Router: modelRouter, Decider: decider,
+		HookScore: &hookCfg,
+		Library:   lib, Opt: optimizer, Router: modelRouter, Decider: decider,
 		Registry: registrySource.Get, Tools: agentTools, Source: osContext, Logger: logger,
 		TwoVoicePlaybooks: team.TwoVoicePlaybooksFromEnv(os.Getenv("MF_AD_TWO_VOICE_PLAYBOOKS")),
 		Nearby:            team.RedisNearbyCache(redisClient, cfg.Redis.Namespace),

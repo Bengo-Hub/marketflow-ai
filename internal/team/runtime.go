@@ -190,6 +190,8 @@ type Runtime struct {
 	twoVoice map[string]bool
 	// nearby caches the setting brief's web lookup of the landmarks near an address (nearby.go).
 	nearby NearbyCache
+	// hookCfg is the hook scoring setup (hook_score.go).
+	hookCfg HookScoreConfig
 }
 
 // Config configures a Runtime.
@@ -207,6 +209,9 @@ type Config struct {
 	TwoVoicePlaybooks []string
 	// Nearby caches the nearby-landmarks lookup (Redis); nil turns the lookup off.
 	Nearby NearbyCache
+	// HookScore is the hook scoring setup (MF_HOOK_SCORE_BUDGET, MF_HOOK_SWAP_MARGIN); nil is
+	// DefaultHookScoreConfig.
+	HookScore *HookScoreConfig
 }
 
 // readOnlyTools are the only tools specialists may use. Mutations are next
@@ -242,8 +247,13 @@ func New(cfg Config) *Runtime {
 	for _, k := range list {
 		twoVoice[k] = true
 	}
+	hookCfg := DefaultHookScoreConfig()
+	if cfg.HookScore != nil {
+		hookCfg = *cfg.HookScore
+	}
 	return &Runtime{lib: cfg.Library, opt: cfg.Opt, router: cfg.Router, decider: cfg.Decider, registry: reg,
-		tools: tools, source: cfg.Source, filter: compliance.NewFilter(), logger: logger.Named("team"), twoVoice: twoVoice, nearby: cfg.Nearby}
+		tools: tools, source: cfg.Source, filter: compliance.NewFilter(), logger: logger.Named("team"), twoVoice: twoVoice, nearby: cfg.Nearby,
+		hookCfg: hookCfg}
 }
 
 // mediaPlaybooks wait for an approved Creative Plan before any copy is written.

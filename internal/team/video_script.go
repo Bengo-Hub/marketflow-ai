@@ -301,6 +301,8 @@ type VideoScriptResult struct {
 	Calls    []llm.Call   `json:"calls,omitempty"`
 	// SettingBrief is where the scenes happen, as the Strategist wrote it (nil without place facts).
 	SettingBrief *SettingBrief `json:"setting_brief,omitempty"`
+	// HookScores rate each hook variant before render (hook_score.go); the chosen one opens the ad.
+	HookScores []HookScore `json:"hook_scores,omitempty"`
 }
 
 // ErrScriptBlocked is a script the review blocked; its findings say why.
@@ -419,6 +421,12 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	r.polishScript(&v, pb.Key, tpl.Key, NormalizeSpeaker(in.PresenterSpeaker))
 	applySettings(&v, brief)
 	out.SettingBrief = brief
+	// The hooks are scored before render and the best one opens the ad when the writer's own pick
+	// scores clearly lower; the quality checks below then read the opening as it now is.
+	out.HookScores = r.scoreHooks(ctx, v.Hooks, in.Offering, lawFacts(tc, spec)+"\n"+in.Facts, r.lib.Quality.HookMaxChars)
+	if f := applyBestHook(&v, out.HookScores, r.hookCfg.Margin); f != nil {
+		out.Findings = append(out.Findings, *f)
+	}
 	out.Findings = append(out.Findings, QualityFindings(v, r.lib.Quality)...)
 	if f := ownerMediaNote(v, in); f != nil {
 		out.Findings = append(out.Findings, *f)

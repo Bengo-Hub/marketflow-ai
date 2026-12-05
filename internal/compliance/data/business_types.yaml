@@ -130,6 +130,15 @@ marketing_laws:
       fix: Say what is specifically good, or cite the award or ranking from the facts.
       pattern: '(?i)\b(no\.?\s?1|number one|the best|best[- ]sell(ing|er)|the cheapest|lowest prices?|cheapest in|the leading|leading provider|most trusted|most popular|unbeatable|bora zaidi|nambari moja|bei nafuu zaidi)\b|(^|\s)#1\b'
       supported_by: '(?i)\b(award(ed)?|winner|ranked|rated|voted|certified best|tuzo)\b'
+    # Reviews and testimonials (owner, 2026-12-05: a dark-pattern check rejects fake reviews). The
+    # Studio writer's task lists the business's published reviews under "Real customer reviews",
+    # and a brand context can carry its rating or review count; anything else is invented proof.
+    - law: testimonial
+      same_phrase: true
+      reason: a review, rating or testimonial the facts do not give
+      fix: Remove the review claim, or quote a real published review word for word with its attribution.
+      pattern: '(?i)\b(customers?|clients?|buyers|users|everyone|mums|moms)\s+(say|says|are saying|love|rave about|swear by|agree)\b|\b[1-5](\.\d)?\s*(/\s*5\s*)?[- ]?stars?\b|\bfive[- ]star\b|\brated\s+[1-5](\.\d)?\b|\b(thousands|hundreds|\d[\d,]*\+?)\s+(of\s+)?(happy|satisfied|loyal)\s+(customers|clients)\b|\b\d[\d,]*\+?\s+reviews\b|\btestimonials?\b|\bwateja (wanasema|wanapenda)\b'
+      supported_by: '(?i)\breal customer reviews\b|\b(reviews?|testimonials?|ratings?)"?\s*:|\brated\s+[1-5](\.\d)?\s*/\s*5\b|\b\d[\d,]*\s+(google\s+|facebook\s+)?reviews\b'
 
 types:
   - key: generic

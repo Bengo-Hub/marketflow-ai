@@ -80,7 +80,8 @@ func findingWith(fs []Finding, quotePrefix, issue, severity string) bool {
 	return false
 }
 
-// Every marketing law is advice (owner, 2026-11-17): pressure without a fact and an unproven
+// Every marketing law is advice (owner, 2026-11-17): pressure without a fact (a dark pattern, high
+// since 2026-12-05) and an unproven
 // "best" are review findings and rank the variant lower, never drop it; the format checks are low.
 func TestReviewAppliesMarketingLaws(t *testing.T) {
 	r, _ := newRuntime(promptopt.TaskSpec{}, func(string, string) string { return "" }, nil)
@@ -113,8 +114,8 @@ func TestReviewAppliesMarketingLaws(t *testing.T) {
 		}
 	}
 	checks := []struct{ quote, issue, sev string }{
-		{"v2", "marketing law (urgency)", "review"},
-		{"v3", "marketing law (contrast)", "review"},
+		{"v2", "dark pattern (urgency)", "high"},
+		{"v3", "dark pattern (contrast)", "high"},
 		{"v4", "marketing law (superlative)", "review"},
 		{"v5", "more than one next step", "low"},
 		{"v6", "no hook", "low"},
@@ -137,18 +138,18 @@ func TestReviewAppliesMarketingLaws(t *testing.T) {
 	// With the real deadline in the facts, the same urgency is honest and gets no finding.
 	tc.MarketingContext = `{"offers":["Shea Butter Body Lotion KES 850. Offer ends: 30 November 2026"]}`
 	_, f := r.review(context.Background(), adBatch(t, variants[1]), &promptopt.TaskSpec{}, tc, 10)
-	if findingWith(f, "v2", "marketing law (urgency)", "") {
+	if findingWith(f, "v2", "dark pattern (urgency)", "") {
 		t.Fatalf("urgency backed by a real end date has no finding: %+v", f)
 	}
 	// The owner's own request counts as a fact (a Studio brief carries the promotion's end date).
 	tc.MarketingContext = ""
 	_, f = r.review(context.Background(), adBatch(t, variants[1]), &promptopt.TaskSpec{OptimisedBrief: "Offer ends: 30 November 2026"}, tc, 10)
-	if findingWith(f, "v2", "marketing law (urgency)", "") {
+	if findingWith(f, "v2", "dark pattern (urgency)", "") {
 		t.Fatalf("urgency backed by the brief has no finding: %+v", f)
 	}
 }
 
-// Plain-text copy (a WhatsApp message, a plan) keeps its text; the law is a review finding.
+// Plain-text copy (a WhatsApp message, a plan) keeps its text; invented stock is a high finding.
 func TestReviewMarketingLawsOnPlainText(t *testing.T) {
 	r, _ := newRuntime(promptopt.TaskSpec{}, func(string, string) string { return "" }, nil)
 	tc := TenantContext{BusinessType: "generic"}
@@ -158,7 +159,7 @@ func TestReviewMarketingLawsOnPlainText(t *testing.T) {
 	} {
 		text := st.Text
 		_, f := r.review(context.Background(), st, &promptopt.TaskSpec{}, tc, 3)
-		if st.Text != text || st.Error != "" || !findingWith(f, "text", "marketing law (scarcity)", "review") {
+		if st.Text != text || st.Error != "" || !findingWith(f, "text", "dark pattern (scarcity)", "high") {
 			t.Fatalf("%s: kept as written with a review finding: %+v %+v", st.Playbook, st, f)
 		}
 	}
@@ -260,5 +261,66 @@ func TestReviewScoresPersuasionAndRepetition(t *testing.T) {
 	}
 	if !findingWith(f, "v1", "persuades weakly", "low") || !findingWith(f, "", "do not share one core message", "low") {
 		t.Fatalf("findings = %+v", f)
+	}
+}
+
+// The honesty check (owner, 2026-12-05): a timer, stock, a review or a "was/now" price the facts
+// do not back is a dark pattern of severity high; the same line backed by the facts has no finding.
+func TestDarkPatternHonestyCheck(t *testing.T) {
+	reviews := "Real customer reviews you may quote word for word:\n- Soft skin in a week | Achieng, Kisumu"
+	cases := []struct {
+		name, text, facts string
+		law               string // "" means no finding
+		severity          string
+	}{
+		{"fake countdown", "Countdown on: order before it's too late.", "Shea lotion KES 850", "urgency", "high"},
+		{"real end date", "Offer ends Sunday.", "Offer ends: 30 November 2026", "", ""},
+		{"invented stock", "Only 3 left, grab yours.", "Shea lotion KES 850", "scarcity", "high"},
+		{"real stock", "Only 3 left at this price.", "Stock: 3 left", "", ""},
+		{"fake was price", "Was KES 1,200, now KES 850.", "Price: KES 850", "contrast", "high"},
+		{"real was price", "Was KES 1,200, now KES 850.", "Regular price KES 1,200; sale price KES 850", "", ""},
+		{"invented reviews", "Customers say it changed their skin.", "Shea lotion KES 850", "testimonial", "high"},
+		{"invented rating", "Rated 4.9 by our buyers.", "Shea lotion KES 850", "testimonial", "high"},
+		{"invented crowd", "Join 2,000 happy customers.", "Shea lotion KES 850", "testimonial", "high"},
+		{"real reviews in the request", "Customers say: soft skin in a week.", reviews, "", ""},
+		{"real rating in the brand context", "Rated 4.8 on Google.", `{"rating": "4.8/5 from 120 reviews"}`, "", ""},
+		{"unproven best stays a review finding", "The best lotion in Kisumu.", "", "superlative", "review"},
+		{"calm copy", "Soft skin after one cold night.", "", "", ""},
+	}
+	for _, c := range cases {
+		got := lawFindingsFor("s1", c.text, c.facts)
+		if c.law == "" {
+			if len(got) != 0 {
+				t.Errorf("%s: unexpected findings %+v", c.name, got)
+			}
+			continue
+		}
+		found := false
+		for _, f := range got {
+			if strings.Contains(f.Issue, "("+c.law+")") {
+				found = true
+				if f.Severity != c.severity || !strings.HasPrefix(f.Quote, "s1: ") || f.Fix == "" {
+					t.Errorf("%s: finding %+v, want severity %s", c.name, f, c.severity)
+				}
+				if c.severity == "high" && !strings.HasPrefix(f.Issue, "dark pattern (") {
+					t.Errorf("%s: a dark pattern is named as one: %q", c.name, f.Issue)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: want a %s finding, got %+v", c.name, c.law, got)
+		}
+	}
+}
+
+// The Studio writer's task carries the published reviews, so a quoted review is backed there.
+func TestWriterTaskBacksItsReviews(t *testing.T) {
+	task := approachTask(library.MustLoad(), library.AdTemplate{Key: "testimonial", Name: "Review"}, []string{"Soft skin in a week | Achieng"}, false)
+	if f := lawFindingsFor("script", "Customers say: soft skin in a week.", task); len(f) != 0 {
+		t.Fatalf("a review from the request is backed: %+v", f)
+	}
+	bare := approachTask(library.MustLoad(), library.AdTemplate{Key: "testimonial", Name: "Review", Requires: []string{"real_reviews"}}, nil, false)
+	if f := lawFindingsFor("script", "Customers say it works.", bare); len(f) == 0 {
+		t.Fatal("without reviews in the request a review claim is a dark pattern")
 	}
 }

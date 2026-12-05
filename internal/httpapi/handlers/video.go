@@ -251,7 +251,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "the script could not be written right now; nothing was charged")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"script": res.Script, "findings": res.Findings, "setting_brief": res.SettingBrief,
+	writeJSON(w, http.StatusOK, map[string]any{"script": res.Script, "findings": res.Findings, "setting_brief": res.SettingBrief, "hook_scores": res.HookScores,
 		"credits_charged": credits, "cost_usd": res.CostUSD})
 }
 
