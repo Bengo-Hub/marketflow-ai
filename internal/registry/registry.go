@@ -53,6 +53,11 @@ type Settings struct {
 	// MarginFloor is the lowest acceptable margin on AI credits (0.30 = 30%). The platform
 	// cost report in marketflow-api flags any tenant or month whose margin falls below it.
 	MarginFloor float64 `json:"margin_floor"`
+	// CostFloor makes every paid path charge at least its real provider cost once the work is
+	// made (Overrun): a storyboard drawn on the fallback route, a team turn on a premium model or
+	// a render whose review redid a clip never costs the platform more than it charged (owner,
+	// 2026-12-05). On by default; the platform owner can switch it off in the registry override.
+	CostFloor bool `json:"cost_floor"`
 	// MinDailyTestKES is the minimum daily spend per live ad for a platform to
 	// learn, by platform. It bounds how many ads a budget can test.
 	MinDailyTestKES map[string]float64 `json:"min_daily_test_kes"`
@@ -84,6 +89,8 @@ const (
 	CinematicFast       = "cinematic_fast_20s"
 	CinematicStandard   = "cinematic_standard_20s"
 	LaunchFee           = "launch_fee"
+	AgentRun            = "agent_run"
+	ComplaintReport     = "complaint_report"
 	// Ticketing's Vera AI outputs, charged by ticketing-api through the credits forecast and spend
 	// routes (ticketing Sprint 13). Text outputs, priced like the copy batch and script.
 	TicketingClassify      = "ticketing_classify"
@@ -104,6 +111,7 @@ func Defaults() Registry {
 			FixedSurcharge: 0, ReserveCredits: 5, NoPlanLaunchFee: 10,
 			MaxShortlist: 5, MaxVariants: 20,
 			MarginFloor: 0.30,
+			CostFloor:   true,
 			MinDailyTestKES: map[string]float64{
 				"facebook": 300, "instagram": 300, "whatsapp": 300,
 				"tiktok": 2600, // TikTok's ad group minimum is about USD 20 a day
@@ -112,6 +120,10 @@ func Defaults() Registry {
 		},
 		Outputs: map[string]Output{
 			ChatTurn:  {Key: ChatTurn, Name: "Conversation turn", Kind: "fee", Credits: 1},
+			// An automatic custom-agent run and a fresh complaint report are priced like a turn;
+			// they used to carry their own constants in the handlers.
+			AgentRun:        {Key: AgentRun, Name: "Automatic agent run", Kind: "fee", Credits: 1},
+			ComplaintReport: {Key: ComplaintReport, Name: "Complaint report", Kind: "fee", Credits: 1},
 			CopyBatch: {Key: CopyBatch, Name: "Copy batch (text variants)", Kind: "text", Credits: 1},
 			Script:    {Key: Script, Name: "Script and 3 hooks", Kind: "text", Credits: 1},
 			// Tier map of 2026-11-03 (marketflow/docs/integrations/ugc-provider-bakeoff.md). The
@@ -263,6 +275,28 @@ func (r Registry) CostCredits(usd float64) int {
 	}
 	costKES := usd * s.FXRate * (1 + s.FXBuffer) * (1 + s.RetryOverhead)
 	return max(1, int(math.Ceil(costKES/s.CreditCostBasis-1e-9)))
+}
+
+// Overrun is what a finished piece of work still owes when its real provider cost, priced with
+// CostCredits, came to more than the credits already charged for it. It is 0 when the cost
+// floor is off, when nothing was charged (free or exempt work stays free) or when the charge
+// covered the cost. Every paid path tops up through it, so one USD cost is one credit figure
+// everywhere.
+func (r Registry) Overrun(charged int, costUSD float64) int {
+	if !r.Settings.CostFloor || charged <= 0 {
+		return 0
+	}
+	return max(0, r.CostCredits(costUSD)-charged)
+}
+
+// Price is the fixed price of a fee or text output, with fallback when the output is missing
+// from an override, so a bad override never makes paid work free.
+func (r Registry) Price(key string, fallback int) int {
+	c, err := r.Credits(key)
+	if err != nil || c <= 0 {
+		return fallback
+	}
+	return c
 }
 
 // SmallestBundle returns the cheapest bundle covering a shortfall, or the

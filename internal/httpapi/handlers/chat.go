@@ -45,6 +45,8 @@ type ChatHandler struct {
 	// tenantType reads the tenant's own business type and whether the owner chose it (cached
 	// tenant context); nil or "" leaves the request and auto-detect to decide.
 	tenantType func(ctx context.Context, tenantID uuid.UUID) (string, bool)
+	// prices is the registry a paid turn is priced from (WithPrices); nil uses the defaults.
+	prices PriceSource
 }
 
 // WithTenantType makes the tenant's own business type pick the chat's compliance rules
@@ -188,7 +190,7 @@ func (h *ChatHandler) chargeMessage(w http.ResponseWriter, r *http.Request, tena
 		return "", true
 	}
 	key := "chat:" + uuid.NewString()
-	dec, err := h.credits.Spend(r.Context(), tenantID, 1, key)
+	dec, err := h.credits.Spend(r.Context(), tenantID, h.turnCredits(r.Context()), key)
 	if err != nil {
 		h.logger.Warn("ai credit check failed (fail-closed)", zap.String("tenant_id", tenantID.String()), zap.Error(err))
 		writeError(w, http.StatusServiceUnavailable, "AI credits could not be checked right now, try again shortly")

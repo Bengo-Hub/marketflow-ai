@@ -132,7 +132,10 @@ type scriptRequest struct {
 	// Format is the ad's format; the writer is told its shape (landscape, square or vertical).
 	Format    string `json:"format"`
 	VersionID string `json:"version_id"` // names the charge: script:<version_id>
-	Offering  string `json:"offering"`
+	// Attempt is marketflow-api's attempt at this version's script; a later attempt is its own
+	// charge (attemptKey), so a script written again after a refund is paid for.
+	Attempt  int    `json:"attempt"`
+	Offering string `json:"offering"`
 	Facts     string `json:"facts"`
 	Objective string `json:"objective"`
 	Audience  string `json:"audience"`
@@ -217,7 +220,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "script price is not configured")
 			return
 		}
-		key := "script:" + req.VersionID
+		key := attemptKey("script:"+req.VersionID, req.Attempt)
 		dec, err := h.spend(r.Context(), tenantID, int64(price), key, "Video ad script")
 		switch {
 		case err != nil:
@@ -251,6 +254,8 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "the script could not be written right now; nothing was charged")
 		return
 	}
+	// The writer, the review and the hook scoring on paid models: at least their real cost.
+	credits += h.chargeOverrun(r.Context(), tenantID, chargeKey, "Video ad script", credits, res.CostUSD)
 	writeJSON(w, http.StatusOK, map[string]any{"script": res.Script, "findings": res.Findings, "setting_brief": res.SettingBrief, "hook_scores": res.HookScores,
 		"credits_charged": credits, "cost_usd": res.CostUSD})
 }
@@ -501,6 +506,11 @@ func (h *OSHandler) startJob(w http.ResponseWriter, r *http.Request, tenantID uu
 		if res != nil && h.costs != nil {
 			h.costs.Add(ctx, tenantID, costledger.KindMedia, res.CostUSD)
 			h.costs.Count(ctx, tenantID, costledger.KindMedia)
+		}
+		// Made: the job pays at least its real provider cost (a fallback route, a clip the review
+		// redid). The top-up joins the job's credits, which marketflow-api adds to the version.
+		if err == nil && res != nil {
+			res.AudioCredits += h.chargeOverrun(ctx, tenantID, chargeKey, label, credits+res.AudioCredits, res.CostUSD)
 		}
 		return res, err
 	}

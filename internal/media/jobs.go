@@ -378,6 +378,10 @@ func (j *Jobs) RefundLost(ctx context.Context, jobID string, refund func(chargeK
 	if err := refund(AudioChargeKey(s.ChargeKey)); err != nil {
 		j.logger.Info("no sound and music charge to refund", zap.String("job_id", jobID), zap.Error(err))
 	}
+	// And the top-up to the real provider cost, if it was taken.
+	if err := refund(CostChargeKey(s.ChargeKey)); err != nil {
+		j.logger.Info("no provider cost top-up to refund", zap.String("job_id", jobID), zap.Error(err))
+	}
 	s.Status, s.Refunded, s.CreditsCharged = JobFailed, true, 0
 	if s.Error == "" {
 		s.Error = "the video job stopped; nothing was charged"

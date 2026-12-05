@@ -143,7 +143,7 @@ func (h *ChatHandler) LeadReply(w http.ResponseWriter, r *http.Request) {
 	chargeKey := ""
 	if h.credits != nil && !h.turnIsFree(ctx, tenantID) {
 		key := "lead-reply:" + uuid.NewString()
-		dec, err := h.credits.Spend(ctx, tenantID, 1, key)
+		dec, err := h.credits.Spend(ctx, tenantID, h.turnCredits(ctx), key)
 		if err != nil || !dec.Allowed {
 			writeJSON(w, http.StatusOK, LeadReplyResponse{Reply: handoffReply, Handoff: true, HandoffReason: "no AI credits"})
 			return

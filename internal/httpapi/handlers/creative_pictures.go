@@ -163,6 +163,8 @@ func (h *OSHandler) Pictures(w http.ResponseWriter, r *http.Request) {
 			h.refund(r, tenantID, keys[i]) // not made: its credits go back
 			continue
 		}
+		// A picture's scene route and the review's redraws: at least their real cost.
+		p.Credits += h.chargeOverrun(r.Context(), tenantID, keys[i], "Picture made with AI", p.Credits, p.CostUSD)
 		made = append(made, *p)
 		charged += p.Credits
 	}

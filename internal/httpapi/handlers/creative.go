@@ -41,6 +41,9 @@ type posterRequest struct {
 	reviewFacts
 	// Charge is false only when the caller already paid for this version.
 	Charge bool `json:"charge"`
+	// Attempt is marketflow-api's attempt at this version's poster: a later attempt is its own
+	// charge (attemptKey), so a poster made again after a refunded failure is paid for.
+	Attempt int `json:"attempt"`
 	// SceneURL asks for a text-only revision over this stored scene (the
 	// scene_url of an earlier poster): no generation and never a charge.
 	SceneURL string `json:"scene_url"`
@@ -149,7 +152,8 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "poster price is not configured")
 			return
 		}
-		dec, err := h.spend(WithBoughtFirst(r.Context()), tenantID, int64(price), "render:"+req.VersionID, "Poster")
+		key := attemptKey("render:"+req.VersionID, req.Attempt)
+		dec, err := h.spend(WithBoughtFirst(r.Context()), tenantID, int64(price), key, "Poster")
 		switch {
 		case err != nil:
 			h.logger.Warn("poster credit check failed", zap.String("version_id", req.VersionID), zap.Error(err))
@@ -159,7 +163,7 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 			writeCreditsExhausted(w, "Not enough AI credits for this poster. Buy a bundle from your billing page to keep going.")
 			return
 		case !dec.Exempt:
-			chargeKey, credits = "render:"+req.VersionID, price
+			chargeKey, credits = key, price
 		}
 	}
 
@@ -181,6 +185,8 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, "the poster could not be made right now; nothing was charged")
 		return
 	}
+	// The scene route and the review's redraws: at least their real cost.
+	credits += h.chargeOverrun(r.Context(), tenantID, chargeKey, "Poster", credits, res.CostUSD)
 	writeJSON(w, http.StatusOK, map[string]any{"poster": res, "credits_charged": credits})
 }
 

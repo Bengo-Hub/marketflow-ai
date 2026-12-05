@@ -32,7 +32,7 @@ func (h *OSHandler) takeAITurn(w http.ResponseWriter, r *http.Request, tenantID 
 	}
 	costledger.CountUnit(ctx)
 	if !h.chatFree.count(ctx, tenantID) {
-		_, _ = h.chargeQuiet(ctx, tenantID, 1, "os:help:"+uuid.NewString(), what)
+		_, _ = h.chargeQuiet(ctx, tenantID, int64(h.turnCredits(ctx)), "os:help:"+uuid.NewString(), what)
 	}
 	return true
 }

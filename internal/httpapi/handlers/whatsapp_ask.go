@@ -187,7 +187,7 @@ func (h *OSHandler) whatsAppTurn(ctx context.Context, r *http.Request, tenantID 
 	runID := uuid.NewString()
 	turnKey := ""
 	if h.credits != nil {
-		dec, err := h.spend(WithBoughtFirst(ctx), tenantID, 1, "os:"+runID+":turn", "Marketing team request (WhatsApp)")
+		dec, err := h.spend(WithBoughtFirst(ctx), tenantID, int64(h.turnCredits(ctx)), "os:"+runID+":turn", "Marketing team request (WhatsApp)")
 		if err != nil || !dec.Allowed {
 			out.NeedsCredits = err == nil
 			out.Reply = topUp

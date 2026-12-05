@@ -410,6 +410,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		creditSpender = handlers.NewHTTPCreditSpender(cfg.Security.SubscriptionsURL, cfg.Security.SubscriptionsKey, logger)
 	}
 	chatHandler := handlers.NewChatHandler(pipeline, sessionService, creditSpender, logger).
+		// A paid turn is priced from the registry's chat turn, like every other paid path.
+		WithPrices(registrySource.Get).
 		// Owner, 2026-11-11: chat free up to a daily allowance, then 1 credit per 5 turns.
 		WithAllowance(chatallowance.New(redisClient, cfg.Redis.Namespace, chatallowance.DefaultFreePerDay, chatallowance.DefaultTurnsPerCredit),
 			// The free turns a day follow the business's plan (chat_turns_daily), read from the
@@ -511,6 +513,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	adIntelHandler := handlers.NewAdIntelHandler(adintel.NewSearcher(adIntelSettings(resolver), redisClient, cfg.Redis.Namespace), logger).
 		// The Fix step: complaint themes from public reviews through Serper (adintel/serper).
 		WithComplaints(adintel.NewComplaints(complaintSettings(resolver), redisClient, cfg.Redis.Namespace, decider)).
+		WithPrices(registrySource.Get).
 		// Decide tags on the top winners and the Ads Specialist's summary (tags and shapes only).
 		WithTagging(decider, modelRouter).
 		WithCredits(creditSpender)

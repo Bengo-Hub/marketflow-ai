@@ -334,7 +334,7 @@ func (h *OSHandler) Ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A team turn runs on premium models, so it is paid from bought credits first (decision 240).
-	turnKey, ok := h.charge(w, r.WithContext(WithBoughtFirst(r.Context())), tenantID, 1, "os:"+runID+":turn", "Marketing team request")
+	turnKey, ok := h.charge(w, r.WithContext(WithBoughtFirst(r.Context())), tenantID, int64(h.turnCredits(r.Context())), "os:"+runID+":turn", "Marketing team request")
 	if !ok {
 		return
 	}
@@ -364,7 +364,7 @@ func (h *OSHandler) chargeTeamWork(ctx context.Context, tenantID uuid.UUID, key 
 	if h.credits == nil {
 		return "", nil
 	}
-	dec, err := h.spend(WithBoughtFirst(ctx), tenantID, 1, key, "Marketing team request")
+	dec, err := h.spend(WithBoughtFirst(ctx), tenantID, int64(h.turnCredits(ctx)), key, "Marketing team request")
 	if err != nil {
 		return "", fmt.Errorf("credits could not be checked: %w", err)
 	}
@@ -475,13 +475,13 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 		// Vera answered alone: the free chat allowance applies, as on the chat page; past it,
 		// the same price as a chat turn.
 		if req.deferredCharge && h.chatFree != nil && !h.chatFree.count(ctx, tenantID) {
-			if key, ok := h.chargeQuiet(ctx, tenantID, 1, "os:"+runID+":chat", "Marketing team request"); ok {
+			if key, ok := h.chargeQuiet(ctx, tenantID, int64(h.turnCredits(ctx)), "os:"+runID+":chat", "Marketing team request"); ok {
 				turnKey = key
 			}
 		}
 	}
 	if turnKey != "" {
-		out.CreditsCharged = 1
+		out.CreditsCharged = h.turnCredits(ctx)
 	}
 	if res.CopyBatchRun {
 		price, _ := h.registry(ctx).Credits(registry.CopyBatch)
@@ -490,6 +490,11 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 				out.CreditsCharged += price
 			}
 		}
+	}
+	// A charged turn pays at least what its model calls cost (premium specialists, Vera's answer).
+	// A free turn (the chat allowance, an exempt business) stays free.
+	if turnKey != "" {
+		out.CreditsCharged += h.chargeTurnOverrun(ctx, tenantID, runID, "Marketing team request", out.CreditsCharged, meter)
 	}
 	h.keepRun(ctx, tenantID, req, runID, res)
 	out.Reply = chatReply(out)
@@ -634,10 +639,6 @@ type agentRunRequest struct {
 	Billable bool `json:"billable"`
 }
 
-// agentRunCredits is the price of one automatic custom-agent run, the same as
-// a Marketing team request.
-const agentRunCredits = 1
-
 const customAgentSystem = `You are a custom MarketFlow agent working for one business. Follow the owner's instructions below. Use only the tools you are given. Never invent data; if a tool fails, say what you could not do.`
 
 // spendTools are never run by an automatic agent, whatever its allowed_tools say: they create ad
@@ -704,7 +705,8 @@ func (h *OSHandler) AgentRun(w http.ResponseWriter, r *http.Request) {
 	// refunded when the run fails.
 	chargeKey := ""
 	if req.Billable && h.credits != nil {
-		dec, cerr := h.spend(r.Context(), tenantID, agentRunCredits, "agent:"+req.RunID, "Automatic agent run")
+		// Priced from the registry's agent run output (was a constant here).
+		dec, cerr := h.spend(r.Context(), tenantID, int64(h.prices(r.Context()).Price(registry.AgentRun, 1)), "agent:"+req.RunID, "Automatic agent run")
 		switch {
 		case cerr != nil:
 			h.logger.Warn("agent run credit check failed", zap.String("run_id", req.RunID), zap.Error(cerr))

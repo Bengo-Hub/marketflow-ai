@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bengobox/marketflow-ai/internal/adintel"
+	"github.com/bengobox/marketflow-ai/internal/registry"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -27,6 +28,8 @@ type AdIntelHandler struct {
 	// resolver turns a competitor's plain name into its website for the search (owner
 	// 2026-11-29); nil searches names as they are.
 	resolver *adintel.Resolver
+	// prices is the registry a complaint report is priced from (WithPrices).
+	prices PriceSource
 }
 
 // WithResolver looks up a plain competitor name's website before searching its ads.
@@ -86,7 +89,7 @@ func (h *AdIntelHandler) Complaints(w http.ResponseWriter, r *http.Request) {
 	key := ""
 	if h.credits != nil && !h.complaints.Cached(r.Context(), req.Query, req.Country) {
 		key = fmt.Sprintf("complaints:%s:%s:%s", tid, time.Now().UTC().Format("2006-01"), complaintKey(req.Query, req.Country))
-		dec, err := h.credits.Spend(r.Context(), tid, complaintReportCredits, key)
+		dec, err := h.credits.Spend(r.Context(), tid, int64(fixedPrice(r.Context(), h.prices, registry.ComplaintReport, 1)), key)
 		if err != nil {
 			h.logger.Warn("complaint report credit check failed", zap.String("tenant", req.TenantID), zap.Error(err))
 			writeError(w, http.StatusServiceUnavailable, "AI credits could not be checked right now, try again shortly")
@@ -116,9 +119,6 @@ func (h *AdIntelHandler) Complaints(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "the complaint search failed; try again later")
 	}
 }
-
-// complaintReportCredits is the price of one fresh complaint report.
-const complaintReportCredits = 1
 
 func complaintKey(query, country string) string {
 	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(query)) + "|" + strings.ToLower(country)))

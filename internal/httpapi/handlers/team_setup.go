@@ -51,7 +51,7 @@ func (h *OSHandler) teamTurn(ctx context.Context, r *http.Request, tenantID uuid
 	if setup.First {
 		h.refund(r, tenantID, turnKey)
 	} else if turnKey != "" {
-		out.CreditsCharged = 1
+		out.CreditsCharged = h.turnCredits(ctx)
 	}
 	sink.done(out)
 	return true

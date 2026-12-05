@@ -425,3 +425,7 @@ func AudioWithoutPaidParts(level string) string {
 // AudioChargeKey is the charge key of a render's cues and music: the render's own key plus
 // ":audio", so a retry of the same charge never pays twice and a lost job's refund finds it.
 func AudioChargeKey(renderKey string) string { return renderKey + ":audio" }
+
+// CostChargeKey is the charge key of a top-up to the real provider cost (registry.Overrun): the
+// work's own key plus ":cost", so a retried top-up never pays twice and a lost job's refund finds it.
+func CostChargeKey(chargeKey string) string { return chargeKey + ":cost" }
