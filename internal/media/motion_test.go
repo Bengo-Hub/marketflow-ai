@@ -15,7 +15,7 @@ import (
 // Each delivery moves differently (J7), and the transitions never fade the hook's first frame or
 // the end card.
 func TestMotionStylesAndTransitions(t *testing.T) {
-	if StyleFor(DeliveryUGC).Transition != TransitionCut || StyleFor("unknown") != StyleFor(DeliveryAd) {
+	if StyleFor(DeliveryUGC).Transition != TransitionWhip || StyleFor(DeliveryAd).Transition != TransitionPunch || StyleFor(DeliveryInfo).Transition != TransitionDip || StyleFor("unknown") != StyleFor(DeliveryAd) {
 		t.Fatal("styles by delivery")
 	}
 	seen := map[string]bool{}
@@ -47,6 +47,45 @@ func TestMotionStylesAndTransitions(t *testing.T) {
 	}
 }
 
+// A punch settles each later scene in and a whip smears both sides of every cut, never the hook's
+// first frame or the end card; a scene whose effect fails falls back to a plain dip.
+func TestPunchAndWhipTransitions(t *testing.T) {
+	scenes := []AdScene{{Seconds: 3}, {Seconds: 3}, {Seconds: 4}}
+	applyTransitions(scenes, StyleFor(DeliveryAd))
+	if scenes[0].EnterFX != "" || scenes[1].EnterFX != TransitionPunch || scenes[2].EnterFX != TransitionPunch || scenes[1].ExitFX != "" {
+		t.Fatalf("punch %+v", scenes)
+	}
+	if f := enterFilter(scenes[1], 1080, 1920); !strings.Contains(f, "zoompan=") || !strings.Contains(f, "lt(on,6)") || !strings.Contains(f, "s=1080x1920") {
+		t.Fatalf("punch filter %q", f)
+	}
+	if enterFilter(scenes[0], 1080, 1920) != "" || whipFilter(scenes[1], 1080) != "" || fadeFilters(scenes[1]) != "" {
+		t.Fatal("a punch scene has no whip or fade")
+	}
+	scenes = []AdScene{{Seconds: 3}, {Seconds: 3}, {Seconds: 4}}
+	applyTransitions(scenes, StyleFor(DeliveryUGC))
+	if scenes[0].EnterFX != "" || scenes[0].ExitFX != TransitionWhip || scenes[1].EnterFX != TransitionWhip || scenes[2].ExitFX != "" {
+		t.Fatalf("whip %+v", scenes)
+	}
+	if f := whipFilter(scenes[1], 1080); f != "avgblur=sizeX=49:sizeY=1:enable='lt(t,0.120)+gt(t,2.880)'" {
+		t.Fatalf("whip filter %q", f)
+	}
+	if f := whipFilter(scenes[0], 1080); !strings.Contains(f, "gt(t,2.880)") || strings.Contains(f, "lt(t,") {
+		t.Fatalf("hook whip %q", f)
+	}
+	plain := plainTransition(scenes[1])
+	if plain.EnterFX != "" || plain.ExitFX != "" || plain.FadeIn != 0.12 || plain.FadeOut != 0.12 || whipFilter(plain, 1080) != "" {
+		t.Fatalf("fallback %+v", plain)
+	}
+	if f := fadeFilters(plain); !strings.Contains(f, "fade=t=in") || !strings.Contains(f, "color=black") {
+		t.Fatalf("fallback fades %q", f)
+	}
+	info := []AdScene{{Seconds: 3}, {Seconds: 3}}
+	applyTransitions(info, StyleFor(DeliveryInfo))
+	if info[1].FadeIn == 0 || info[1].EnterFX != "" {
+		t.Fatalf("an explainer fades plainly %+v", info)
+	}
+}
+
 // ffmpeg takes the moving words, the fades and the intro in one assembly. Needs ffmpeg.
 func TestAssembleWithMotionAndIntro(t *testing.T) {
 	ff, err := exec.LookPath("ffmpeg")
@@ -74,7 +113,7 @@ func TestAssembleWithMotionAndIntro(t *testing.T) {
 		http.ServeFile(w, r, p)
 	}))
 	defer srv.Close()
-	for _, d := range []string{DeliveryAd, DeliveryKids} {
+	for _, d := range []string{DeliveryAd, DeliveryUGC, DeliveryKids} {
 		store := &fileStore{dir: t.TempDir()}
 		a := NewAssembler(store, nil, nil)
 		res, err := a.Make(context.Background(), AssembleRequest{

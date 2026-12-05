@@ -34,6 +34,12 @@ const (
 	TransitionCut   = "cut"
 	TransitionDip   = "dip"   // through black
 	TransitionFlash = "flash" // through white
+	// TransitionPunch opens each scene slightly zoomed in and settles it in a blink, on the
+	// whoosh at the cut (Phase 2, owner 2026-12-05).
+	TransitionPunch = "punch"
+	// TransitionWhip smears the last moment of a scene and the first of the next sideways, like a
+	// fast pan, on the whoosh at the cut.
+	TransitionWhip = "whip"
 )
 
 // MotionStyle is how an ad's words and scenes move.
@@ -41,17 +47,17 @@ type MotionStyle struct {
 	CaptionIn  string  // the spoken-word captions
 	OnScreenIn string  // the scene captions and the intro
 	Transition string  // between scenes
-	FadeSec    float64 // each side of a dip or flash
+	FadeSec    float64 // each side of a dip or flash; the length of a punch or whip
 }
 
-// motionStyles by delivery: a sales ad is crisp, UGC stays raw (cuts, little motion), kids'
-// ads bounce, a story breathes, an explainer slides like slides.
+// motionStyles by delivery: a sales ad punches in on each cut, UGC whips like a phone pan,
+// kids' ads bounce and flash, a story breathes, an explainer fades plainly like slides.
 var motionStyles = map[string]MotionStyle{
-	DeliveryAd:    {CaptionIn: TextRise, OnScreenIn: TextSlide, Transition: TransitionDip, FadeSec: 0.10},
-	DeliveryUGC:   {CaptionIn: TextNone, OnScreenIn: TextRise, Transition: TransitionCut},
+	DeliveryAd:    {CaptionIn: TextRise, OnScreenIn: TextSlide, Transition: TransitionPunch, FadeSec: 0.20},
+	DeliveryUGC:   {CaptionIn: TextNone, OnScreenIn: TextRise, Transition: TransitionWhip, FadeSec: 0.12},
 	DeliveryKids:  {CaptionIn: TextDrop, OnScreenIn: TextDrop, Transition: TransitionFlash, FadeSec: 0.08},
 	DeliveryStory: {CaptionIn: TextRise, OnScreenIn: TextRise, Transition: TransitionDip, FadeSec: 0.18},
-	DeliveryInfo:  {CaptionIn: TextSlide, OnScreenIn: TextSlide, Transition: TransitionCut},
+	DeliveryInfo:  {CaptionIn: TextSlide, OnScreenIn: TextSlide, Transition: TransitionDip, FadeSec: 0.12},
 }
 
 // StyleFor is the motion style of a delivery; an unknown one gets the sales ad's.
@@ -99,10 +105,72 @@ func fadeFilters(s AdScene) string {
 	return strings.Join(parts, ",")
 }
 
+// punchZoom is how far in a punched scene starts before it settles.
+const punchZoom = 0.15
+
+// whipBlur is the sideways smear of a whip, as a share of the frame's width.
+const whipBlur = 0.045
+
+// enterFilter is a punch scene's settle-in zoom, w x h at the ad's frame rate; "" for none. It
+// runs before the clean timestamps, so its own frame count starts at the scene's first frame.
+func enterFilter(s AdScene, w, h int) string {
+	if s.EnterFX != TransitionPunch || s.FXSec <= 0 {
+		return ""
+	}
+	n := max(2, int(math.Round(s.FXSec*adFPS)))
+	return fmt.Sprintf("zoompan=z='if(lt(on,%d),1+%g*pow(1-on/%d,2),1)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=%dx%d:fps=%d",
+		n, punchZoom, n, w, h, adFPS)
+}
+
+// whipFilter is a whip scene's sideways smear at its start, its end or both; "" for none.
+func whipFilter(s AdScene, w int) string {
+	if s.FXSec <= 0 {
+		return ""
+	}
+	var when []string
+	if s.EnterFX == TransitionWhip {
+		when = append(when, fmt.Sprintf("lt(t,%.3f)", s.FXSec))
+	}
+	if s.ExitFX == TransitionWhip && s.Seconds > s.FXSec*2 {
+		when = append(when, fmt.Sprintf("gt(t,%.3f)", s.Seconds-s.FXSec))
+	}
+	if len(when) == 0 {
+		return ""
+	}
+	size := max(8, int(math.Round(float64(w)*whipBlur)))
+	return fmt.Sprintf("avgblur=sizeX=%d:sizeY=1:enable='%s'", size, strings.Join(when, "+"))
+}
+
+// plainTransition turns a scene's punch or whip into the plain dip it falls back to when this
+// ffmpeg cannot draw the effect: the ad still changes scenes softly, it never fails for it.
+func plainTransition(s AdScene) AdScene {
+	if s.EnterFX != "" {
+		s.FadeIn = s.FXSec
+	}
+	if s.ExitFX != "" {
+		s.FadeOut = s.FXSec
+	}
+	s.EnterFX, s.ExitFX, s.FadeColour = "", "", "black"
+	return s
+}
+
 // applyTransitions sets each scene's fades from the style: none at the very start (the hook shows
-// at once) and none into the last scene's end card.
+// at once) and none into the last scene's end card. A punch settles each later scene in; a whip
+// smears both sides of every cut. Both land on the cut, where the whoosh plays (transitions.go).
 func applyTransitions(scenes []AdScene, st MotionStyle) {
 	if st.Transition == TransitionCut || st.FadeSec <= 0 || len(scenes) < 2 {
+		return
+	}
+	if st.Transition == TransitionPunch || st.Transition == TransitionWhip {
+		for i := range scenes {
+			scenes[i].FXSec = st.FadeSec
+			if i > 0 {
+				scenes[i].EnterFX = st.Transition
+			}
+			if i < len(scenes)-1 && st.Transition == TransitionWhip {
+				scenes[i].ExitFX = st.Transition
+			}
+		}
 		return
 	}
 	colour := "black"

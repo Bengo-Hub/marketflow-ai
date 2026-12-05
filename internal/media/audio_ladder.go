@@ -397,8 +397,9 @@ func mixGraph(in mixInputs) []string {
 	return graph
 }
 
-// musicPrompt is the music asked for: the ad's mood, then the configured style.
-func musicPrompt(mood, delivery, style string) string {
+// musicPrompt is the music asked for: the ad's mood, then its arc (musicArc), then the
+// configured style.
+func musicPrompt(mood, delivery, style, arc string) string {
 	mood = strings.TrimSpace(mood)
 	if mood == "" {
 		mood = strings.ToLower(DeliveryFor(delivery).Name)
@@ -406,7 +407,52 @@ func musicPrompt(mood, delivery, style string) string {
 	if r := []rune(mood); len(r) > 200 {
 		mood = string(r[:200])
 	}
-	return strings.TrimSpace(strings.Trim(mood, " ,.") + ", " + style)
+	p := strings.Trim(mood, " ,.")
+	if arc = strings.Trim(strings.TrimSpace(arc), " ,."); arc != "" {
+		p += ", " + arc
+	}
+	return strings.TrimSpace(p + ", " + style)
+}
+
+// maxArcMoods caps the moods named in an arc, so a long script still gets a short prompt.
+const maxArcMoods = 4
+
+// defaultArc is the arc of an ad whose script names no scene moods.
+const defaultArc = "calm opening, building through the middle, peaking warmly at the closing card"
+
+// musicArc is the shape of the ad's music (owner, 2026-12-05, Phase 2): one track that builds and
+// peaks as the closing card comes in, where the reveal chime plays, instead of a track per scene
+// (too costly). The script's scene moods, when it names them, set the steps ("calm opening, then
+// tense, warm release at the closing card"), with repeats merged and at most maxArcMoods named; a
+// one-scene ad has no arc.
+func musicArc(scenes []ScriptScene) string {
+	if len(scenes) < 2 {
+		return ""
+	}
+	var moods []string
+	for _, s := range scenes {
+		m := strings.ToLower(strings.Trim(strings.Join(strings.Fields(s.Mood), " "), " ,."))
+		if r := []rune(m); len(r) > 40 {
+			m = strings.TrimSpace(string(r[:40]))
+		}
+		if m != "" && (len(moods) == 0 || moods[len(moods)-1] != m) {
+			moods = append(moods, m)
+		}
+	}
+	if len(moods) < 2 {
+		return defaultArc
+	}
+	if len(moods) > maxArcMoods {
+		// Keep the opening, the last steps and the release.
+		moods = append(moods[:1], moods[len(moods)-maxArcMoods+1:]...)
+	}
+	last := len(moods) - 1
+	parts := []string{moods[0] + " opening"}
+	for _, m := range moods[1:last] {
+		parts = append(parts, "then "+m)
+	}
+	parts = append(parts, moods[last]+" release peaking at the closing card")
+	return strings.Join(parts, ", ")
 }
 
 // AudioWithoutPaidParts is the nearest level below this one with no generated parts: score

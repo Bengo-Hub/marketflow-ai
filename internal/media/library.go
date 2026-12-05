@@ -28,13 +28,17 @@ const TypeMediaLibrary = "media-library"
 // libraryOwner is the library's owner segment in object keys.
 const libraryOwner = "platform"
 
-// maxLibraryBytes caps a library read.
-const maxLibraryBytes = 32 << 20
+// maxLibraryBytes caps a library sound; maxLibraryVideoBytes caps a library clip (a b-roll clip of
+// up to MaxClipSeconds; a larger one is simply not kept).
+const (
+	maxLibraryBytes      = 32 << 20
+	maxLibraryVideoBytes = 64 << 20
+)
 
 func init() {
 	objectstore.Register(objectstore.MediaType{
-		Name: TypeMediaLibrary, Public: true, MaxBytes: maxLibraryBytes,
-		Allowed: []string{"audio/mpeg"}, CacheControl: "public, max-age=31536000, immutable",
+		Name: TypeMediaLibrary, Public: true, MaxBytes: maxLibraryVideoBytes,
+		Allowed: []string{"audio/mpeg", "video/mp4"}, CacheControl: "public, max-age=31536000, immutable",
 	})
 }
 
@@ -42,6 +46,8 @@ func init() {
 const (
 	LibrarySFX   = "sfx"
 	LibraryMusic = "music"
+	// LibraryVideo is generic b-roll: a scene with no people, product, brand or place (broll.go).
+	LibraryVideo = "video"
 )
 
 // LibraryStore keeps the platform's shared assets.
@@ -52,21 +58,47 @@ type LibraryStore interface {
 	LibraryPut(ctx context.Context, kind, hash string, data []byte) error
 }
 
-// libraryKey is a library file's object key: marketflow/platform/media-library/<kind>/<hash>.mp3.
+// libraryChecker is a library that can say whether it holds a file without reading it, so a plan
+// can price a library clip at nothing.
+type libraryChecker interface {
+	LibraryHas(ctx context.Context, kind, hash string) bool
+}
+
+// libraryFile is a kind's file extension, content type and size cap.
+func libraryFile(kind string) (ext, contentType string, maxBytes int) {
+	if kind == LibraryVideo {
+		return ".mp4", "video/mp4", maxLibraryVideoBytes
+	}
+	return ".mp3", "audio/mpeg", maxLibraryBytes
+}
+
+// libraryKey is a library file's object key: marketflow/platform/media-library/<kind>/<hash>.mp3
+// (.mp4 for a clip).
 func (o ObjectStore) libraryKey(kind, hash string) (string, error) {
-	return o.S.Key(objectstore.Owner{TenantID: libraryOwner}, TypeMediaLibrary, kind, hash+".mp3")
+	ext, _, _ := libraryFile(kind)
+	return o.S.Key(objectstore.Owner{TenantID: libraryOwner}, TypeMediaLibrary, kind, hash+ext)
+}
+
+// LibraryHas implements libraryChecker; a lookup failure counts as missing.
+func (o ObjectStore) LibraryHas(ctx context.Context, kind, hash string) bool {
+	if o.S == nil || !o.S.Enabled() {
+		return false
+	}
+	key, err := o.libraryKey(kind, hash)
+	if err != nil {
+		return false
+	}
+	ok, err := o.S.Exists(ctx, key)
+	return err == nil && ok
 }
 
 // LibraryRead implements LibraryStore.
 func (o ObjectStore) LibraryRead(ctx context.Context, kind, hash string) ([]byte, bool) {
-	if o.S == nil || !o.S.Enabled() {
+	if !o.LibraryHas(ctx, kind, hash) {
 		return nil, false
 	}
 	key, err := o.libraryKey(kind, hash)
 	if err != nil {
-		return nil, false
-	}
-	if ok, err := o.S.Exists(ctx, key); err != nil || !ok {
 		return nil, false
 	}
 	r, _, _, err := o.S.Open(ctx, key)
@@ -74,8 +106,9 @@ func (o ObjectStore) LibraryRead(ctx context.Context, kind, hash string) ([]byte
 		return nil, false
 	}
 	defer r.Close()
-	data, err := io.ReadAll(io.LimitReader(r, maxLibraryBytes+1))
-	if err != nil || len(data) == 0 || len(data) > maxLibraryBytes {
+	_, _, maxBytes := libraryFile(kind)
+	data, err := io.ReadAll(io.LimitReader(r, int64(maxBytes)+1))
+	if err != nil || len(data) == 0 || len(data) > maxBytes {
 		return nil, false
 	}
 	return data, true
@@ -86,11 +119,15 @@ func (o ObjectStore) LibraryPut(ctx context.Context, kind, hash string, data []b
 	if o.S == nil || !o.S.Enabled() {
 		return fmt.Errorf("media: object storage is not configured")
 	}
+	_, contentType, maxBytes := libraryFile(kind)
+	if len(data) > maxBytes {
+		return fmt.Errorf("media: a library %s is over %d bytes", kind, maxBytes)
+	}
 	key, err := o.libraryKey(kind, hash)
 	if err != nil {
 		return err
 	}
-	return o.S.Put(ctx, key, data, "audio/mpeg")
+	return o.S.Put(ctx, key, data, contentType)
 }
 
 // librarySeconds is the length a shared asset is made at: a cue to the half second, music up to

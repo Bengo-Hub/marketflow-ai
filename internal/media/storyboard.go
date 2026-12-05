@@ -230,6 +230,10 @@ func (s *Storyboards) Plan(req StoryboardRequest) (stills []Still, generated int
 				visual += ". In the scene: " + p.Surface
 			}
 			st.Prompt = StillPrompt(req.Format, req.Delivery, withStillCues(visual, req.Palette, Who{req.Audience, req.People}))
+			if !placed && f.Ref == "" && neutralBRoll(sc, req.Brand, req.Place) {
+				// Generic b-roll may be shared across tenants (broll.go): no brand colours, no people.
+				st.Prompt = StillPrompt(req.Format, req.Delivery, visual)
+			}
 			if f.Ref != "" {
 				// The real product from the owner's photo, placed in the scene (owner_media.go); no cue
 				// words, which would sit over the product.

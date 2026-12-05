@@ -62,6 +62,11 @@ type AdScene struct {
 	FadeIn     float64 `json:"fade_in,omitempty"`
 	FadeOut    float64 `json:"fade_out,omitempty"`
 	FadeColour string  `json:"fade_colour,omitempty"`
+	// EnterFX and ExitFX are a punch or whip at the scene's start and end, FXSec long
+	// (motion.go applyTransitions); a scene whose effect this ffmpeg cannot draw gets a dip.
+	EnterFX string  `json:"enter_fx,omitempty"`
+	ExitFX  string  `json:"exit_fx,omitempty"`
+	FXSec   float64 `json:"fx_sec,omitempty"`
 }
 
 // AssembleRequest is a whole ad.
@@ -198,7 +203,13 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 			return nil, err
 		}
 		out := filepath.Join(dir, fmt.Sprintf("s%d.mp4", i))
-		if err := a.normalize(ctx, raw, out, s, size.X, size.Y, enc); err != nil {
+		err := a.normalize(ctx, raw, out, s, size.X, size.Y, enc)
+		if err != nil && (s.EnterFX != "" || s.ExitFX != "") && ctx.Err() == nil {
+			// The punch or whip could not be drawn here: the scene changes with a plain dip instead.
+			a.logger.Warn("scene transition effect failed; using a plain fade", zap.Int("scene", i+1), zap.Error(err))
+			err = a.normalize(ctx, raw, out, plainTransition(s), size.X, size.Y, enc)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("media: scene %d: %w", i+1, err)
 		}
 		fmt.Fprintf(&list, "file '%s'\n", filepath.ToSlash(out))
@@ -470,6 +481,14 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 	if f := fadeFilters(s); f != "" {
 		fades = "," + f
 	}
+	// A whip's smear runs with the fades; a punch's zoom runs before the clean timestamps.
+	if f := whipFilter(s, w); f != "" {
+		fades += "," + f
+	}
+	pts := cleanPTS
+	if f := enterFilter(s, w, h); f != "" {
+		pts = f + "," + cleanPTS
+	}
 	if s.VideoURL == "" {
 		frames := int(math.Ceil(s.Seconds * adFPS))
 		// zoompan turns the single input frame into exactly `frames` frames with
@@ -479,10 +498,10 @@ func (a *Assembler) normalize(ctx context.Context, in, out string, s AdScene, w,
 		// the scenes are joined. The push-in works on a 2x frame so it does not judder.
 		zoomStep := 0.08 / float64(frames)
 		vf := fmt.Sprintf("%s,scale=%d:%d,zoompan=z='min(zoom+%.6f,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=%d:s=%dx%d:fps=%d,setsar=1,%s%s,%s",
-			frame, w*2, h*2, zoomStep, frames, w, h, adFPS, cleanPTS, fades, sceneColour)
+			frame, w*2, h*2, zoomStep, frames, w, h, adFPS, pts, fades, sceneColour)
 		args = []string{"-i", in, "-filter_complex", vf, "-frames:v", strconv.Itoa(frames)}
 	} else {
-		vf := fmt.Sprintf("%s,setsar=1,fps=%d,tpad=stop_mode=clone:stop_duration=%s,%s%s,%s", frame, adFPS, dur, cleanPTS, fades, sceneColour)
+		vf := fmt.Sprintf("%s,setsar=1,fps=%d,tpad=stop_mode=clone:stop_duration=%s,%s%s,%s", frame, adFPS, dur, pts, fades, sceneColour)
 		if s.RampSpeed > 1 && s.RampAt > 0 && s.RampAt < s.Seconds {
 			// The speed-up runs on the source first; the frame, hold and fades then work as for any clip.
 			vf = rampFilter("0:v", "ramped", s.RampAt, s.RampSpeed) + ";[ramped]" + vf

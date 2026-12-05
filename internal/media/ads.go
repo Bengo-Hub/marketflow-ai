@@ -93,6 +93,9 @@ type ScriptScene struct {
 	// StartS is where an owner_footage scene starts inside its clip (seconds); 0 is the start or
 	// the renderer's own choice.
 	StartS float64 `json:"start_s,omitempty"`
+	// Mood is the scene's feel for the music arc ("calm", "tense", "warm"); optional. It shapes
+	// only the music prompt (musicArc), never the scene's hash.
+	Mood string `json:"mood,omitempty"`
 }
 
 // SceneCache is one rendered scene kept for later versions of the ad: its voice-over and,
@@ -582,6 +585,9 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 		case FrameGenerated:
 			sp.Work, sp.source = WorkStill, req.Stills[s.ID]
 			sp.StillPrompt = StillPrompt(req.Format, req.Delivery, withStillCues(sceneVisual(s), req.Palette, Who{req.Audience, req.People}))
+			if f.Ref == "" && neutralBRoll(s, req.Brand, req.Place) {
+				sp.StillPrompt = StillPrompt(req.Format, req.Delivery, sceneVisual(s)) // as storyboard.go draws it
+			}
 			if f.Ref != "" {
 				sp.StillPrompt = productScenePrompt(req.Format, req.Delivery, sceneVisual(s), req.Palette, Who{req.Audience, req.People})
 			}
@@ -644,7 +650,7 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 	// Music is priced before the budget fit so the fit counts it (it was left out before
 	// 2026-11-20, so an "in budget" plan could still run over by the music bed).
 	if plan.Audio == AudioScore {
-		if c := a.cachedMusic(ctx, req, musicPrompt(req.Mood, req.Delivery, a.audio.MusicStyle), adSeconds); c != nil {
+		if c := a.cachedMusic(ctx, req, musicPrompt(req.Mood, req.Delivery, a.audio.MusicStyle, musicArc(req.Scenes)), adSeconds); c != nil {
 			plan.MusicRoute = c.Route // the earlier version's music is reused at no cost
 		} else {
 			plan.MusicUSD, plan.MusicRoute = a.sounds.Quote(ctx, CapMusic, tierOf(req), adSeconds)
@@ -691,7 +697,16 @@ func (a *Ads) priceScene(ctx context.Context, req AdRequest, s ScriptScene, sp *
 		sp.Route, sp.CostUSD, sp.Estimated = route, usd, est
 		sp.Prompt, sp.NegativePrompt = presenterPromptFor(sp.Route, sceneText(s))
 	case WorkClip:
-		usd, route, est := a.clips.QuoteFor(ctx, tier, clipSeconds(sp.Seconds), sp.AvoidText)
+		if a.brollInLibrary(ctx, req, s, *sp) {
+			// Generic b-roll another ad already made: copied from the platform library, no cost (broll.go).
+			sp.Route, sp.Prompt = RouteLibrary, clipPrompt(sceneText(s))
+			return nil
+		}
+		secs := clipSeconds(sp.Seconds)
+		if sharedBRoll(req, s, *sp) && a.library() != nil {
+			secs = brollSeconds(secs) // a shared clip is made at the library's length
+		}
+		usd, route, est := a.clips.QuoteFor(ctx, tier, secs, sp.AvoidText)
 		if route == "" {
 			return fmt.Errorf("%w: no clip route is available", ErrNoRoute)
 		}
@@ -1242,7 +1257,7 @@ func (a *Ads) startSounds(ctx context.Context, req AdRequest, plan AdPlan, outs 
 		}()
 	}
 	if audioLevelOf(req.Audio) == AudioScore {
-		prompt := musicPrompt(req.Mood, req.Delivery, a.audio.MusicStyle)
+		prompt := musicPrompt(req.Mood, req.Delivery, a.audio.MusicStyle, musicArc(req.Scenes))
 		if c := a.cachedMusic(ctx, req, prompt, total); c != nil {
 			// The same music as the version this one was revised from: no new track, no cost.
 			snd.music = &SoundResult{URL: c.URL, Key: c.Key, Route: c.Route}
@@ -1383,6 +1398,18 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 		route, cost = p.Route, p.CostUSD
 	case WorkClip:
 		secs := clipSeconds(out.seconds)
+		// Generic b-roll comes from the platform library when another ad already made it; a new
+		// one is made at the library's length and kept there for the next ad (broll.go).
+		shared := sharedBRoll(req, s, sp) && a.library() != nil
+		if shared && a.brollFromLibrary(ctx, req, s, sp, secs, path) {
+			route = RouteLibrary
+			break
+		}
+		palette, audience, people := req.Palette, req.Audience, req.People
+		if shared {
+			// A shared clip carries no business's colours or people in its motion prompt.
+			secs, palette, audience, people = brollSeconds(secs), nil, "", ""
+		}
 		// The start frame is fitted to the ad's shape first, so every clip comes out that shape.
 		frame, fitUSD, err := a.frames.fitShape(ctx, req.TenantID, req.VersionID, sceneName(sp)+"-frame", sp.source, req.Format)
 		cost += fitUSD
@@ -1399,12 +1426,15 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 		}
 		_, rt, _, err := a.clips.Animate(ctx, ClipRequest{TenantID: req.TenantID, VersionID: req.VersionID, SceneURL: frame,
 			Prompt: prompt, Seconds: secs, Tier: sceneTier(req, sp), Format: req.Format, AvoidText: sp.AvoidText, Scenario: ScenarioAdClip,
-			Palette: req.Palette, Audience: req.Audience, People: req.People}, path)
+			Palette: palette, Audience: audience, People: people}, path)
 		if err != nil {
 			return fmt.Errorf("media: clip scene %s: %w", sp.SceneID, err)
 		}
 		route = rt.Key
 		cost += rt.Cost(float64(secs))
+		if shared {
+			a.keepBRoll(ctx, req, s, sp, secs, path)
+		}
 	}
 	key, url, _, err := a.files.PutClip(ctx, req.TenantID, req.VersionID+"-"+sceneName(sp), path)
 	if err != nil {
