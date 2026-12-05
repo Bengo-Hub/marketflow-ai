@@ -50,17 +50,21 @@ type TodayRequest struct {
 	Language    string
 	// Place is the business's own town (its profile's business_city), "" when unknown.
 	Place string
+	// StoryCount is how many story ideas to add (today_story.go); 0 writes none. Never for a shared set.
+	StoryCount int
 }
 
 // TodayPrompt is one idea: a short title for the pill and the full request it fills in.
 type TodayPrompt struct {
 	Title    string `json:"title"`
-	Format   string `json:"format"` // video | poster
+	Format   string `json:"format"` // video | poster | story
 	Offering string `json:"offering"`
 	Angle    string `json:"angle"`
 	Audience string `json:"audience"`
 	WhyToday string `json:"why_today"`
 	Prompt   string `json:"prompt"`
+	// Story is a story idea's whole Story series form (Format "story").
+	Story *TodayStory `json:"story,omitempty"`
 }
 
 // TodayResult is the day's set and what it cost.
@@ -164,6 +168,11 @@ func (r *Runtime) TodayPrompts(ctx context.Context, in TodayRequest) (*TodayResu
 			continue
 		}
 		out = cleanTodayIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, in.Shared, pass)
+	}
+	// Story ideas only with the day's other ideas (the set is cached as one) and never in the
+	// shared set, which has no business of its own to tell a story about.
+	if len(out) > 0 && in.StoryCount > 0 && !in.Shared {
+		out = append(out, r.storyIdeas(ctx, in, tc, in.StoryCount, user, class, allowed, pass)...)
 	}
 	_, usd := meter.Totals()
 	if len(out) == 0 {
