@@ -56,7 +56,7 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 			cache[c.Hash] = c
 		}
 	}
-	req.Scenes = media.NeutralScenes(media.FitShots(req.Scenes, req.PhotoURLs, append([]string{}, req.FootageURLs...), req.PhotoInfo), req.Cues, req.PhotoURLs, req.FootageURLs, req.PhotoInfo)
+	req.Scenes = media.NeutralScenes(media.FitShots(media.StripNotes(req.Scenes), req.PhotoURLs, append([]string{}, req.FootageURLs...), req.PhotoInfo), req.Cues, req.PhotoURLs, req.FootageURLs, req.PhotoInfo)
 	areq := media.AdRequest{TenantID: tenantID, VersionID: req.VersionID, Format: req.Format, Kind: req.Kind, Tier: req.Tier,
 		Voice: req.Voice, Delivery: req.Delivery, Prefs: media.VoicePrefs{Gender: req.VoiceGender, Accent: req.VoiceAccent},
 		Language: req.Language, Scenes: req.Scenes, Photos: req.PhotoURLs, PhotoInfo: req.PhotoInfo, Footage: req.FootageURLs,
@@ -465,7 +465,7 @@ func (h *OSHandler) Storyboard(w http.ResponseWriter, r *http.Request) {
 		Tier: h.premiumTier(r.Context(), tenantID, media.TierStandard), Brand: req.Brand, Place: req.Place, Previous: req.PreviousStills, Branding: req.Branding,
 		Screens: req.Screens, Screenshots: req.Screenshots, Face: req.Face, Cues: req.Cues,
 		Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People}
-	sreq.Scenes = media.NeutralScenes(media.FitShots(sreq.Scenes, req.PhotoURLs, nil, req.PhotoInfo), req.Cues, req.PhotoURLs, nil, req.PhotoInfo)
+	sreq.Scenes = media.NeutralScenes(media.FitShots(media.StripNotes(sreq.Scenes), req.PhotoURLs, nil, req.PhotoInfo), req.Cues, req.PhotoURLs, nil, req.PhotoInfo)
 	if accent, err := parseHexColor(req.Accent); err == nil && strings.TrimSpace(req.Headline+req.CTA) != "" {
 		sreq.EndCard = &media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate}
 	}
