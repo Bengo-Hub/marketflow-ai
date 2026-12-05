@@ -64,7 +64,11 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 		Audio: h.audioLevel(r.Context(), tenantID), Mood: req.Mood, NoAILabel: req.noAILabel(), Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People,
 		EndCard: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate}}
 	areq.AutoPremium, areq.PremiumBudgetUSD = h.premiumDefault(r.Context(), tenantID)
-	areq.MaxVideoUSD = withBudget(capUSD(media.Policy(r.Context()).MaxVideoUSD, req.EpisodeCapUSD), req.BudgetUSD)
+	// The platform's per-video cap no longer blocks a tenant's ad (owner, 2026-12-05): the ad keeps full
+	// quality and is charged in credits from its real provider cost; only a balance that does not
+	// cover it stops the render. A hard safety bound (maxRaisedBudgetUSD) and a story episode's own cap
+	// still apply, and the owner can raise one video's budget past an episode cap.
+	areq.MaxVideoUSD = withBudget(capUSD(maxRaisedBudgetUSD, req.EpisodeCapUSD), req.BudgetUSD)
 	areq.Brand, areq.Place = req.Brand, req.Place
 	areq.LogoEveryScene = req.LogoEveryScene == nil || *req.LogoEveryScene
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro

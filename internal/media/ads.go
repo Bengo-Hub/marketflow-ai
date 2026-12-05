@@ -665,7 +665,8 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 	// No video ad costs more than the platform's max_video_budget_usd at provider prices, on any
 	// tier or tenant. A plan still over it is refused with what to change, before any spend.
 	if ceiling > 0 && plan.CostUSD > ceiling+0.005 {
-		return plan, &UserError{OverLimit: true, Msg: fmt.Sprintf("this video would cost about USD %.2f to make, over the USD %.2f limit per video; raise this video's budget to keep it as planned, or make it shorter, use fewer scenes or a standard quality", plan.CostUSD, ceiling)}
+		// The tenant sees this message: no provider prices in it (platform staff see USD in the plan).
+		return plan, &UserError{OverLimit: true, Msg: "this video is too long or has too many made scenes to make in one go; make it shorter or use fewer scenes"}
 	}
 	return plan, nil
 }
