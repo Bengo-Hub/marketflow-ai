@@ -504,7 +504,9 @@ func (s *Storyboards) PrepareBranding(ctx context.Context, req *StoryboardReques
 	frames := newFrameChooser(req.Photos, nil, req.PhotoInfo)
 	generated := map[string]bool{}
 	for _, sc := range req.Scenes {
-		if frames.choose(sc).Source == FrameGenerated {
+		// A paying scene drawn from a shared payment picture already has what its phone shows, so
+		// nothing is placed over it.
+		if f := frames.choose(sc); f.Source == FrameGenerated && !f.Pay {
 			generated[sc.ID] = true
 		}
 	}

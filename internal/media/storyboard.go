@@ -38,6 +38,16 @@ var StillRoutes = []Route{
 	{Key: "fal/seedream-v5-lite", Provider: "fal", Capability: CapStill, PriceUSD: 0.035, Quality: 4, PAYG: true, Timeout: 60 * time.Second, Fallback: true},
 }
 
+// StillQuoteUSD is the provider price quoted for drawing one new still: the dearest still route,
+// so the quote is never under what the still costs.
+func StillQuoteUSD() float64 {
+	out := 0.0
+	for _, rt := range StillRoutes {
+		out = max(out, rt.PriceUSD)
+	}
+	return out
+}
+
 // Storyboard still sources.
 const (
 	StillActor     = "actor"
@@ -235,16 +245,22 @@ func (s *Storyboards) Plan(req StoryboardRequest) (stills []Still, generated int
 				st.Prompt = StillPrompt(req.Format, req.Delivery, visual)
 			}
 			if f.Ref != "" {
-				// The real product from the owner's photo, placed in the scene (owner_media.go); no cue
-				// words, which would sit over the product.
-				st.Prompt, st.Ref, st.Photo, st.Origin = productScenePrompt(req.Format, req.Delivery, visual, req.Palette, Who{req.Audience, req.People}), f.Ref, f.Photo, f.Origin
+				// The real product from the owner's photo, placed in the scene (owner_media.go), or the
+				// shared payment picture made a real scene (pay_notice.go); no cue words, which would
+				// sit over the product or the phone.
+				prompt := productScenePrompt
+				if f.Pay {
+					prompt = payScenePrompt
+				}
+				st.Prompt, st.Ref, st.Photo, st.Origin = prompt(req.Format, req.Delivery, visual, req.Palette, Who{req.Audience, req.People}), f.Ref, f.Photo, f.Origin
 			} else if c, ok := req.brand.cue(sc.ID); ok {
 				st.plainPrompt, st.Prompt, st.Cue = st.Prompt, withCue(st.Prompt, c), strings.TrimSpace(c.Text)
 			}
 			// A vouched still (no prompt) predates the planned banner, so it is drawn again.
 			// So does one whose screenshot the business has since removed or replaced.
 			planned, _ := req.brand.placement(sc.ID)
-			if p, ok := previousStill(req.Previous, sc.ID, st.Prompt); ok && !(placed && p.Prompt == "") &&
+			// A vouched still that already carries its placement (a scene change keeps it) stays.
+			if p, ok := previousStill(req.Previous, sc.ID, st.Prompt); ok && !(placed && p.Prompt == "" && p.Logo == nil && p.Screen == nil) &&
 				(p.Prompt != "" || p.Cue == st.Cue) && (p.Screen == nil) == (planned.ScreenID == "") && (p.Screen == nil || p.Screen.ID == planned.ScreenID) {
 				st.URL, st.Key, st.Route, st.Reused = p.URL, p.Key, p.Route, true
 				st.Logo, st.PlainURL, st.PlainKey, st.Screen = p.Logo, p.PlainURL, p.PlainKey, p.Screen
@@ -530,11 +546,25 @@ func sceneVisual(sc ScriptScene) string {
 	if v == "" {
 		v = strings.TrimSpace(sc.Caption)
 	}
-	return withSetting(v, sc.Setting)
+	return withExtra(withSetting(v, sc.Setting), sc.Extra)
 }
 
 // sceneText is the visual line a clip or presenter route is sent, in the scene's setting.
-func sceneText(sc ScriptScene) string { return withSetting(strings.TrimSpace(sc.Visual), sc.Setting) }
+func sceneText(sc ScriptScene) string {
+	return withExtra(withSetting(strings.TrimSpace(sc.Visual), sc.Setting), sc.Extra)
+}
+
+// withExtra adds the scene rules' lines (cues.go) after the visual and setting.
+func withExtra(text, extra string) string {
+	extra = pictureOnly(extra)
+	if extra == "" {
+		return text
+	}
+	if text == "" {
+		return extra
+	}
+	return strings.TrimRight(text, ". ") + ". " + extra
+}
 
 // withSetting adds the setting brief's line to a visual, so every generated picture and clip
 // happens in the business's real town and kind of place (owner, 2026-11-20).

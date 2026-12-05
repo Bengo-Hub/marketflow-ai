@@ -38,6 +38,10 @@ type PhotoInfo struct {
 	Logo    bool     `json:"logo,omitempty"`
 	Caption string   `json:"caption,omitempty"`
 	Tags    []string `json:"tags,omitempty"`
+	// Pay marks a shared mobile payment picture from the platform's resource pool (a hand holding
+	// a phone with a payment open, owner 2026-12-05): a scene about paying is drawn from it as a
+	// new real scene in the business's setting, never shown as it is (payRef).
+	Pay bool `json:"pay,omitempty"`
 }
 
 // FrameChoice is where a scene's first frame comes from.
@@ -46,8 +50,10 @@ type FrameChoice struct {
 	URL    string // the photo or footage link ("" for a generated still or the actor)
 	Photo  int    // the 1-based photo index for FramePhoto
 	Origin string // OriginOffering or OriginLibrary for FramePhoto
-	// Ref is the owner's product photo a generated product_scene still is drawn from (owner_media.go).
+	// Ref is the owner's product photo a generated product_scene still is drawn from (owner_media.go),
+	// or the shared payment picture a paying scene is drawn from (Pay).
 	Ref string
+	Pay bool
 }
 
 // photoInfo is the description of photo i; a request without descriptions counts every photo
@@ -77,7 +83,7 @@ func newFrameChooser(photos, footage []string, info []PhotoInfo) *frameChooser {
 func (c *frameChooser) offering() []int {
 	var out []int
 	for i := range c.photos {
-		if in := photoInfo(c.info, i); !in.Library && !in.Logo {
+		if in := photoInfo(c.info, i); !in.Library && !in.Logo && !in.Pay {
 			out = append(out, i)
 		}
 	}
@@ -117,10 +123,38 @@ func (c *frameChooser) choose(sc ScriptScene) FrameChoice {
 			return FrameChoice{Source: FramePhoto, URL: c.photos[i], Photo: i + 1, Origin: OriginOffering}
 		}
 	}
+	if sc.Shot == ShotBRoll && payingScene(sc) {
+		if i := c.payRef(sc); i >= 0 {
+			return FrameChoice{Source: FrameGenerated, Ref: c.photos[i], Photo: i + 1, Origin: OriginLibrary, Pay: true}
+		}
+	}
 	if i := c.libraryMatch(sc); i >= 0 {
 		return FrameChoice{Source: FramePhoto, URL: c.photos[i], Photo: i + 1, Origin: OriginLibrary}
 	}
 	return FrameChoice{Source: FrameGenerated}
+}
+
+// payRef is the shared payment picture that fits a paying scene best (the most words of its
+// caption and tags in the scene), or -1 when the request has none.
+func (c *frameChooser) payRef(sc ScriptScene) int {
+	words := contentWords(sc.Visual + " " + sc.Caption + " " + sc.Voiceover)
+	best, bestScore := -1, -1
+	for i := range c.photos {
+		in := photoInfo(c.info, i)
+		if !in.Pay {
+			continue
+		}
+		score := 0
+		for w := range contentWords(in.Caption + " " + strings.Join(in.Tags, " ")) {
+			if words[w] {
+				score++
+			}
+		}
+		if score > bestScore {
+			best, bestScore = i, score
+		}
+	}
+	return best
 }
 
 // libraryMatch is the brand-library picture whose caption or tags clearly match the scene, or
@@ -134,7 +168,7 @@ func (c *frameChooser) libraryMatch(sc ScriptScene) int {
 	best, bestScore := -1, 0
 	for i := range c.photos {
 		in := photoInfo(c.info, i)
-		if !in.Library || in.Logo {
+		if !in.Library || in.Logo || in.Pay {
 			continue
 		}
 		score := 0

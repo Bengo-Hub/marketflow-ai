@@ -40,6 +40,7 @@ const (
 	IssueOffLocation  = "off_location"  // the place does not fit the business's town or setting
 	IssueTalkingFace  = "talking_face"  // someone faces the camera or talks in a scene a voice-over reads
 	IssueWrongName    = "wrong_name"    // a person or business name that does not match the brief
+	IssueAITell       = "ai_tell"       // a tell of an AI picture: wrong finger count, old cars, a phone used wrongly
 	IssueOther        = "other"
 )
 
@@ -213,9 +214,19 @@ For each picture, compare it with what it should show and report only real probl
 - off_location: the place does not fit the business's town or setting (for example a foreign city, a generic studio, snow, or a village where a modern town is expected).
 - talking_face: in a picture marked "voice-over scene", a person looks at the camera, poses for it or seems to speak (the words are spoken by a voice-over there, so it looks like a broken lip sync).
 - wrong_name: a person's or business's name drawn on or written in the picture does not match, letter for letter, the business name or the names in what the picture should show (for example "Agnes Ndemo" where the brief says "Agnes Moraa").
+- ai_tell: a tell that the picture was made by AI (see the checks below).
 Severity is high when the owner would reject the picture, low when it is a small blemish.
-Reply with one JSON object only: {"pass":true|false,"issues":[{"frame":"<label>","kind":"logo|legibility|text_artefact|wrong_brand|irrelevant|off_location|talking_face|wrong_name|other","severity":"high|low","note":"<under 20 words>"}]}.
+Reply with one JSON object only: {"pass":true|false,"issues":[{"frame":"<label>","kind":"logo|legibility|text_artefact|wrong_brand|irrelevant|off_location|talking_face|wrong_name|ai_tell|other","severity":"high|low","note":"<under 20 words>"}]}.
 pass is false when any issue is high.`
+
+// aiTellChecks are the tells of AI pictures the owner saw in a finished ad (2026-12-05); each is
+// reported as a high ai_tell on the picture that has it.
+const aiTellChecks = `Also check every picture for these tells of an AI picture, each a high "ai_tell" issue:
+- a hand with more or fewer than five fingers, fused or bent fingers, or an extra hand;
+- a car, matatu, bus or motorbike that looks decades old where today's street is meant (vehicles should be recent models, as on Kenyan roads today), or a fully readable number plate or one not in the current Kenyan style;
+- a phone held upside down, a phone seen from the back while someone scrolls or types on it, or a phone in use with its screen dark or switched off (a phone in use has its lit screen facing the person, the right way up);
+- an invented app or website screen where the picture should show the business's own screen.
+`
 
 // Review runs one round over the frames. A failed call returns an error and no verdict.
 func (r *Reviewer) Review(ctx context.Context, brief ReviewBrief, frames []ReviewFrame) (ReviewVerdict, error) {
@@ -241,6 +252,8 @@ func (r *Reviewer) Review(ctx context.Context, brief ReviewBrief, frames []Revie
 	if w := strings.TrimSpace(brief.Words); w != "" {
 		fmt.Fprintf(&b, "Exact words drawn on the pictures: %s\n", strings.Join(strings.Fields(w), " "))
 	}
+	// The AI tells go with every review, whatever prompt the settings give (owner, 2026-12-05).
+	b.WriteString(aiTellChecks)
 	b.WriteString("Pictures, in order:\n")
 	var images []string
 	for i, f := range frames {
@@ -286,7 +299,7 @@ func parseVerdict(reply string) (ReviewVerdict, error) {
 	kept := v.Issues[:0]
 	for _, is := range v.Issues {
 		switch is.Kind {
-		case IssueLogo, IssueLegibility, IssueTextArtefact, IssueWrongBrand, IssueIrrelevant, IssueOffLocation, IssueTalkingFace, IssueWrongName:
+		case IssueLogo, IssueLegibility, IssueTextArtefact, IssueWrongBrand, IssueIrrelevant, IssueOffLocation, IssueTalkingFace, IssueWrongName, IssueAITell:
 		default:
 			is.Kind = IssueOther
 		}

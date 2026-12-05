@@ -353,7 +353,7 @@ func clipRoute(key string) (Route, bool) {
 }
 
 // clipNegativePrompt is sent to every clip route that takes one.
-const clipNegativePrompt = "text, letters, words, subtitles, captions, signs, signage, writing on screens, logos, watermark, blur, distortion, low quality"
+const clipNegativePrompt = "text, letters, words, subtitles, captions, signs, signage, writing on screens, logos, watermark, blur, distortion, low quality, extra fingers, missing fingers, deformed hands, upside-down phone, dark phone screen, vintage cars"
 
 // writingWords are things in a scene that carry writing: screens, signs and printed matter.
 var writingWords = []string{"screen", "monitor", "laptop", "computer", "tablet", "phone", "smartphone", "dashboard",

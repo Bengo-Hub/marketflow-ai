@@ -25,6 +25,26 @@ func payScene(sc ScriptScene) bool {
 	return sceneDevice(sc) == DevicePhone && payWords.MatchString(sc.Visual)
 }
 
+// payingWords find a scene about a buyer paying by phone (owner, 2026-12-05: hadia's M-Pesa
+// scene showed a matatu ride with a phone in someone's hand, nothing about paying). The marks'
+// neutral words ("mobile money") are here too, since a generated scene's visual has them.
+var payingWords = regexp.MustCompile(`(?i)\b(m-?pesa|stk( push)?|lipa na|mobile (money|payments?)|pay(s|ing)? (by|with|via|on|using|through) (the |their |her |his |a )?(phone|mobile|m-?pesa|mobile money)|pay by phone|phone payments?|till number|paybill|payment (prompt|request|pop-?up)|enters? (the |their |her |his )?(m-?pesa )?pin)\b`)
+
+// payingScene reports a scene about paying by phone, the buyer's side; a phone receiving a
+// payment (payScene) has the drawn notice instead.
+func payingScene(sc ScriptScene) bool {
+	return !payScene(sc) && payingWords.MatchString(sc.Visual+" "+sc.Caption+" "+sc.Voiceover)
+}
+
+// payScenePrompt is the still prompt of a paying scene drawn from a shared payment picture: a
+// new real photo of a buyer's hand holding the phone with its payment open, in the scene's own
+// setting (the business's counter or the buyer's home), the screen kept as in the picture.
+func payScenePrompt(format, delivery, visual string, palette [][3]int, who Who) string {
+	base := "Make a new real photo from the reference picture: a customer's hand, with five fingers, holds a smartphone like the one in the reference, " +
+		"its screen lit, facing the customer and the right way up, with the same mobile payment screen as in the reference, sharp and in focus, in this scene: " + visual
+	return StillPrompt(format, delivery, withStillCues(base, palette, who))
+}
+
 // payAmount is the amount line from the end card's price ("KES 850"); "" when there is none.
 func payAmount(o *Overlay) string {
 	if o == nil {

@@ -499,7 +499,10 @@ const settingRule = "\nPlace every scene in the SETTING BRIEF given above: set e
 	"describes a person who belongs there. Never move a scene to a studio, another town or another country. " +
 	"Vary the places: two scenes in a row share a setting only when the presenter carries on talking. When the brief names " +
 	"landmarks or street life, the opening or another outdoor scene shows one of them in the background (a tower down the " +
-	"street, matatus passing, the lake) so a local viewer knows the town at a glance; interiors stay inside the business's own kind of place.\n"
+	"street, matatus passing, the lake) so a local viewer knows the town at a glance; interiors stay inside the business's own kind of place. " +
+	"A scene about paying (M-Pesa, mobile money, pay by phone) shows the payment itself: the buyer holding a phone with the payment open on its lit " +
+	"screen, at the business's counter or at home with the offering, never a commute, bus or matatu. A phone in use is held the right way up " +
+	"with its lit screen facing the person using it.\n"
 
 // hookRule asks for hooks a buyer in this place would stop for (marketing laws: attention, relevance).
 const hookRule = " Each of the three hooks uses something specific and true from the facts, the setting brief or the brand " +

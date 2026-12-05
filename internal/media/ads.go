@@ -96,6 +96,9 @@ type ScriptScene struct {
 	// Mood is the scene's feel for the music arc ("calm", "tense", "warm"); optional. It shapes
 	// only the music prompt (musicArc), never the scene's hash.
 	Mood string `json:"mood,omitempty"`
+	// Extra are the configured scene rules' lines (cues.go SceneRules): they go with every prompt
+	// drawn from the scene but never into its cache hash.
+	Extra string `json:"-"`
 }
 
 // SceneCache is one rendered scene kept for later versions of the ad: its voice-over and,
@@ -588,7 +591,9 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 			if f.Ref == "" && neutralBRoll(s, req.Brand, req.Place) {
 				sp.StillPrompt = StillPrompt(req.Format, req.Delivery, sceneVisual(s)) // as storyboard.go draws it
 			}
-			if f.Ref != "" {
+			if f.Pay {
+				sp.StillPrompt = payScenePrompt(req.Format, req.Delivery, sceneVisual(s), req.Palette, Who{req.Audience, req.People})
+			} else if f.Ref != "" {
 				sp.StillPrompt = productScenePrompt(req.Format, req.Delivery, sceneVisual(s), req.Palette, Who{req.Audience, req.People})
 			}
 		default:

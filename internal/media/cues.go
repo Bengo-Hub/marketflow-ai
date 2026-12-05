@@ -45,6 +45,67 @@ type CueRules struct {
 	// Realism is the line every generated scene carries against the tells that give AI pictures
 	// away (hands, faces, light, scale, plastic skin); "" adds nothing.
 	Realism string `json:"realism,omitempty"`
+	// SceneRules are lines a generated scene gets when its words match (owner, 2026-12-05): a hand
+	// with five fingers, a phone in use with its lit screen facing the user the right way up,
+	// vehicles that are recent models, a payment that is shown clearly in the business's own
+	// setting. Drop words take a clause out of the scene's visual first (a payment scene loses
+	// its matatu). The lines go with the prompts only, never into the scene's cache hash, so a
+	// new rule never makes a finished ad's other scenes pay again.
+	SceneRules []SceneRule `json:"scene_rules,omitempty"`
+}
+
+// SceneRule is one configured scene rule.
+type SceneRule struct {
+	Match []string `json:"match"`
+	Line  string   `json:"line"`
+	Drop  []string `json:"drop,omitempty"`
+	// Shots limits the rule to scenes of these shots (b_roll); empty is any shot.
+	Shots []string `json:"shots,omitempty"`
+}
+
+// maxSceneRules bounds the rules read, whatever the setting says.
+const maxSceneRules = 8
+
+// applySceneRules adds the lines of the rules the scene matches to its Extra and drops the
+// clauses of its visual that a matching rule says do not belong.
+func applySceneRules(sc ScriptScene, rules []SceneRule) ScriptScene {
+	var add []string
+	for i, r := range rules {
+		if i >= maxSceneRules {
+			break
+		}
+		line := strings.TrimSpace(r.Line)
+		if line == "" || (len(r.Shots) > 0 && !slices.Contains(r.Shots, sc.Shot)) || !mentions(sc.Visual+" "+sc.Caption+" "+sc.Voiceover, r.Match) {
+			continue
+		}
+		if len(r.Drop) > 0 {
+			sc.Visual = dropClauses(sc.Visual, r.Drop)
+		}
+		line = clipLine(line, maxStreetLine)
+		if !strings.Contains(sc.Extra, line) && !slices.Contains(add, line) {
+			add = append(add, line)
+		}
+	}
+	if len(add) > 0 {
+		sc.Extra = strings.TrimSpace(strings.TrimSpace(sc.Extra) + " " + strings.Join(add, " "))
+	}
+	return sc
+}
+
+// dropClauses takes out the clauses of a visual that name one of the words; a visual that
+// would be left empty is kept as it is.
+func dropClauses(visual string, words []string) string {
+	var kept []string
+	for _, c := range clauseSplit.FindAllString(visual, -1) {
+		if t := strings.TrimSpace(c); t != "" && !mentions(t, words) {
+			kept = append(kept, t)
+		}
+	}
+	out := strings.TrimRight(strings.TrimLeft(strings.TrimSpace(strings.Join(kept, " ")), ",; "), ",; ")
+	if out == "" {
+		return visual
+	}
+	return out
 }
 
 // StreetRules are one country's road scene rules (creative.local_cues streets, by country).
@@ -242,7 +303,7 @@ func NeutralPrompt(prompt string, rules *CueRules) string {
 		return prompt
 	}
 	sc := NeutralScenes([]ScriptScene{{ID: "poster", Visual: prompt}}, rules, nil, nil, nil)[0]
-	if s := strings.TrimSpace(sc.Setting); s != "" {
+	if s := strings.TrimSpace(strings.TrimSpace(sc.Setting) + " " + sc.Extra); s != "" {
 		return strings.TrimRight(strings.TrimSpace(sc.Visual), ". ") + ". " + s
 	}
 	return sc.Visual
@@ -252,7 +313,7 @@ func NeutralPrompt(prompt string, rules *CueRules) string {
 // neutral words. Scenes that start from the tenant's own photo or footage are left as written, so a
 // scene naming a sign still matches the tenant's real picture of it. The spoken words never change.
 func NeutralScenes(scenes []ScriptScene, rules *CueRules, photos, footage []string, info []PhotoInfo) []ScriptScene {
-	if rules == nil || (len(rules.Marks) == 0 && rules.Street == nil && strings.TrimSpace(rules.Realism) == "") {
+	if rules == nil || (len(rules.Marks) == 0 && rules.Street == nil && strings.TrimSpace(rules.Realism) == "" && len(rules.SceneRules) == 0) {
 		return scenes
 	}
 	marks := make([]string, 0, len(rules.Marks))
@@ -279,7 +340,7 @@ func NeutralScenes(scenes []ScriptScene, rules *CueRules, photos, footage []stri
 			out[i].Visual = re.ReplaceAllLiteralString(out[i].Visual, rules.Marks[m])
 			out[i].Setting = re.ReplaceAllLiteralString(out[i].Setting, rules.Marks[m])
 		}
-		out[i] = realismFor(out[i], rules)
+		out[i] = realismFor(applySceneRules(out[i], rules.SceneRules), rules)
 	}
 	return out
 }

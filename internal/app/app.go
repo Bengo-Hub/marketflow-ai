@@ -804,6 +804,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/creative/clip", osHandler.Clip)
 		r.Post("/creative/script", osHandler.Script)
 		r.Post("/creative/script/settings", osHandler.ScriptSettings)
+		r.Post("/creative/script/scene-change", osHandler.SceneChange)
 		r.Post("/creative/ad", osHandler.Ad)
 		r.Post("/creative/ad/quote", osHandler.AdQuote)
 		// A finished ad in another shape for a platform (9:16 Shorts and Reels); local ffmpeg, free.

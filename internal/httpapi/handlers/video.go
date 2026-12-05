@@ -587,6 +587,52 @@ func (h *OSHandler) ScriptSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"scenes": scenes, "setting_brief": brief, "changed": changed})
 }
 
+// sceneChangeRequest asks for one scene's visual rewritten with the owner's change.
+type sceneChangeRequest struct {
+	TenantID  string     `json:"tenant_id"`
+	VersionID string     `json:"version_id"`
+	Scene     team.Scene `json:"scene"`
+	Change    string     `json:"change"`
+}
+
+// sceneChangeReply is the new visual and what drawing the scene's new still costs: the
+// registry's storyboard price in credits and the still route's provider price in USD (shown to
+// the platform only, by marketflow-api).
+type sceneChangeReply struct {
+	Visual            string  `json:"visual"`
+	StoryboardCredits int     `json:"storyboard_credits"`
+	StillUSD          float64 `json:"still_usd"`
+}
+
+// SceneChange handles POST /api/v1/internal/creative/script/scene-change (service key): the
+// owner's "change this scene" (2026-12-05). One short Strategist step rewrites the scene's
+// visual; it is not charged. The still and, after the video is made, the clip are charged by
+// the storyboard and render that follow, at the registry's prices quoted here.
+func (h *OSHandler) SceneChange(w http.ResponseWriter, r *http.Request) {
+	var req sceneChangeRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if _, ok := jobIDs(w, req.TenantID, req.VersionID); !ok {
+		return
+	}
+	if strings.TrimSpace(req.Scene.ID) == "" {
+		writeError(w, http.StatusBadRequest, "the scene is required")
+		return
+	}
+	out := sceneChangeReply{Visual: strings.TrimSpace(req.Scene.Visual), StillUSD: media.StillQuoteUSD()}
+	if strings.TrimSpace(req.Change) != "" {
+		out.Visual = h.runtime.ChangeVisual(r.Context(), req.Scene, req.Change)
+	}
+	if h.registry != nil {
+		if c, err := h.registry(r.Context()).Credits(registry.Storyboard); err == nil {
+			out.StoryboardCredits = c
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // validSeries keeps a series part only when its place in the series makes sense (3 to 5 ads).
 func validSeries(s *team.SeriesPart) *team.SeriesPart {
 	if s == nil || s.Total < 3 || s.Total > 5 || s.Index < 1 || s.Index > s.Total {
