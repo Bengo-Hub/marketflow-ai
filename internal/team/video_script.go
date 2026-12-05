@@ -96,6 +96,8 @@ type SeriesPart struct {
 	Launch  string `json:"launch,omitempty"`
 	Tagline string `json:"tagline,omitempty"`
 	CTA     string `json:"cta,omitempty"`
+	// Teaser is a clue's end card line in place of the product name ("Something is coming").
+	Teaser string `json:"teaser,omitempty"`
 }
 
 // Series stages.
@@ -138,6 +140,9 @@ func seriesTask(s *SeriesPart, offering string) string {
 		"the business's own name may appear. Show only this clue: %s. ", trimTo(offering, 120), trimTo(s.Clue, 300))
 	if s.Next != "" {
 		fmt.Fprintf(&b, "The last voiceover line and the CTA point to the next ad: %q. ", trimTo(s.Next, 120))
+	}
+	if s.Teaser != "" {
+		fmt.Fprintf(&b, "The end card reads %q, so the last scene leads into that line. ", trimTo(s.Teaser, 80))
 	}
 	b.WriteString("Ask for no purchase and give no price; the end card shows a question, not the product.\n")
 	return b.String()

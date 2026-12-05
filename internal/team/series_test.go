@@ -6,9 +6,9 @@ import (
 )
 
 func TestSeriesTaskHidesTheOffer(t *testing.T) {
-	clue := &SeriesPart{Index: 1, Total: 4, Stage: StageClue, Clue: "a covered basket with a question mark", Next: "Clue 2 on Friday"}
+	clue := &SeriesPart{Index: 1, Total: 4, Stage: StageClue, Clue: "a covered basket with a question mark", Next: "Clue 2 on Friday", Teaser: "Something is coming"}
 	task := seriesTask(clue, "Hadia gift registry")
-	for _, want := range []string{"ad 1 of 4", "never say, show or spell \"Hadia gift registry\"", "Clue 2 on Friday", "no purchase"} {
+	for _, want := range []string{"ad 1 of 4", "never say, show or spell \"Hadia gift registry\"", "Clue 2 on Friday", "no purchase", `end card reads "Something is coming"`} {
 		if !strings.Contains(task, want) {
 			t.Fatalf("clue task misses %q:\n%s", want, task)
 		}
