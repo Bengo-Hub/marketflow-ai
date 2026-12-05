@@ -10,10 +10,10 @@ import (
 
 func TestPlannerTextNamesWeekOfferingsAndResults(t *testing.T) {
 	got := plannerText(contentCalendarRequest{WeekStart: "2026-12-07", Platforms: []string{"facebook", "tiktok"},
-		Learnings: []string{"Presenter videos brought leads at KES 90 each"}, Notes: "No discounts"},
+		Learnings: []string{"Presenter videos brought leads at KES 90 each"}, Notes: "No discounts", Ideas: []string{"Coding at 8: a parent sees the first app"}},
 		[]string{"Python for kids", "Robotics club"})
 	for _, want := range []string{"Monday 2026-12-07", "Python for kids; Robotics club", "facebook, tiktok",
-		"Presenter videos brought leads", "No discounts", "ad candidates"} {
+		"Presenter videos brought leads", "No discounts", "ad candidates", "Ideas already suggested", "Coding at 8"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in %q", want, got)
 		}

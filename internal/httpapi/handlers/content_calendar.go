@@ -29,7 +29,10 @@ type contentCalendarRequest struct {
 	Notes string `json:"notes"`
 	// Learnings are the results summary of the learning loop (Sprint 20 #78).
 	Learnings []string `json:"learnings"`
-	Billable  bool     `json:"billable"`
+	// Ideas are today's "Made for you today" ideas for the business (marketflow-api todayprompts),
+	// "title: angle" lines: the calendar uses the fitting ones first.
+	Ideas    []string `json:"ideas"`
+	Billable bool     `json:"billable"`
 }
 
 // contentCalendarPlaybook is the team playbook whose contract is content_calendar.
@@ -51,6 +54,12 @@ func plannerText(in contentCalendarRequest, offerings []string) string {
 	if len(in.Learnings) > 0 {
 		b.WriteString("\nWhat our own results show so far (lean on what works):")
 		for _, l := range in.Learnings {
+			b.WriteString("\n- " + trimRunes(l, 300))
+		}
+	}
+	if len(in.Ideas) > 0 {
+		b.WriteString("\nIdeas already suggested to the owner today (use the ones that fit this week first, in your own words):")
+		for _, l := range in.Ideas {
 			b.WriteString("\n- " + trimRunes(l, 300))
 		}
 	}
@@ -93,6 +102,7 @@ func (h *OSHandler) InternalContentCalendar(w http.ResponseWriter, r *http.Reque
 	}
 	in.Platforms = cleanNames(in.Platforms, 6)
 	in.Learnings = cleanNames(in.Learnings, 6)
+	in.Ideas = cleanNames(in.Ideas, 6)
 
 	chargeKey := ""
 	if in.Billable && h.credits != nil {
