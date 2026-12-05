@@ -64,7 +64,7 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 		Audio: h.audioLevel(r.Context(), tenantID), Mood: req.Mood, NoAILabel: req.noAILabel(), Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People,
 		EndCard: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate}}
 	areq.AutoPremium, areq.PremiumBudgetUSD = h.premiumDefault(r.Context(), tenantID)
-	areq.MaxVideoUSD = media.Policy(r.Context()).MaxVideoUSD
+	areq.MaxVideoUSD = capUSD(media.Policy(r.Context()).MaxVideoUSD, req.EpisodeCapUSD)
 	areq.Brand, areq.Place = req.Brand, req.Place
 	areq.LogoEveryScene = req.LogoEveryScene == nil || *req.LogoEveryScene
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro
@@ -762,4 +762,16 @@ func (h *OSHandler) EndCardPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"end_card_preview": p})
+}
+
+// capUSD is the per-video ceiling: the platform's, lowered by a story episode's own cap when it
+// sets a smaller one (0 is no limit on either side).
+func capUSD(platform, episode float64) float64 {
+	switch {
+	case episode <= 0:
+		return platform
+	case platform <= 0 || episode < platform:
+		return episode
+	}
+	return platform
 }

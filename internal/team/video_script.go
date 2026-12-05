@@ -98,6 +98,10 @@ type SeriesPart struct {
 	CTA     string `json:"cta,omitempty"`
 	// Teaser is a clue's end card line in place of the product name ("Something is coming").
 	Teaser string `json:"teaser,omitempty"`
+	// Kind is "" for a teaser series and SeriesKindStory for a story series (story_task.go); Story
+	// is that series' bible.
+	Kind  string      `json:"kind,omitempty"`
+	Story *StoryBible `json:"story,omitempty"`
 }
 
 // Series stages.
@@ -116,6 +120,9 @@ const (
 func seriesTask(s *SeriesPart, offering string) string {
 	if s == nil {
 		return ""
+	}
+	if s.Kind == SeriesKindStory {
+		return storyTask(s, offering)
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nThis is ad %d of %d in a teaser series. ", s.Index, s.Total)
@@ -319,7 +326,9 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 	if strings.TrimSpace(in.Offering) == "" {
 		return nil, fmt.Errorf("team: the offering is required")
 	}
-	if in.Series != nil {
+	if in.Series != nil && in.Series.Kind == SeriesKindStory {
+		normalizeStory(&in) // story_task.go
+	} else if in.Series != nil {
 		if in.Series.Stage != StageReveal {
 			in.Series.Stage = StageClue
 		}

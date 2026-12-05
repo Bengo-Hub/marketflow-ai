@@ -257,6 +257,9 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 
 // adRequest is marketflow-api asking for a template video ad from an approved script.
 type adRequest struct {
+	// EpisodeCapUSD is a story episode's provider-cost cap (marketflow-api story.max_episode_usd);
+	// the lower of it and the platform's per-video ceiling applies (0: none).
+	EpisodeCapUSD float64 `json:"episode_cap_usd"`
 	// LogoEveryScene lays the logo small over every scene (creative.logo_every_scene); unset is on.
 	LogoEveryScene *bool `json:"logo_every_scene"`
 	// Palette and Audience name the brand colours and who it is for in the clip prompts.
