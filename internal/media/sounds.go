@@ -73,7 +73,9 @@ type Sounds struct {
 	http       *http.Client
 	paid       func(ctx context.Context, key string) bool // ElevenLabs paid plan check
 	musicModel string
-	logger     *zap.Logger
+	// library keeps shared cues and music for every tenant (library.go); nil makes every sound.
+	library LibraryStore
+	logger  *zap.Logger
 }
 
 // NewSounds builds the sound pipeline. voices supplies the ElevenLabs plan check (nil: the
@@ -84,6 +86,9 @@ func NewSounds(keys KeySource, store AudioStore, voices *Voices, logger *zap.Log
 	}
 	s := &Sounds{router: NewRouter(SoundRoutes), keys: keys, store: store, queue: newQueueClient(),
 		http: &http.Client{Timeout: 3 * time.Minute}, musicModel: defaultMusicModel, logger: logger.Named("media.sounds")}
+	if lib, ok := store.(LibraryStore); ok {
+		s.library = lib
+	}
 	if voices != nil {
 		s.paid = voices.paidPlan
 	}
@@ -161,6 +166,21 @@ func (s *Sounds) make(ctx context.Context, cap Capability, req SoundRequest) (*S
 		return nil, fmt.Errorf("media: a sound needs a prompt")
 	}
 	req.Seconds = soundSeconds(cap, req.Seconds)
+	// A cue or music bed is the same for every business: take it from the platform library, or
+	// make it once at the library's length and keep it there for the next ad (library.go).
+	kind := libraryKind(cap)
+	hash := ""
+	if s.library != nil {
+		req.Seconds = soundSeconds(cap, librarySeconds(kind, req.Seconds))
+		hash = libraryHash(kind, req.Prompt, req.Seconds)
+		if data, ok := s.library.LibraryRead(ctx, kind, hash); ok {
+			key, url, err := s.store.PutAudio(ctx, req.TenantID, req.VersionID, req.Name, data)
+			if err == nil {
+				return &SoundResult{URL: url, Key: key, Route: RouteLibrary, CostUSD: 0}, nil
+			}
+			s.logger.Warn("library sound not copied; making it", zap.Error(err))
+		}
+	}
 	routes := s.router.OrderFor(cap, tierOr(req.Tier), req.Seconds, func(rt Route) bool { return s.eligible(ctx, rt, req.Seconds) })
 	var lastErr error
 	for _, rt := range routes {
@@ -180,6 +200,12 @@ func (s *Sounds) make(ctx context.Context, cap Capability, req SoundRequest) (*S
 		key, url, err := s.store.PutAudio(ctx, req.TenantID, req.VersionID, req.Name, audio)
 		if err != nil {
 			return nil, fmt.Errorf("media: store sound: %w", err)
+		}
+		if hash != "" {
+			// Best effort: a failed library write only means the next ad makes it again.
+			if lerr := s.library.LibraryPut(context.WithoutCancel(ctx), kind, hash, audio); lerr != nil {
+				s.logger.Warn("sound not kept in the library", zap.Error(lerr))
+			}
 		}
 		return &SoundResult{URL: url, Key: key, Route: rt.Key, CostUSD: rt.Cost(req.Seconds)}, nil
 	}
