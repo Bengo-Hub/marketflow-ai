@@ -322,7 +322,7 @@ func TestCachedMusicReuse(t *testing.T) {
 	}
 }
 
-// A score-level ad: each cue is generated and placed, music is generated and ducked under the
+// A score-level ad: each cue (and the end card's reveal sound, transitions.go) is generated and placed, music is generated and ducked under the
 // voice, and the result is at the feeds' loudness. When music fails the ad is still made, with
 // no music and no music cost. Needs ffmpeg.
 func TestAdsMakeAudioLadder(t *testing.T) {
@@ -352,7 +352,7 @@ func TestAdsMakeAudioLadder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.calls["elevenlabs/sound-effects/v3"] != 1 || el.musicBody == nil || !strings.Contains(el.musicBody["prompt"].(string), "warm, hopeful") ||
+	if f.calls["elevenlabs/sound-effects/v3"] != 2 || el.musicBody == nil || !strings.Contains(el.musicBody["prompt"].(string), "warm, hopeful") ||
 		!strings.Contains(el.musicBody["prompt"].(string), "instrumental, no vocals") {
 		t.Fatalf("cue calls %v, music body %v", f.calls, el.musicBody)
 	}

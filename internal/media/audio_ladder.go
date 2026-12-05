@@ -79,6 +79,10 @@ type AudioConfig struct {
 	// VoiceMatchLUFS levels every scene voice of an ad read by two or more voices to the same
 	// loudness before the mix, so neither voice sits above the other (0 turns it off).
 	VoiceMatchLUFS float64
+	// TransitionSFX and RevealSFX are the platform sounds under each scene cut and the end card's
+	// reveal (transitions.go), made once in the platform library; "" turns one off.
+	TransitionSFX string
+	RevealSFX     string
 }
 
 // Audio defaults (owner, 2026-11-12).
@@ -86,9 +90,12 @@ const (
 	defaultVoiceFilter = "highpass=f=80,afftdn=nr=10:nf=-40,deesser=i=0.4,equalizer=f=3500:t=q:w=1.2:g=-2"
 	defaultMusicStyle  = "instrumental, no vocals, advert background, builds gently"
 	defaultMusicModel  = "music_v2_5"
-	minSFXSeconds      = 1.0
-	maxSFXSeconds      = 3.0
-	maxSFXChars        = 60
+	// The transition and reveal sounds (owner, 2026-12-05), made once in the platform library.
+	defaultTransitionSFX = "soft airy whoosh transition, no music, no voice"
+	defaultRevealSFX     = "bright short reveal chime, positive, no voice"
+	minSFXSeconds        = 1.0
+	maxSFXSeconds        = 3.0
+	maxSFXChars          = 60
 	// defaultVoiceMatchLUFS is a speech level with headroom under the -14 LUFS master.
 	defaultVoiceMatchLUFS = -18.0
 	minVoiceMatchLUFS     = -30.0
@@ -114,6 +121,8 @@ func DefaultAudioConfig() AudioConfig {
 		// Two voices for UGC only (owner, 2026-11-14).
 		TwoVoiceDeliveries: map[string]bool{DeliveryUGC: true},
 		VoiceMatchLUFS:     defaultVoiceMatchLUFS,
+		TransitionSFX:      defaultTransitionSFX,
+		RevealSFX:          defaultRevealSFX,
 	}
 }
 
@@ -199,6 +208,18 @@ func AudioConfigFromEnv(getenv func(string) string) (AudioConfig, error) {
 			errs = append(errs, fmt.Errorf("MF_AUDIO_SFX_SECONDS must be a number"))
 		} else {
 			cfg.SFXSeconds = min(max(s, minSFXSeconds), maxSFXSeconds)
+		}
+	}
+	for key, dst := range map[string]*string{"MF_AUDIO_TRANSITION_SFX": &cfg.TransitionSFX, "MF_AUDIO_REVEAL_SFX": &cfg.RevealSFX} {
+		switch v := get(key); {
+		case v == "":
+		case strings.EqualFold(v, "off"):
+			*dst = ""
+		default:
+			if r := []rune(v); len(r) > maxSFXChars {
+				v = string(r[:maxSFXChars])
+			}
+			*dst = v
 		}
 	}
 	if v := get("MF_ELEVENLABS_MUSIC_MODEL"); v != "" {
@@ -290,6 +311,10 @@ type AudioMix struct {
 	// VoiceMatchLUFS, when not 0, levels each scene voice to this loudness before they are
 	// joined; the assembler applies it only when the scenes have two or more speakers.
 	VoiceMatchLUFS float64
+	// TransitionSFX and RevealSFX are the platform sounds under each scene cut and the end card's
+	// reveal (transitions.go), made once in the platform library; "" turns one off.
+	TransitionSFX string
+	RevealSFX     string
 }
 
 // stereo48 makes every input of a ducked mix one format, so the sidechain sees the voice as it

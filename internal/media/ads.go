@@ -1072,6 +1072,7 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	var sceneCaps []CaptionLine
 	t := 0.0
 	cost := 0.0
+	starts, ownCue := make([]float64, len(req.Scenes)), make([]bool, len(req.Scenes))
 	for i, s := range req.Scenes {
 		o := outs[i]
 		sp := plan.Scenes[i]
@@ -1111,13 +1112,20 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 		if c := strings.TrimSpace(s.Caption); c != "" {
 			sceneCaps = append(sceneCaps, CaptionLine{Text: c, Start: t, End: t + o.seconds})
 		}
+		starts[i] = t
 		if o.cache.SFXURL != "" && sceneSFX(req, s) != "" {
 			mix.SFX = append(mix.SFX, SFXCue{URL: o.cache.SFXURL, At: t})
+			ownCue[i] = true
 		}
 		if !o.cache.Reused {
 			cost += o.cache.CostUSD
 		}
 		t += o.seconds
+	}
+	// A whoosh under each cut and a reveal chime on the end card (transitions.go).
+	if tc := a.shared(ctx, req, starts, ownCue); tc.whoosh != "" || tc.reveal != "" {
+		mix.SFX = append(mix.SFX, transitionCues(req.Scenes, starts, ownCue, tc.whoosh, tc.reveal)...)
+		extra += tc.costUSD
 	}
 	logoCorner := a.sceneLogoCorner(ctx, req)
 	card := req.EndCard
