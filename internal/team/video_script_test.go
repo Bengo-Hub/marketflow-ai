@@ -54,3 +54,17 @@ func TestWriteVideoScriptBlocked(t *testing.T) {
 		t.Fatal("no photo and no clip must be refused before any model call")
 	}
 }
+
+// A template ad has no presenter, but its scenes still show real people in action (owner,
+// 2026-12-04): the task once said "no person on screen", which fought the setting brief's people.
+func TestTemplateScriptAsksForPeopleInAction(t *testing.T) {
+	task := scriptTask(VideoScriptRequest{Seconds: 30, Offering: "Gift registry", Photos: 2})
+	if strings.Contains(task, "no person on screen") {
+		t.Fatalf("the template task still bans people:\n%s", task)
+	}
+	for _, want := range []string{"no presenter", "nobody talks to the camera", "real local people in action"} {
+		if !strings.Contains(task, want) {
+			t.Fatalf("task lacks %q:\n%s", want, task)
+		}
+	}
+}

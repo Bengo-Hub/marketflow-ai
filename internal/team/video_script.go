@@ -516,7 +516,11 @@ func scriptTask(in VideoScriptRequest) string {
 			fmt.Fprintf(&b, "The presenter is this person, as the owner described them: %s. Every presenter visual and the actor line describe this same person.\n", trimTo(d, 300))
 		}
 	} else {
-		b.WriteString("end_card is the last scene, with the call to action. There is no presenter and no person on screen.\n")
+		// No presenter, but the scenes show real people (owner, 2026-12-04: "no person on screen"
+		// fought the setting brief's people and left the ads as objects on tables).
+		b.WriteString("end_card is the last scene, with the call to action. There is no presenter: nobody talks to the camera. " +
+			"Every b_roll visual shows real local people in action in its setting (the buyer using the offering, hands at work, " +
+			"the moment it is for), never an empty room or an object alone on a table.\n")
 	}
 	if in.Photos > 0 {
 		fmt.Fprintf(&b, "The owner gave %d photos: set asset to 1 to %d to choose one per scene.\n", in.Photos, in.Photos)

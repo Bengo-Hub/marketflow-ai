@@ -24,10 +24,20 @@ func posterScenePrompt(req PosterRequest) string {
 	}
 	b.WriteString(".")
 	layout := CleanLayout(req.Overlay.Layout)
+	// The business's town, as a video's setting brief places every scene (owner, 2026-12-04).
+	place := strings.TrimRight(strings.TrimSpace(req.Place), ". ")
 	if a := strings.TrimRight(strings.TrimSpace(req.Audience), ". "); a != "" && layout != LayoutHero {
 		// The reference posters show the people the offering is for.
 		b.WriteString(" Show the people it is for: ")
 		b.WriteString(truncate(a, 160))
+		if place != "" {
+			b.WriteString(", in a real everyday setting in ")
+			b.WriteString(truncate(place, 120))
+		}
+		b.WriteString(".")
+	} else if place != "" && layout != LayoutHero {
+		b.WriteString(" Set in a real everyday place in ")
+		b.WriteString(truncate(place, 120))
 		b.WriteString(".")
 	}
 	if layout == LayoutHero {

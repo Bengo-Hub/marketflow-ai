@@ -40,6 +40,27 @@ func TestScenePromptAudienceAndLayout(t *testing.T) {
 	}
 }
 
+// The business's town reaches the poster scene, as it reaches every video scene through the
+// setting brief (owner, 2026-12-04: Hadia's posters looked like stock pictures from nowhere).
+func TestScenePromptPlacesTheSceneInTheBusinessTown(t *testing.T) {
+	req := PosterRequest{Prompt: "A couple opens gifts at home", Audience: "couples planning a wedding", Place: "Nairobi, Kenya"}
+	if p := posterScenePrompt(req); !strings.Contains(p, "in a real everyday setting in Nairobi, Kenya") {
+		t.Fatalf("place: %q", p)
+	}
+	req.Audience = ""
+	if p := posterScenePrompt(req); !strings.Contains(p, "Set in a real everyday place in Nairobi, Kenya") {
+		t.Fatalf("place without audience: %q", p)
+	}
+	req.Overlay = Overlay{Layout: LayoutHero}
+	if p := posterScenePrompt(req); strings.Contains(p, "Nairobi") {
+		t.Fatalf("a pack shot is not placed in the town: %q", p)
+	}
+	req.Overlay, req.Place = Overlay{}, ""
+	if p := posterScenePrompt(req); strings.Contains(p, "everyday") {
+		t.Fatalf("no place, no setting line: %q", p)
+	}
+}
+
 func TestClipPromptNamesBrandColoursAndAudience(t *testing.T) {
 	p := clipPrompt(withBrandCues("Slow pan over the jar", [][3]int{{0x6d, 0x28, 0xd9}}, "busy mothers"))
 	for _, want := range []string{"Slow pan over the jar", "purple", "busy mothers", "Keep the product unchanged."} {
