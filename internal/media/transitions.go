@@ -13,10 +13,10 @@ import (
 // (library.go) and free for every later ad. A scene that carries its own cue keeps only that one,
 // so two sounds never stack on a cut. A sound that cannot be had is left out; it never fails an ad.
 
-// sharedCues are the transition and reveal sounds of one ad ("" when off or not made).
+// sharedCues are the transition, reveal and opening sounds of one ad ("" when off or not made).
 type sharedCues struct {
-	whoosh, reveal string
-	costUSD        float64
+	whoosh, reveal, intro string
+	costUSD               float64
 }
 
 // transitionCues are the cues at each cut: the reveal where the end card starts, the whoosh at
@@ -75,9 +75,15 @@ func (a *Ads) shared(ctx context.Context, req AdRequest, starts []float64, own [
 	if !needReveal {
 		reveal = ""
 	}
-	wg.Add(2)
+	// The opening sting goes under the brand card, unless the first scene carries its own cue.
+	intro := a.audio.IntroSFX
+	if req.NoIntro || (len(own) > 0 && own[0]) {
+		intro = ""
+	}
+	wg.Add(3)
 	go get("transition-sfx", whoosh, minSFXSeconds, &out.whoosh)
 	go get("reveal-sfx", reveal, 1.5, &out.reveal)
+	go get("intro-sfx", intro, 1.5, &out.intro)
 	wg.Wait()
 	return out
 }

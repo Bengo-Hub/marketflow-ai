@@ -83,6 +83,8 @@ type AudioConfig struct {
 	// reveal (transitions.go), made once in the platform library; "" turns one off.
 	TransitionSFX string
 	RevealSFX     string
+	// IntroSFX is the short sting under the opening brand card ("" turns it off).
+	IntroSFX string
 }
 
 // Audio defaults (owner, 2026-11-12).
@@ -93,6 +95,7 @@ const (
 	// The transition and reveal sounds (owner, 2026-12-05), made once in the platform library.
 	defaultTransitionSFX = "soft airy whoosh transition, no music, no voice"
 	defaultRevealSFX     = "bright short reveal chime, positive, no voice"
+	defaultIntroSFX      = "short warm opening sting, two soft notes, no voice"
 	minSFXSeconds        = 1.0
 	maxSFXSeconds        = 3.0
 	maxSFXChars          = 60
@@ -123,6 +126,7 @@ func DefaultAudioConfig() AudioConfig {
 		VoiceMatchLUFS:     defaultVoiceMatchLUFS,
 		TransitionSFX:      defaultTransitionSFX,
 		RevealSFX:          defaultRevealSFX,
+		IntroSFX:           defaultIntroSFX,
 	}
 }
 
@@ -210,7 +214,7 @@ func AudioConfigFromEnv(getenv func(string) string) (AudioConfig, error) {
 			cfg.SFXSeconds = min(max(s, minSFXSeconds), maxSFXSeconds)
 		}
 	}
-	for key, dst := range map[string]*string{"MF_AUDIO_TRANSITION_SFX": &cfg.TransitionSFX, "MF_AUDIO_REVEAL_SFX": &cfg.RevealSFX} {
+	for key, dst := range map[string]*string{"MF_AUDIO_TRANSITION_SFX": &cfg.TransitionSFX, "MF_AUDIO_REVEAL_SFX": &cfg.RevealSFX, "MF_AUDIO_INTRO_SFX": &cfg.IntroSFX} {
 		switch v := get(key); {
 		case v == "":
 		case strings.EqualFold(v, "off"):
@@ -311,10 +315,6 @@ type AudioMix struct {
 	// VoiceMatchLUFS, when not 0, levels each scene voice to this loudness before they are
 	// joined; the assembler applies it only when the scenes have two or more speakers.
 	VoiceMatchLUFS float64
-	// TransitionSFX and RevealSFX are the platform sounds under each scene cut and the end card's
-	// reveal (transitions.go), made once in the platform library; "" turns one off.
-	TransitionSFX string
-	RevealSFX     string
 }
 
 // stereo48 makes every input of a ducked mix one format, so the sidechain sees the voice as it

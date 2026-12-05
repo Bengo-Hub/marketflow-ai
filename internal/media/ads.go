@@ -1122,8 +1122,12 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 		}
 		t += o.seconds
 	}
-	// A whoosh under each cut and a reveal chime on the end card (transitions.go).
-	if tc := a.shared(ctx, req, starts, ownCue); tc.whoosh != "" || tc.reveal != "" {
+	// An opening sting under the brand card, a whoosh under each cut and a reveal chime on the end
+	// card (transitions.go).
+	if tc := a.shared(ctx, req, starts, ownCue); tc.whoosh != "" || tc.reveal != "" || tc.intro != "" {
+		if tc.intro != "" {
+			mix.SFX = append(mix.SFX, SFXCue{URL: tc.intro, At: 0})
+		}
 		mix.SFX = append(mix.SFX, transitionCues(req.Scenes, starts, ownCue, tc.whoosh, tc.reveal)...)
 		extra += tc.costUSD
 	}

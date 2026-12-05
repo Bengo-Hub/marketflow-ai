@@ -23,12 +23,12 @@ func TestTransitionCues(t *testing.T) {
 
 func TestTransitionSoundSettings(t *testing.T) {
 	cfg, err := AudioConfigFromEnv(func(k string) string {
-		return map[string]string{"MF_AUDIO_TRANSITION_SFX": "off", "MF_AUDIO_REVEAL_SFX": "a soft bell"}[k]
+		return map[string]string{"MF_AUDIO_TRANSITION_SFX": "off", "MF_AUDIO_REVEAL_SFX": "a soft bell", "MF_AUDIO_INTRO_SFX": "off"}[k]
 	})
-	if err != nil || cfg.TransitionSFX != "" || cfg.RevealSFX != "a soft bell" {
+	if err != nil || cfg.TransitionSFX != "" || cfg.IntroSFX != "" || cfg.RevealSFX != "a soft bell" {
 		t.Fatalf("settings: %+v %v", cfg, err)
 	}
-	if d := DefaultAudioConfig(); d.TransitionSFX == "" || len([]rune(d.TransitionSFX)) > maxSFXChars || len([]rune(d.RevealSFX)) > maxSFXChars {
+	if d := DefaultAudioConfig(); d.TransitionSFX == "" || d.IntroSFX == "" || len([]rune(d.IntroSFX)) > maxSFXChars || len([]rune(d.TransitionSFX)) > maxSFXChars || len([]rune(d.RevealSFX)) > maxSFXChars {
 		t.Fatal("defaults")
 	}
 }
