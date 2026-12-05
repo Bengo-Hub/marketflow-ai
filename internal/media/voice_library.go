@@ -46,6 +46,9 @@ type LibraryVoice struct {
 	Models       []string `json:"models,omitempty"`      // models it is tuned for
 	InCollection bool     `json:"in_collection,omitempty"`
 	Premade      bool     `json:"premade,omitempty"`
+	// PreviewURL is the provider's own sample of the voice (free, ElevenLabs preview_url), so the
+	// owner hears a voice before choosing it; "" when the provider has none.
+	PreviewURL string `json:"preview_url,omitempty"`
 }
 
 // speaks reports whether the voice can read lang with model: its own language,
@@ -120,12 +123,13 @@ type apiVoice struct {
 	Category string            `json:"category"`
 	Labels   map[string]string `json:"labels"`
 	Models   []string          `json:"high_quality_base_model_ids"`
+	Preview  string            `json:"preview_url"`
 }
 
 func (v apiVoice) library(inCollection bool) LibraryVoice {
 	return LibraryVoice{ID: v.ID, Name: v.Name, Language: v.Labels["language"], Accent: v.Labels["accent"],
 		Gender: v.Labels["gender"], UseCase: v.Labels["use_case"], Descriptive: v.Labels["descriptive"],
-		Models: v.Models, InCollection: inCollection, Premade: v.Category == "premade"}
+		Models: v.Models, InCollection: inCollection, Premade: v.Category == "premade", PreviewURL: previewLink(v.Preview)}
 }
 
 func (l *voiceLibrary) fetch(ctx context.Context, key string) ([]LibraryVoice, error) {
@@ -271,4 +275,12 @@ func falVoiceFor(v LibraryVoice) string {
 	default:
 		return "Sarah"
 	}
+}
+
+// previewLink keeps a provider sample link only when it is https.
+func previewLink(u string) string {
+	if u = strings.TrimSpace(u); strings.HasPrefix(u, "https://") {
+		return u
+	}
+	return ""
 }

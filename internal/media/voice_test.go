@@ -46,7 +46,7 @@ type fakeEleven struct {
 func ownerCollection() []map[string]any {
 	v4 := []string{"eleven_multilingual_v2", "eleven_v4", "eleven_v4_turbo"}
 	voice := func(id, name, accent, gender, useCase, descriptive string) map[string]any {
-		return map[string]any{"voice_id": id, "name": name, "category": "professional", "high_quality_base_model_ids": v4,
+		return map[string]any{"voice_id": id, "name": name, "category": "professional", "high_quality_base_model_ids": v4, "preview_url": "https://storage.example/" + id + ".mp3",
 			"labels": map[string]string{"language": "en", "accent": accent, "gender": gender, "use_case": useCase, "descriptive": descriptive}}
 	}
 	return []map[string]any{
