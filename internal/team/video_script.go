@@ -47,6 +47,9 @@ type VideoScriptRequest struct {
 	// 2026-11-12): only names from the list, or names in the style, never others.
 	ActorNameStyle string
 	ActorNames     []string
+	// People is the brand market's people ("Black Kenyan"), resolved by marketflow-api from the
+	// tenant's country and creative.cast_look; every person in a visual is written as one of them.
+	People string
 	// Delivery is the voice delivery the owner chose (ad, ugc, kids, story, info). A UGC ad is
 	// written on the ugc-video playbook, the only one whose scripts may use two voices.
 	Delivery string
@@ -530,6 +533,12 @@ func scriptTask(in VideoScriptRequest) string {
 		}
 	}
 	b.WriteString(actorNameRule(in.ActorNameStyle, in.ActorNames))
+	if p := strings.TrimRight(strings.TrimSpace(in.People), ". "); p != "" {
+		// Pictures and clips are drawn from these visuals: a person written without a look is drawn
+		// as the model's default, which was white people for a Kenyan brand (owner, 2026-12-05).
+		fmt.Fprintf(&b, "The brand's market is %s people: every person in a visual or the actor is %s "+
+			"(for example \"a %s cashier\"), never another background unless the owner asked for it.\n", p, p, p)
+	}
 	fmt.Fprintf(&b, "The voiceover of each scene is what the narrator says during it. Keep all the voiceover together under %d characters "+
 		"so the ad fits %d seconds. Each caption is at most 5 words: the scene's one idea, shown small near the bottom of the screen, "+
 		"never a repeat of the voiceover.", in.Seconds*14, in.Seconds)

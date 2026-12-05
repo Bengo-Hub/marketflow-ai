@@ -103,7 +103,8 @@ func (h *OSHandler) redeemApproval(ctx context.Context, r *http.Request, tenantI
 const approvedReply = "Approved. I'm writing the script and storyboard now; I'll send the stills here."
 
 // whatsAppApprove answers at once and, in the background, runs the approved turn (charged like
-// the portal's approval), then makes the script into a Studio video ad and starts its storyboard.
+// the portal's approval), then asks the Studio for the video ad: the Studio writer writes the
+// script and the storyboard follows on its own (auto_storyboard), with its stills sent here.
 // The WhatsApp request never waits on the turn or the Studio calls.
 func (h *OSHandler) whatsAppApprove(ctx context.Context, r *http.Request, tenantID uuid.UUID, req whatsAppAskRequest, a *osrun.Approval, out *WhatsAppAskResponse) {
 	run, err := h.runs.Get(ctx, tenantID.String(), a.RunID)
@@ -184,7 +185,7 @@ func (h *OSHandler) approveInBackground(ctx context.Context, r *http.Request, te
 			}
 		}
 	}
-	if _, err := h.makeMedia(ctx, tenantID, approved, -1); err != nil {
+	if _, err := h.makeMedia(ctx, tenantID, approved, -1, true); err != nil {
 		if errors.Is(err, errMediaBusy) {
 			return // the other call tells the requester
 		}

@@ -25,12 +25,11 @@ func TestCutOffScriptIsAskedAgainWithMoreRoom(t *testing.T) {
 		}
 		return script
 	}, fitDecider{})
-	res, err := rt.Ask(context.Background(), Request{TenantID: uuid.New(), Text: "x", ApprovePlan: true, CreditsAvailable: 430})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Steps[0].Output == nil || res.Steps[0].Error != "" {
-		t.Fatalf("cut-off script not recovered: %+v (calls %d)", res.Steps[0], calls)
+	// The Studio writer writes every script (studio_handoff.go).
+	res, err := rt.WriteVideoScript(context.Background(), VideoScriptRequest{TenantID: uuid.New(), Offering: "Shea Butter Body Lotion",
+		Seconds: 15, Photos: 1, Delivery: DeliveryUGC})
+	if err != nil || res.Script == nil {
+		t.Fatalf("cut-off script not recovered: %v (calls %d, asks %d)", err, calls, len(asks))
 	}
 	if calls < 2 {
 		t.Fatalf("calls = %d", calls)

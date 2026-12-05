@@ -62,16 +62,16 @@ func TestScenePromptPlacesTheSceneInTheBusinessTown(t *testing.T) {
 }
 
 func TestClipPromptNamesBrandColoursAndAudience(t *testing.T) {
-	p := clipPrompt(withBrandCues("Slow pan over the jar", [][3]int{{0x6d, 0x28, 0xd9}}, "busy mothers"))
+	p := clipPrompt(withBrandCues("Slow pan over the jar", [][3]int{{0x6d, 0x28, 0xd9}}, Who{Audience: "busy mothers"}))
 	for _, want := range []string{"Slow pan over the jar", "purple", "busy mothers", "Keep the product unchanged."} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("missing %q in %q", want, p)
 		}
 	}
-	if withBrandCues("x", nil, " ") != "x" {
+	if withBrandCues("x", nil, Who{Audience: " "}) != "x" {
 		t.Fatal("no palette and no audience leave the prompt as it is")
 	}
-	if p := withBrandCues("", nil, "students"); !strings.HasPrefix(p, defaultMotion) {
+	if p := withBrandCues("", nil, Who{Audience: "students"}); !strings.HasPrefix(p, defaultMotion) {
 		t.Fatalf("empty motion keeps the default: %q", p)
 	}
 }
@@ -80,10 +80,10 @@ func TestClipPromptNamesBrandColoursAndAudience(t *testing.T) {
 // in the render's plan, so a kept still's prompt matches.
 func TestStoryboardStillsCarryBrandCues(t *testing.T) {
 	pal := [][3]int{{0x6d, 0x28, 0xd9}, {0xf5, 0xc5, 0x18}}
-	if p := withStillCues("a mother at a market stall.", nil, ""); p != "a mother at a market stall." {
+	if p := withStillCues("a mother at a market stall.", nil, Who{}); p != "a mother at a market stall." {
 		t.Fatalf("no cues changes nothing: %q", p)
 	}
-	p := StillPrompt("1080x1920", "", withStillCues("a mother at a market stall.", pal, "young mothers in Kisumu."))
+	p := StillPrompt("1080x1920", "", withStillCues("a mother at a market stall.", pal, Who{Audience: "young mothers in Kisumu."}))
 	if !strings.Contains(p, "purple and yellow") || !strings.Contains(p, "young mothers in Kisumu") || strings.Contains(p, "..") {
 		t.Fatalf("still prompt: %q", p)
 	}

@@ -35,6 +35,7 @@ A configured model changes the endpoint only. Each route keeps its own request s
 - A value that fails runs the route's default, and I log it as an error once an hour per key and value.
 - fal's list (about 1,400 endpoints) is read in the background with the platform's fal key and kept for six hours. A lookup never waits for it. Until the first read works, a well formed id is trusted. A failed read backs off from 5 minutes to an hour with jitter.
 - A poster setting names one of a text-to-image and edit pair, and the other is derived. When fal's list lacks the derived sibling, that variant keeps the route's own endpoint.
+- A queue job (fal, Higgsfield) sends its submit up to 3 times with jittered backoff from 400 ms to 3 s, with one idempotency key for all of them. fal is sent again only after a 429 or 503, because an ambiguous 500 may already have started a paid job. Up to 5 failed status polls in a row are tolerated. A job whose caller set no deadline gives up after 30 minutes, and a job that gives up is cancelled at the provider so it stops costing.
 
 `creatify/boreal` is not in fal's public model list (checked 2026-11-28), so the picker shows it as "not in the list". It still works as the default.
 

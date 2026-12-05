@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"strings"
 	"time"
@@ -55,6 +56,57 @@ var (
 	pollMax   = 3 * time.Second
 )
 
+// Retry limits for one queue job. A submit is retried only when the provider surely did
+// not start a job (fal: 429, 503) or when an Idempotency-Key makes a resend safe
+// (Higgsfield: 429, 5xx, network errors). A status poll tolerates a few transient
+// failures in a row, because the provider is already running (and billing) the job.
+var (
+	submitAttempts  = 3
+	submitBackoff   = 400 * time.Millisecond
+	submitBackoffMx = 3 * time.Second
+	pollFailMax     = 5
+	// queueHardCap ends a job whose caller gave no deadline, so polling never runs forever.
+	queueHardCap = 30 * time.Minute
+	// cancelTimeout bounds the best-effort cancel sent when a job is abandoned.
+	cancelTimeout = 5 * time.Second
+)
+
+// jittered returns d scaled by a random factor in [0.8, 1.2).
+func jittered(d time.Duration) time.Duration {
+	return time.Duration(float64(d) * (0.8 + 0.4*rand.Float64()))
+}
+
+// transient reports an error worth retrying: a network failure, 429 or a 5xx.
+func transient(err error) bool {
+	var se *ai.StatusError
+	if errors.As(err, &se) {
+		return se.Code == http.StatusTooManyRequests || se.Code >= 500
+	}
+	return err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
+}
+
+// submitRetryable reports whether a failed submit may be sent again. fal ignores
+// Idempotency-Key, so only replies that prove no job started are retried there.
+func submitRetryable(provider string, err error) bool {
+	if provider != "fal" {
+		return transient(err)
+	}
+	var se *ai.StatusError
+	return errors.As(err, &se) && (se.Code == http.StatusTooManyRequests || se.Code == http.StatusServiceUnavailable)
+}
+
+// sleepCtx waits d or until ctx ends; false when ctx ended.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
 type queueClient struct {
 	http *http.Client
 }
@@ -70,27 +122,43 @@ func (c *queueClient) run(ctx context.Context, j queueJob, input, out any) error
 	if err != nil {
 		return err
 	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, queueHardCap)
+		defer cancel()
+	}
 	submit := j.submit
 	push := pushing(ctx, j.provider)
 	if push {
 		submit = withWebhook(submit, j.provider)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, submit, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", j.auth)
-	// Higgsfield documents Idempotency-Key, so a retry after an ambiguous
-	// timeout never starts (and bills) a second job; fal ignores it.
-	req.Header.Set("Idempotency-Key", uuid.NewString())
-	sub, err := c.do(req, j.provider)
-	if err != nil {
-		return err
+	// One key for every resend of this submit: Higgsfield documents Idempotency-Key, so a
+	// resend after an ambiguous failure never starts (and bills) a second job.
+	idemKey := uuid.NewString()
+	var sub []byte
+	backoff := submitBackoff
+	for attempt := 1; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, submit, bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", j.auth)
+		req.Header.Set("Idempotency-Key", idemKey)
+		if sub, err = c.do(req, j.provider); err == nil {
+			break
+		}
+		if attempt >= submitAttempts || !submitRetryable(j.provider, err) || !sleepCtx(ctx, jittered(backoff)) {
+			return err
+		}
+		if backoff *= 2; backoff > submitBackoffMx {
+			backoff = submitBackoffMx
+		}
 	}
 	var accepted struct {
 		RequestID string `json:"request_id"`
 		StatusURL string `json:"status_url"`
+		CancelURL string `json:"cancel_url"`
 	}
 	if err := json.Unmarshal(sub, &accepted); err != nil || accepted.StatusURL == "" {
 		return fmt.Errorf("%s: submit returned no status_url", j.provider)
@@ -102,11 +170,10 @@ func (c *queueClient) run(ctx context.Context, j queueJob, input, out any) error
 		// The push normally comes first; the provider is asked only now and then.
 		wait, nextPoll = pushCheck, time.Now().Add(pushPollSlow)
 	}
+	pollFails := 0
 	for {
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("%s: job %s did not finish in time: %w", j.provider, accepted.RequestID, ctx.Err())
-		case <-time.After(wait):
+		if !sleepCtx(ctx, jittered(wait)) {
+			return fmt.Errorf("%s: job %s did not finish in time%s: %w", j.provider, accepted.RequestID, c.cancel(accepted.CancelURL, j), ctx.Err())
 		}
 		var status []byte
 		if pushed, ok := pushedStatus(ctx, push, accepted.RequestID); ok && j.provider == "fal" {
@@ -136,8 +203,16 @@ func (c *queueClient) run(ctx context.Context, j queueJob, input, out any) error
 			}
 			sreq.Header.Set("Authorization", j.auth)
 			if status, err = c.do(sreq, j.provider); err != nil {
-				return err
+				// The job is running at the provider; one blip must not throw it away.
+				if pollFails++; pollFails < pollFailMax && transient(err) {
+					if wait < pollMax {
+						wait = pollMax
+					}
+					continue
+				}
+				return fmt.Errorf("%s: status of job %s failed %d times%s: %w", j.provider, accepted.RequestID, pollFails, c.cancel(accepted.CancelURL, j), err)
 			}
+			pollFails = 0
 		}
 		finished, resultURL, jerr := j.done(status)
 		if jerr != nil {
@@ -162,6 +237,26 @@ func (c *queueClient) run(ctx context.Context, j queueJob, input, out any) error
 		}
 		return nil
 	}
+}
+
+// cancel asks the provider to stop an abandoned job (fal returns cancel_url), so a job we
+// gave up on stops billing. Best effort, bounded by cancelTimeout; it returns a note for
+// the job's error ("" when nothing to cancel, " (canceled)" or " (cancel failed: ...)").
+func (c *queueClient) cancel(cancelURL string, j queueJob) string {
+	if cancelURL == "" {
+		return ""
+	}
+	ctx, done := context.WithTimeout(context.Background(), cancelTimeout)
+	defer done()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, cancelURL, nil)
+	if err == nil {
+		req.Header.Set("Authorization", j.auth)
+		_, err = c.do(req, j.provider)
+	}
+	if err != nil {
+		return fmt.Sprintf(" (cancel failed: %v)", err)
+	}
+	return " (canceled)"
 }
 
 // pushedStatus reads a pushed result for the request, when a push is expected.

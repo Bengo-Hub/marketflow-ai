@@ -364,6 +364,12 @@ func (r *Runtime) Ask(ctx context.Context, req Request) (*Result, error) {
 	}
 	var prior strings.Builder
 	for _, st := range steps {
+		if isVideoScriptStep(st.playbook.OutputContract) {
+			// The Studio writes every video script (studio_handoff.go): no model call here.
+			res.Steps = append(res.Steps, studioHandoffStep(Step{Member: st.member.Key, Playbook: st.playbook.Key, Task: st.task},
+				st.playbook.Key, st.task, spec))
+			continue
+		}
 		if timeLeft(ctx) < minStepTime {
 			res.Steps = append(res.Steps, Step{Member: st.member.Key, Playbook: st.playbook.Key, Task: st.task,
 				Contract: st.playbook.OutputContract, Error: skippedForTime})
@@ -718,7 +724,7 @@ func nextActions(playbook string) []Action {
 		}
 	case "ugc-video", "video-script":
 		return []Action{
-			{Key: "storyboard", Label: "Make the storyboard", Sprint: "15"},
+			{Key: "storyboard", Label: "Write it in the Studio", Sprint: "15"},
 			{Key: "render", Label: "Render the video", Sprint: "15"},
 			{Key: "publish", Label: "Post to my pages", Sprint: "16"},
 		}

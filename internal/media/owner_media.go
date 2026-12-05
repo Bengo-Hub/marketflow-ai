@@ -80,9 +80,9 @@ func ownerMotionText(s ScriptScene, i int) string {
 
 // productScenePrompt is the still prompt for a product_scene: the product in the reference photo,
 // unchanged, placed in the scene's setting.
-func productScenePrompt(format, delivery, visual string, palette [][3]int, audience string) string {
+func productScenePrompt(format, delivery, visual string, palette [][3]int, who Who) string {
 	base := "Place the exact product shown in the reference photo, unchanged (same pack, shape, colours, label and logo, every letter as in the photo), into this scene: " + visual
-	return StillPrompt(format, delivery, withStillCues(base, palette, audience))
+	return StillPrompt(format, delivery, withStillCues(base, palette, who))
 }
 
 // enhanceScene turns a planned template scene into a paid clip when the ad makes scenes from the
@@ -372,4 +372,25 @@ func WithUploadLimit(ctx context.Context, seconds int) context.Context {
 func uploadLimitFrom(ctx context.Context) int {
 	n, _ := ctx.Value(uploadLimitKey{}).(int)
 	return n
+}
+
+// FitShots turns the scenes that need media the ad does not have into generated scenes, before
+// the storyboard and the render (owner, 2026-12-05: a Team-made script put a POS System "in a
+// scene" with no product photo, and the quote refused the whole ad). A product_scene needs one of
+// the offering's own photos and a footage scene needs a clip; without them the scene keeps its
+// visual and becomes a b_roll scene drawn from the storyboard still. A nil footage list means the
+// caller does not know the clips (the storyboard), so footage scenes are left as they are.
+func FitShots(scenes []ScriptScene, photos, footage []string, info []PhotoInfo) []ScriptScene {
+	frames := newFrameChooser(photos, footage, info)
+	noProduct, noFootage := len(frames.offering()) == 0, footage != nil && len(footage) == 0
+	if !noProduct && !noFootage {
+		return scenes
+	}
+	out := slices.Clone(scenes)
+	for i := range out {
+		if (out[i].Shot == ShotProductScene && noProduct) || (out[i].Shot == ShotFootage && noFootage) {
+			out[i].Shot, out[i].Asset = ShotBRoll, 0
+		}
+	}
+	return out
 }

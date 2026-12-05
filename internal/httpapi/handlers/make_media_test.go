@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -156,9 +157,9 @@ func (f *mediaFixture) approvedRun(t *testing.T, channel string) *osrun.Run {
 	return run
 }
 
-// make-media creates the brief with the plan and where it came from, the video ad with the
-// turn's script fitted for a template ad (no script job in Studio), then the storyboard; a
-// second call makes nothing new.
+// make-media from the portal creates only the brief, with the plan, where it came from, the
+// owner's request and the video form's settings; the Studio writes the script. A second call
+// makes nothing new.
 func TestMakeMediaStudioCalls(t *testing.T) {
 	f := newMediaFixture(t)
 	run := f.approvedRun(t, osrun.ChannelPortal)
@@ -169,10 +170,11 @@ func TestMakeMediaStudioCalls(t *testing.T) {
 	}
 	var made madeMedia
 	_ = json.Unmarshal(rec.Body.Bytes(), &made)
-	if made.BriefID != "brief-1" || made.VersionID != "version-1" || made.Seconds != 45 || made.Kind != osrun.KindTemplate || made.StudioPath != "/studio/brief-1?make=video" {
+	if made.BriefID != "brief-1" || made.VersionID != "" || made.Seconds != 45 || made.Kind != osrun.KindTemplate || made.StudioPath != "/studio/brief-1?make=video" {
 		t.Fatalf("made = %+v", made)
 	}
-	want := []string{"POST /api/v1/creative/briefs", "POST /api/v1/creative/briefs/brief-1/video-ads", "POST /api/v1/creative/versions/version-1/storyboard"}
+	// The portal opens the Studio with the brief filled in; the Studio writes the script.
+	want := []string{"POST /api/v1/creative/briefs"}
 	if got := f.studio.paths(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("studio calls = %v", got)
 	}
@@ -186,27 +188,20 @@ func TestMakeMediaStudioCalls(t *testing.T) {
 	offering, _ := brief["offering"].(map[string]any)
 	if brief["title"] != "Video ad: Shea butter 250g" || offering["name"] != "Shea butter 250g" || brief["objective"] != "sales" ||
 		brief["language"] != "en" || meta["source"] != "os_turn" || meta["run_id"] != run.RunID || meta["requested_by"] != "user-1" ||
-		meta["channel"] != "portal" || meta["plan"] == nil {
+		meta["channel"] != "portal" || meta["plan"] == nil || meta["request"] != run.Text {
 		t.Fatalf("brief body = %v", brief)
 	}
-	ad := f.studio.calls[1].Body
-	script, _ := ad["script"].(map[string]any)
-	scenes, _ := script["scenes"].([]any)
-	if ad["seconds"] != float64(45) || ad["kind"] != "template" || len(scenes) != 3 {
-		t.Fatalf("video ad body = %v", ad)
-	}
-	first, _ := scenes[0].(map[string]any)
-	second, _ := scenes[1].(map[string]any)
-	if first["shot"] != "b_roll" || second["asset"] != nil {
-		t.Fatalf("script not fitted for a template ad: %v %v", first, second)
+	prefill, _ := meta["video_prefill"].(map[string]any)
+	if prefill["seconds"] != float64(45) || prefill["kind"] != "template" || prefill["language"] != "en" {
+		t.Fatalf("video prefill = %v", prefill)
 	}
 	kept, _ := f.runs.Get(context.Background(), f.tenant.String(), run.RunID)
-	if kept.BriefID != "brief-1" || kept.VersionID != "version-1" {
+	if kept.BriefID != "brief-1" || kept.VersionID != "" {
 		t.Fatalf("made media not kept on the run: %+v", kept)
 	}
 
-	// Again: the version exists, so nothing new is made.
-	if rec := post(f.h.InternalMakeMedia, map[string]any{"tenant_id": f.tenant.String(), "run_id": run.RunID}); rec.Code != http.StatusOK || len(f.studio.calls) != 3 {
+	// Again: the brief exists, so nothing new is made.
+	if rec := post(f.h.InternalMakeMedia, map[string]any{"tenant_id": f.tenant.String(), "run_id": run.RunID}); rec.Code != http.StatusOK || len(f.studio.calls) != 1 {
 		t.Fatalf("second make-media: %d, %d calls", rec.Code, len(f.studio.calls))
 	}
 
@@ -227,17 +222,15 @@ func TestMakeMediaBrandImagesRefusal(t *testing.T) {
 	f := newMediaFixture(t)
 	f.studio.replies["POST /api/v1/creative/briefs/brief-1/video-ads"] = studioReply{http.StatusConflict,
 		`{"error":"Upload at least 3 brand images first.","code":"brand_images_required","details":{"min":3}}`}
-	run := f.approvedRun(t, osrun.ChannelPortal)
-	rec := post(f.h.InternalMakeMedia, map[string]any{"tenant_id": f.tenant.String(), "run_id": run.RunID})
-	var body map[string]any
-	_ = json.Unmarshal(rec.Body.Bytes(), &body)
-	if rec.Code != http.StatusConflict || body["code"] != "brand_images_required" {
-		t.Fatalf("refusal: %d %v", rec.Code, body)
+	run := f.approvedRun(t, osrun.ChannelWhatsApp)
+	_, err := f.h.makeMedia(context.Background(), f.tenant, run, -1, true)
+	var se *studioError
+	if !errors.As(err, &se) || se.Code != "brand_images_required" {
+		t.Fatalf("refusal: %v", err)
 	}
 	if got := f.studio.paths(); len(got) != 2 {
-		t.Fatalf("no storyboard after a refusal: %v", got)
+		t.Fatalf("calls after a refusal: %v", got)
 	}
-	_, err := f.h.makeMedia(context.Background(), f.tenant, run, -1)
 	reply := f.h.mediaFailReply(err, whatsAppAskRequest{PortalURL: "https://mf.example", TenantSlug: "boi"}, "make the video")
 	if !strings.Contains(reply, "at least 3 brand images") || !strings.Contains(reply, "https://mf.example/boi/onboarding") {
 		t.Fatalf("whatsapp reply: %q", reply)
@@ -418,7 +411,8 @@ func TestKeepRunMakesMediaActionsAvailable(t *testing.T) {
 		Steps:       []team.Step{{Contract: "video_script", Output: turnScript()}},
 		NextActions: []team.Action{{Key: "storyboard", Sprint: "15"}, {Key: "render", Sprint: "15"}, {Key: "publish", Sprint: "16"}}}
 	f.h.keepRun(ctx, f.tenant, askRequest{Text: "video ad", ApprovePlan: true, userID: "user-1"}, "run-1", res)
-	if !res.NextActions[0].Available || !res.NextActions[1].Available || res.NextActions[2].Available {
+	// Only the Studio handoff (storyboard) is available: render follows from the Studio's own storyboard.
+	if !res.NextActions[0].Available || res.NextActions[1].Available || res.NextActions[2].Available {
 		t.Fatalf("actions = %+v", res.NextActions)
 	}
 	kept, err := f.runs.Get(ctx, f.tenant.String(), "run-1")

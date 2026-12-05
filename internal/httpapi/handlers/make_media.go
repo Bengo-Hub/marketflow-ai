@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -25,10 +26,13 @@ import (
 // stays: brand images, the draft limit, the storyboard, then the daily cap, the quote, the
 // render charge and the sound extras when the owner renders.
 //
-//  1. POST /api/v1/creative/briefs with metadata {plan, source: os_turn, run_id, requested_by}
-//  2. POST /api/v1/creative/briefs/{id}/video-ads with the turn's script (no second script charge)
-//  3. POST /api/v1/creative/versions/{id}/storyboard
+//  1. POST /api/v1/creative/briefs with metadata {plan, source: os_turn, run_id, requested_by,
+//     request: the owner's words, video_prefill: kind, seconds, delivery, approach, language}
+//  2. WhatsApp only: POST /api/v1/creative/briefs/{id}/video-ads with no script and
+//     auto_storyboard, so the Studio writer writes the script and the storyboard follows it
 //
+// The Studio writes every script (owner, 2026-12-05, team.StudioHandoff): from the Team page
+// and the chat the owner lands in the Studio with the video form filled in and writes it there.
 // MarketFlow stops at the storyboard (owner, 2026-11-12); the render needs a second approval.
 
 // WithMakeMedia turns on the kept turns, the WhatsApp approval codes and the make-media step.
@@ -96,9 +100,10 @@ func (h *OSHandler) keepRun(ctx context.Context, tenantID uuid.UUID, req askRequ
 		h.logger.Warn("media turn not kept", zap.String("run_id", runID), zap.Error(err))
 		return
 	}
-	if run.Approved && h.studio != nil && run.HasVideoScript() {
+	if run.Approved && h.studio != nil && run.HasVideo() {
+		// Only the first step runs from the turn; the storyboard and render are in the Studio.
 		for i := range res.NextActions {
-			if mediaActions[res.NextActions[i].Key] {
+			if res.NextActions[i].Key == "storyboard" {
 				res.NextActions[i].Available = true
 			}
 		}
@@ -148,10 +153,12 @@ func studioLanguage(lang string) string {
 	return ""
 }
 
-// makeMedia makes an approved run's script into a Studio video ad and starts its storyboard.
-// One call at a time per run (a Redis lock), and it is safe to call again: a run that already
-// has its brief or version reuses them, so a second YES or a retry makes nothing new.
-func (h *OSHandler) makeMedia(ctx context.Context, tenantID uuid.UUID, run *osrun.Run, step int) (*madeMedia, error) {
+// makeMedia makes an approved run's video request into a Studio brief with the video form filled
+// in. With write set (WhatsApp, where there is no Studio page to press in) it also asks the Studio
+// for the video ad with no script: the Studio writer writes it and the storyboard follows
+// (auto_storyboard). One call at a time per run (a Redis lock), and it is safe to call again: a
+// run that already has its brief or version reuses them, so a second YES or a retry makes nothing new.
+func (h *OSHandler) makeMedia(ctx context.Context, tenantID uuid.UUID, run *osrun.Run, step int, write bool) (*madeMedia, error) {
 	if h.studio == nil || h.runs == nil {
 		return nil, errMediaOff
 	}
@@ -167,51 +174,33 @@ func (h *OSHandler) makeMedia(ctx context.Context, tenantID uuid.UUID, run *osru
 	if fresh, err := h.runs.Get(ctx, tenantID.String(), run.RunID); err == nil {
 		run = fresh
 	}
-	script, picked, err := run.PickScript(step)
+	handoff, picked, err := run.PickVideo(step)
 	if err != nil {
 		return nil, err
 	}
 	seconds, kind := run.VideoSpec()
+	prefill := videoPrefill(run, handoff, seconds, kind)
 	out := &madeMedia{RunID: run.RunID, BriefID: run.BriefID, VersionID: run.VersionID, Seconds: seconds, Kind: kind, Step: picked}
-	if out.VersionID != "" {
-		out.StudioPath = studioVideoPath(out.BriefID, "")
-		return out, nil
-	}
 	if out.BriefID == "" {
-		id, err := h.studio.createBrief(ctx, tenantID, briefBody(run))
+		id, err := h.studio.createBrief(ctx, tenantID, briefBody(run, handoff, prefill))
 		if err != nil {
 			return nil, err
 		}
 		out.BriefID, run.BriefID = id, id
 		h.saveMade(ctx, run)
 	}
-	osrun.FitScript(script, kind)
-	// An offer the request and its offering do not name is taken out before Studio sees the script.
-	if found := team.GuardOffers(script, run.Entities.Offering+"\n"+run.Text); len(found) > 0 {
-		h.logger.Info("invented offers removed from a turn's script", zap.String("run_id", run.RunID), zap.Int("offers", len(found)))
+	out.StudioPath = studioVideoPath(out.BriefID, "")
+	if !write || out.VersionID != "" {
+		return out, nil
 	}
-	ad := map[string]any{"seconds": seconds, "kind": kind, "script": script}
-	if run.Playbook == "ugc-video" {
-		// A UGC script keeps its creator-style delivery, so its two voices (if any) are read
-		// as written; every other video type is one voice.
-		ad["delivery"] = team.DeliveryUGC
-	}
-	if script.Approach != "" {
-		ad["approach"] = script.Approach
-	}
-	if lang := studioLanguage(run.Entities.Language); lang != "" {
-		ad["language"] = lang
-	}
+	ad := maps.Clone(prefill)
+	ad["auto_storyboard"] = true
 	vid, err := h.studio.createVideoAd(ctx, tenantID, out.BriefID, ad)
 	if err != nil {
 		return nil, err
 	}
 	out.VersionID, run.VersionID = vid, vid
 	h.saveMade(ctx, run)
-	if err := h.studio.post(ctx, tenantID, "/api/v1/creative/versions/"+vid+"/storyboard", nil, nil); err != nil {
-		return nil, err
-	}
-	out.StudioPath = studioVideoPath(out.BriefID, "")
 	return out, nil
 }
 
@@ -222,18 +211,47 @@ func (h *OSHandler) saveMade(ctx context.Context, run *osrun.Run) {
 	}
 }
 
-// briefBody is the Studio brief for a run: the offering and objective the optimiser read, and
-// the plan with where it came from.
-func briefBody(run *osrun.Run) map[string]any {
+// videoPrefill is the Studio video form's settings for a run (marketflow-api VideoAdInput
+// fields): the kind and length the request asked for, the delivery and approach of its video
+// step, and the language. The brief keeps them as metadata.video_prefill so the Studio page
+// opens with them chosen; WhatsApp sends them as the video ad itself.
+func videoPrefill(run *osrun.Run, h *team.StudioHandoff, seconds int, kind string) map[string]any {
+	p := map[string]any{"seconds": seconds, "kind": kind}
+	if h != nil && h.Delivery != "" {
+		// A UGC request keeps its creator-style delivery, the only one with two voices.
+		p["delivery"] = h.Delivery
+	}
+	if h != nil && h.Approach != "" {
+		p["approach"] = h.Approach
+	}
+	if lang := studioLanguage(run.Entities.Language); lang != "" {
+		p["language"] = lang
+	}
+	return p
+}
+
+// briefBody is the Studio brief for a run: the offering and objective the optimiser read, the
+// owner's words for the Studio writer (metadata.request, marketflow-api owner_request.go), the
+// video form's settings, and the plan with where it came from.
+func briefBody(run *osrun.Run, h *team.StudioHandoff, prefill map[string]any) map[string]any {
 	e := run.Entities
 	title := strings.TrimSpace(e.Offering)
 	if title == "" {
 		title = trimRunes(run.Text, 80)
 	}
 	title = trimRunes("Video ad: "+title, 160)
-	body := map[string]any{"title": title, "metadata": map[string]any{
+	meta := map[string]any{
 		"plan": run.Plan, "source": "os_turn", "run_id": run.RunID, "requested_by": run.UserID, "channel": run.Channel,
-	}}
+		"video_prefill": prefill,
+	}
+	request := strings.TrimSpace(run.Text)
+	if request == "" && h != nil {
+		request = h.Task
+	}
+	if request != "" {
+		meta["request"] = trimRunes(request, 600)
+	}
+	body := map[string]any{"title": title, "metadata": meta}
 	if o := strings.TrimSpace(e.Offering); o != "" {
 		body["offering"] = map[string]any{"name": trimRunes(o, 300)}
 	}
@@ -311,7 +329,7 @@ func (h *OSHandler) serveMakeMedia(w http.ResponseWriter, r *http.Request, tenan
 	if req.Step != nil {
 		step = *req.Step
 	}
-	made, err := h.makeMedia(r.Context(), tenantID, run, step)
+	made, err := h.makeMedia(r.Context(), tenantID, run, step, false)
 	var se *studioError
 	switch {
 	case err == nil:

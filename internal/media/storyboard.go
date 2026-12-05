@@ -46,8 +46,28 @@ const (
 	StillFootage   = "footage"
 )
 
-// DefaultActor describes the presenter when the brief names none.
+// DefaultActor describes the presenter when the brief names none and the request carries no
+// People (an older marketflow-api); MarketFlow's businesses are mostly Kenyan.
 const DefaultActor = "a friendly Kenyan presenter in their thirties, smart casual clothes"
+
+// actorFor is the presenter's description: the brief's, else a friendly presenter of the brand's
+// market. A description that does not already name the market's people gets them added, so a
+// written "a pharmacist in a white coat" is still drawn as one of the brand's own people.
+func actorFor(desc, people string) string {
+	desc = strings.TrimSpace(desc)
+	people = strings.TrimRight(strings.TrimSpace(people), ". ")
+	switch {
+	case people == "" && desc == "":
+		return DefaultActor
+	case people == "":
+		return desc
+	case desc == "":
+		return "a friendly " + people + " presenter in their thirties, smart casual clothes"
+	case strings.Contains(strings.ToLower(desc), strings.ToLower(people)):
+		return desc
+	}
+	return desc + ", " + people + " in appearance"
+}
 
 // StoryboardRequest asks for one still per scene and, for a presenter ad, the actor.
 type StoryboardRequest struct {
@@ -93,6 +113,8 @@ type StoryboardRequest struct {
 	// Palette and Audience are named in the generated stills' prompts (withStillCues); optional.
 	Palette  [][3]int
 	Audience string
+	// People is the brand market's people, for the stills and the actor (Who).
+	People string
 	// brand is the prepared placements (PrepareBranding).
 	brand *brandPlan
 }
@@ -207,11 +229,11 @@ func (s *Storyboards) Plan(req StoryboardRequest) (stills []Still, generated int
 				// Added after the picture-only filter, which would drop a banner (branding.go).
 				visual += ". In the scene: " + p.Surface
 			}
-			st.Prompt = StillPrompt(req.Format, req.Delivery, withStillCues(visual, req.Palette, req.Audience))
+			st.Prompt = StillPrompt(req.Format, req.Delivery, withStillCues(visual, req.Palette, Who{req.Audience, req.People}))
 			if f.Ref != "" {
 				// The real product from the owner's photo, placed in the scene (owner_media.go); no cue
 				// words, which would sit over the product.
-				st.Prompt, st.Ref, st.Photo, st.Origin = productScenePrompt(req.Format, req.Delivery, visual, req.Palette, req.Audience), f.Ref, f.Photo, f.Origin
+				st.Prompt, st.Ref, st.Photo, st.Origin = productScenePrompt(req.Format, req.Delivery, visual, req.Palette, Who{req.Audience, req.People}), f.Ref, f.Photo, f.Origin
 			} else if c, ok := req.brand.cue(sc.ID); ok {
 				st.plainPrompt, st.Prompt, st.Cue = st.Prompt, withCue(st.Prompt, c), strings.TrimSpace(c.Text)
 			}
@@ -253,10 +275,7 @@ func (s *Storyboards) Make(ctx context.Context, req StoryboardRequest) (*Storybo
 		if req.Actor != nil && req.Actor.URL != "" {
 			res.Actor = req.Actor
 		} else {
-			desc := strings.TrimSpace(req.ActorPrompt)
-			if desc == "" {
-				desc = DefaultActor
-			}
+			desc := actorFor(req.ActorPrompt, req.People)
 			// The actor's gender follows the presenter's speaker, so the lip-synced voice fits.
 			desc = actorWithGender(desc, presenterSpeaker(req.Scenes))
 			setting := presenterSetting(req.Scenes)
@@ -496,7 +515,8 @@ func actorWithGender(desc, speaker string) string {
 // ugcStillPrompt is a generated storyboard still for a UGC ad: a candid phone photo of a real,
 // everyday setting rather than a polished advertising shot, so the ad feels like creator content.
 func ugcStillPrompt(format, visual string) string {
-	return strings.TrimSpace(visual) + ". Candid " + orientation(format) + " phone-camera photo, natural window or daylight, a real everyday East African setting, " +
+	// The place comes from the scene's setting and the people from its Who line (withStillCues).
+	return strings.TrimSpace(visual) + ". Candid " + orientation(format) + " phone-camera photo, natural window or daylight, a real everyday local setting, " +
 		"slightly imperfect framing, no studio lighting. No text, no letters, no words, no logos, no watermark, no screens showing writing. Keep the lower third calm for captions."
 }
 

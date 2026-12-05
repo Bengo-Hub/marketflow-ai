@@ -134,12 +134,11 @@ func TestUGCScriptWithPersonalClaimIsBlocked(t *testing.T) {
 	 {"id":"s1","duration_s":3,"shot":"presenter","visual":"presenter","voiceover":"I have been using this lotion for a month","caption":"Ngozi kavu?"},
 	 {"id":"s2","duration_s":4,"shot":"product_clip","visual":"lotion spread","voiceover":"","caption":"KES 850"}],"cta":"WhatsApp"}`
 	rt, f := newRuntime(ugcSpec(), func(string, string) string { return script }, fitDecider{})
-	res, err := rt.Ask(context.Background(), Request{TenantID: uuid.New(), Text: "x", ApprovePlan: true, CreditsAvailable: 430})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Route != RouteDone || res.Steps[0].Error == "" || res.Steps[0].Output != nil {
-		t.Fatalf("personal-use script not blocked: %+v", res.Steps[0])
+	// The Studio writer writes every script (studio_handoff.go), so its review is where the block happens.
+	res, err := rt.WriteVideoScript(context.Background(), VideoScriptRequest{TenantID: uuid.New(), Offering: "Shea Butter Body Lotion",
+		Seconds: 15, Photos: 1, Delivery: DeliveryUGC, Language: "sw"})
+	if !errors.Is(err, ErrScriptBlocked) || res == nil {
+		t.Fatalf("personal-use script not blocked: %v %+v", err, res)
 	}
 	found := false
 	for _, fd := range res.Findings {

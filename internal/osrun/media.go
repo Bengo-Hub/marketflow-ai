@@ -25,36 +25,50 @@ const (
 	defaultSeconds = 30
 )
 
-// ErrNoScript is a run with no usable video script to make into a video.
-var ErrNoScript = errors.New("osrun: this plan has no video script to make")
+// ErrNoScript is a run with no video to make.
+var ErrNoScript = errors.New("osrun: this plan has no video to make")
 
-// HasVideoScript reports whether an approved run has a script Studio can make into a video.
-func (r *Run) HasVideoScript() bool {
-	_, _, err := r.PickScript(-1)
+// HasVideo reports whether an approved run asks for a video the Studio can make.
+func (r *Run) HasVideo() bool {
+	_, _, err := r.PickVideo(-1)
 	return err == nil
 }
 
-// PickScript returns the video script to make and its step index. step >= 0 is the owner's
-// pick and must be a usable video_script step; otherwise the first usable one is taken (the
-// review keeps a blocked script's step but leaves it out of the shortlist, so a script that
-// was shortlisted comes first).
-func (r *Run) PickScript(step int) (*team.VideoScript, int, error) {
+// PickVideo returns what a run's video step hands the Studio and the step's index (the Studio
+// writes every script, team.StudioHandoff). step >= 0 is the owner's pick and must be a usable
+// video step; otherwise the first usable one is taken. A run kept from before the handoff has a
+// video_script step instead: its approach and delivery are read from it, and its script is not used.
+func (r *Run) PickVideo(step int) (*team.StudioHandoff, int, error) {
 	if r == nil || !r.Approved {
 		return nil, -1, ErrNoScript
 	}
-	read := func(i int) *team.VideoScript {
+	read := func(i int) *team.StudioHandoff {
 		if i < 0 || i >= len(r.Steps) {
 			return nil
 		}
 		s := r.Steps[i]
-		if s.Contract != "video_script" || s.Error != "" || len(s.Output) == 0 {
+		if s.Error != "" || len(s.Output) == 0 {
 			return nil
 		}
-		var v team.VideoScript
-		if json.Unmarshal(s.Output, &v) != nil || len(v.Scenes) < 2 {
-			return nil
+		switch s.Contract {
+		case team.StudioHandoffContract:
+			var h team.StudioHandoff
+			if json.Unmarshal(s.Output, &h) != nil {
+				return nil
+			}
+			return &h
+		case "video_script":
+			var v team.VideoScript
+			if json.Unmarshal(s.Output, &v) != nil || len(v.Scenes) < 2 {
+				return nil
+			}
+			h := &team.StudioHandoff{Playbook: s.Playbook, Approach: v.Approach, Task: s.Task}
+			if s.Playbook == "ugc-video" {
+				h.Delivery = team.DeliveryUGC
+			}
+			return h
 		}
-		return &v
+		return nil
 	}
 	if step >= 0 {
 		if v := read(step); v != nil {
@@ -115,18 +129,4 @@ func (r *Run) VideoSpec() (seconds int, kind string) {
 		kind = KindPresenter
 	}
 	return seconds, kind
-}
-
-// FitScript makes a turn's script fit Studio. The turn wrote it before knowing the owner's
-// photos, so its photo numbers are dropped and Studio's renderer takes the photos in order;
-// then team.FitTemplate turns shots the kind cannot render into b_roll (a presenter kind
-// keeps its presenter scenes). There is no owner footage on this path.
-func FitScript(v *team.VideoScript, kind string) {
-	for i := range v.Scenes {
-		v.Scenes[i].Asset = 0
-	}
-	presenter := kind == KindPresenter || kind == KindPresenterPremium
-	// One photo stands for "some photos": with every asset at 0 the count only decides that
-	// scenes show photos rather than footage.
-	team.FitTemplate(v, 1, 0, presenter)
 }

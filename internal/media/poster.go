@@ -51,6 +51,8 @@ type PosterRequest struct {
 	Place string
 	// Audience is who the offering is for; the scene shows them (decisions log 164).
 	Audience string
+	// People is the brand market's people (Who).
+	People string
 	// plainPhoto asks for a picture with no room kept for words (picture.go).
 	plainPhoto bool
 }

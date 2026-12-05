@@ -12,7 +12,7 @@ func TestBriefBodyLanguage(t *testing.T) {
 	for lang, want := range map[string]any{"en": "en", "sw": "sw", "mixed": "mix", "fr": nil} {
 		run := &osrun.Run{Text: "a poster"}
 		run.Entities.Language = lang
-		got, ok := briefBody(run)["language"]
+		got, ok := briefBody(run, nil, nil)["language"]
 		if want == nil {
 			if ok {
 				t.Errorf("%s: language = %v, want none", lang, got)

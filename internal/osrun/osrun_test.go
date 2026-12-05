@@ -201,31 +201,32 @@ func script(scenes ...team.Scene) json.RawMessage {
 	return b
 }
 
-// The script is the owner's pick, or the first usable video_script step; a blocked or
-// broken step is skipped.
-func TestPickScript(t *testing.T) {
+// The video is the owner's pick, or the first usable video step; a blocked or broken step is
+// skipped. A handoff step and an older run's script step both hand the Studio its settings.
+func TestPickVideo(t *testing.T) {
 	two := []team.Scene{{ID: "s1", Shot: "product_clip", Asset: 3, Voiceover: "Dry skin?"}, {ID: "s2", Shot: "end_card", Voiceover: "Order today."}}
 	run := &Run{Approved: true, Steps: []team.Step{
 		{Contract: "ad_copy_batch", Output: json.RawMessage(`{}`)},
 		{Contract: "video_script", Error: "blocked by the compliance rules", Output: script(two...)},
-		{Contract: "video_script", Output: script(two...)},
+		{Contract: "video_script", Playbook: "ugc-video", Output: script(two...)},
 		{Contract: "video_script", Output: script(two[0])},
+		{Contract: team.StudioHandoffContract, Playbook: "video-script", Output: json.RawMessage(`{"playbook":"video-script","approach":"demo","task":"a POS video"}`)},
 	}}
-	if _, i, err := run.PickScript(-1); err != nil || i != 2 {
-		t.Fatalf("default pick = %d, %v", i, err)
+	if h, i, err := run.PickVideo(-1); err != nil || i != 2 || h.Delivery != team.DeliveryUGC {
+		t.Fatalf("default pick = %d %+v, %v", i, h, err)
 	}
-	if _, _, err := run.PickScript(1); !errors.Is(err, ErrNoScript) {
+	if _, _, err := run.PickVideo(1); !errors.Is(err, ErrNoScript) {
 		t.Fatalf("blocked pick: %v", err)
 	}
-	if _, _, err := run.PickScript(3); !errors.Is(err, ErrNoScript) {
+	if _, _, err := run.PickVideo(3); !errors.Is(err, ErrNoScript) {
 		t.Fatalf("one-scene pick: %v", err)
 	}
-	if _, i, err := run.PickScript(2); err != nil || i != 2 {
-		t.Fatalf("owner pick = %d, %v", i, err)
+	if h, i, err := run.PickVideo(4); err != nil || i != 4 || h.Approach != "demo" || h.Task != "a POS video" {
+		t.Fatalf("handoff pick = %d %+v, %v", i, h, err)
 	}
 	run.Approved = false
-	if run.HasVideoScript() {
-		t.Fatal("a quote has no script yet")
+	if run.HasVideo() {
+		t.Fatal("a quote has no video yet")
 	}
 }
 
@@ -250,28 +251,6 @@ func TestVideoSpec(t *testing.T) {
 		if s != c.seconds || k != c.kind {
 			t.Errorf("%q: got %d %s want %d %s", c.run.Text, s, k, c.seconds, c.kind)
 		}
-	}
-}
-
-// A turn's script fits Studio: photo numbers dropped, unknown shots and footage become b_roll,
-// presenter scenes stay only for a presenter kind.
-func TestFitScript(t *testing.T) {
-	v := team.VideoScript{Scenes: []team.Scene{
-		{Shot: "presenter", Asset: 0, Voiceover: "Hi"}, {Shot: "owner_footage", Asset: 2}, {Shot: "product_clip", Asset: 5}, {Shot: "end_card"}}}
-	tpl := v
-	tpl.Scenes = append([]team.Scene(nil), v.Scenes...)
-	FitScript(&tpl, KindTemplate)
-	want := []string{"b_roll", "b_roll", "product_clip", "end_card"}
-	for i, s := range tpl.Scenes {
-		if s.Shot != want[i] || s.Asset != 0 {
-			t.Fatalf("template scene %d = %+v", i, s)
-		}
-	}
-	pre := v
-	pre.Scenes = append([]team.Scene(nil), v.Scenes...)
-	FitScript(&pre, KindPresenter)
-	if pre.Scenes[0].Shot != "presenter" || pre.Scenes[1].Shot != "b_roll" {
-		t.Fatalf("presenter scenes = %+v", pre.Scenes)
 	}
 }
 

@@ -55,6 +55,8 @@ type posterRequest struct {
 	Points     []string `json:"points"`
 	AccentWord string   `json:"accent_word"`
 	Audience   string   `json:"audience"`
+	// People is the brand market's people (media.Who), resolved by marketflow-api.
+	People string `json:"people"`
 	// Language is the brief's ad language (en, sw or mix): the words the compositor adds itself,
 	// such as the DM note's lead, are drawn in it. The owner's words are drawn as written.
 	Language string `json:"language"`
@@ -165,7 +167,7 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, err := h.posters.Make(ctx, media.PosterRequest{
 		TenantID: tenantID, VersionID: req.VersionID, Prompt: media.NeutralPrompt(req.Prompt, req.Cues), PhotoURLs: req.PhotoURLs,
-		Format: req.Format, Tier: req.Tier, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL, Brand: req.Brand, Place: req.Place, Audience: req.Audience,
+		Format: req.Format, Tier: req.Tier, Palette: [][3]int(req.Palette), LogoURL: req.LogoURL, Brand: req.Brand, Place: req.Place, Audience: req.Audience, People: req.People,
 		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate,
 			Layout: req.Layout, Points: req.Points, AccentWord: req.AccentWord, Language: req.Language},
 	})

@@ -193,6 +193,8 @@ type AdRequest struct {
 	// Palette and Audience are named in the clip prompts (decisions log 164); optional.
 	Palette  [][3]int
 	Audience string
+	// People is the brand market's people, for every prompt with people in it (Who).
+	People string
 	// Enhance makes real scenes from the owner's photos and clips in a template ad instead of
 	// showing them as they are (owner_media.go); the paid scenes are priced in the plan.
 	Enhance bool
@@ -579,9 +581,9 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 			sp.Work, sp.source = WorkFootage, f.URL
 		case FrameGenerated:
 			sp.Work, sp.source = WorkStill, req.Stills[s.ID]
-			sp.StillPrompt = StillPrompt(req.Format, req.Delivery, withStillCues(sceneVisual(s), req.Palette, req.Audience))
+			sp.StillPrompt = StillPrompt(req.Format, req.Delivery, withStillCues(sceneVisual(s), req.Palette, Who{req.Audience, req.People}))
 			if f.Ref != "" {
-				sp.StillPrompt = productScenePrompt(req.Format, req.Delivery, sceneVisual(s), req.Palette, req.Audience)
+				sp.StillPrompt = productScenePrompt(req.Format, req.Delivery, sceneVisual(s), req.Palette, Who{req.Audience, req.People})
 			}
 		default:
 			sp.Work, sp.source = WorkStill, f.URL
@@ -617,7 +619,7 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 			return plan, err
 		}
 		if p, ok := ownerClipPrompt(s, sp, i); ok && !sp.Cached {
-			sp.Prompt = clipPrompt(withBrandCues(p, req.Palette, req.Audience))
+			sp.Prompt = clipPrompt(withBrandCues(p, req.Palette, Who{req.Audience, req.People}))
 		}
 		if i == 0 && !sp.Cached && sp.Work != WorkPresenter {
 			hookPeople(&sp)
@@ -693,7 +695,7 @@ func (a *Ads) priceScene(ctx context.Context, req AdRequest, s ScriptScene, sp *
 			return fmt.Errorf("%w: no clip route is available", ErrNoRoute)
 		}
 		sp.Route, sp.CostUSD, sp.Estimated = route, usd, est
-		sp.Prompt = clipPrompt(withBrandCues(sceneText(s), req.Palette, req.Audience))
+		sp.Prompt = clipPrompt(withBrandCues(sceneText(s), req.Palette, Who{req.Audience, req.People}))
 		if rt, ok := clipRoute(sp.Route); ok && rt.NegativePrompt {
 			sp.NegativePrompt = clipNegativePrompt
 		}
@@ -1384,7 +1386,7 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 		}
 		_, rt, _, err := a.clips.Animate(ctx, ClipRequest{TenantID: req.TenantID, VersionID: req.VersionID, SceneURL: frame,
 			Prompt: prompt, Seconds: secs, Tier: sceneTier(req, sp), Format: req.Format, AvoidText: sp.AvoidText, Scenario: ScenarioAdClip,
-			Palette: req.Palette, Audience: req.Audience}, path)
+			Palette: req.Palette, Audience: req.Audience, People: req.People}, path)
 		if err != nil {
 			return fmt.Errorf("media: clip scene %s: %w", sp.SceneID, err)
 		}

@@ -55,6 +55,8 @@ type clipRequest struct {
 	// Palette and Audience name the brand colours and who it is for in the clip prompt.
 	Palette  posterPalette `json:"palette"`
 	Audience string        `json:"audience"`
+	// People is the brand market's people (media.Who), resolved by marketflow-api.
+	People string `json:"people"`
 	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
 	OfferingFacts string `json:"offering_facts"`
 }
@@ -116,7 +118,7 @@ func (h *OSHandler) Clip(w http.ResponseWriter, r *http.Request) {
 	creq := media.ClipRequest{
 		TenantID: tenantID, VersionID: req.VersionID, SceneURL: req.SceneURL, Prompt: strings.TrimSpace(req.Prompt),
 		Format: req.Format, Seconds: req.Seconds, Tier: req.Tier, LogoURL: req.LogoURL, Encode: req.Encode,
-		Palette: [][3]int(req.Palette), Audience: req.Audience,
+		Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People,
 		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
 	}
 	price := func(reg registry.Registry) (int, error) { return reg.CreditsFor(output, req.Seconds) }
@@ -134,10 +136,12 @@ type scriptRequest struct {
 	Facts     string `json:"facts"`
 	Objective string `json:"objective"`
 	Audience  string `json:"audience"`
-	Language  string `json:"language"`
-	Seconds   int    `json:"seconds"`
-	Photos    int    `json:"photos"`
-	Footage   int    `json:"footage"`
+	// People is the brand market's people (team.VideoScriptRequest.People).
+	People   string `json:"people"`
+	Language string `json:"language"`
+	Seconds  int    `json:"seconds"`
+	Photos   int    `json:"photos"`
+	Footage  int    `json:"footage"`
 	// OwnerScenes asks the writer to plan real scenes around the owner's photos and clips
 	// (media/owner_media.go) instead of showing them as they are.
 	OwnerScenes bool `json:"owner_scenes"`
@@ -229,7 +233,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 	costledger.SetKind(r.Context(), costledger.KindScript)
 	costledger.CountUnit(r.Context())
 	res, err := h.runtime.WriteVideoScript(r.Context(), team.VideoScriptRequest{TenantID: tenantID, Offering: req.Offering,
-		Facts: req.Facts, Format: req.Format, Objective: req.Objective, Audience: req.Audience, Language: req.Language,
+		Facts: req.Facts, Format: req.Format, Objective: req.Objective, Audience: req.Audience, People: req.People, Language: req.Language,
 		Seconds: req.Seconds, Photos: req.Photos, Footage: req.Footage,
 		Presenter:   req.Kind == media.AdPresenter || req.Kind == media.AdPresenterPremium,
 		BrandPhotos: req.BrandPhotos, ActorNameStyle: req.ActorNameStyle, ActorNames: req.ActorNames,
@@ -258,6 +262,8 @@ type adRequest struct {
 	// Palette and Audience name the brand colours and who it is for in the clip prompts.
 	Palette  posterPalette `json:"palette"`
 	Audience string        `json:"audience"`
+	// People is the brand market's people (media.Who), resolved by marketflow-api.
+	People string `json:"people"`
 	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
 	OfferingFacts string              `json:"offering_facts"`
 	TenantID      string              `json:"tenant_id"`
@@ -559,7 +565,7 @@ func (h *OSHandler) ScriptSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scenes, brief, changed := h.runtime.ResetSettings(r.Context(), team.VideoScriptRequest{TenantID: tenantID, Offering: req.Offering,
-		Facts: req.Facts, Format: req.Format, Objective: req.Objective, Audience: req.Audience, Language: req.Language,
+		Facts: req.Facts, Format: req.Format, Objective: req.Objective, Audience: req.Audience, People: req.People, Language: req.Language,
 		Place: req.Place}, req.Scenes)
 	writeJSON(w, http.StatusOK, map[string]any{"scenes": scenes, "setting_brief": brief, "changed": changed})
 }

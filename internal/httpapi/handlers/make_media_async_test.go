@@ -35,7 +35,7 @@ func (f *mediaFixture) approveCode(t *testing.T, quote *osrun.Run) string {
 	return code
 }
 
-// A right approval code answers at once; the brief, video ad and storyboard are made in the
+// A right approval code answers at once; the brief and the video ad (its storyboard follows in the Studio) are made in the
 // background. While one approval of the quote runs, another makes nothing; once made, another
 // YES makes nothing new.
 func TestWhatsAppApproveInBackground(t *testing.T) {
@@ -65,7 +65,7 @@ func TestWhatsAppApproveInBackground(t *testing.T) {
 	// The first approval's work.
 	f.queued = first
 	f.runQueued()
-	want := []string{"POST /api/v1/creative/briefs", "POST /api/v1/creative/briefs/brief-1/video-ads", "POST /api/v1/creative/versions/version-1/storyboard"}
+	want := []string{"POST /api/v1/creative/briefs", "POST /api/v1/creative/briefs/brief-1/video-ads"}
 	if got := f.studio.paths(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("background studio calls = %v", got)
 	}
@@ -73,11 +73,16 @@ func TestWhatsAppApproveInBackground(t *testing.T) {
 	if meta["channel"] != "whatsapp" || meta["run_id"] != approved.RunID {
 		t.Fatalf("brief metadata = %v", meta)
 	}
+	// The Studio writes the script and draws the storyboard: no team script is sent.
+	ad := f.studio.calls[1].Body
+	if _, has := ad["script"]; has || ad["auto_storyboard"] != true || ad["seconds"] != float64(45) || ad["kind"] != "template" {
+		t.Fatalf("video ad body = %v", ad)
+	}
 
 	// Done: another YES (or a retry) makes no second brief and reports nothing.
 	f.whatsApp(t, "YES "+f.approveCode(t, quote))
 	f.runQueued()
-	if len(f.studio.calls) != 3 || len(f.events()) != 0 {
+	if len(f.studio.calls) != 2 || len(f.events()) != 0 {
 		t.Fatalf("a repeated approval made more: %v", f.studio.paths())
 	}
 }

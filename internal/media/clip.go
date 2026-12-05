@@ -81,6 +81,8 @@ type ClipRequest struct {
 	// Palette and Audience are named in the clip prompt (withBrandCues); optional.
 	Palette  [][3]int
 	Audience string
+	// People is the brand market's people (Who).
+	People string
 }
 
 // VideoStore keeps finished clips (httpware/objectstore's video-drafts type).
@@ -252,7 +254,7 @@ func (c *Clips) animate(ctx context.Context, rt Route, req ClipRequest) (string,
 // OpenAPI (Hailuo 2.3, Kling turbo), its CLI schemas and /estimate validation; fal shapes
 // from its published schemas.
 func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
-	prompt := clipPrompt(withBrandCues(req.Prompt, req.Palette, req.Audience))
+	prompt := clipPrompt(withBrandCues(req.Prompt, req.Palette, Who{req.Audience, req.People}))
 	switch rt.Key {
 	case "fal/hailuo-2.3-fast":
 		d := "6"
@@ -393,10 +395,11 @@ const defaultMotion = "Slow, smooth camera push-in; subtle natural motion in the
 
 // withBrandCues adds the brand colours and the people the offering is for to a clip's motion, as
 // the poster scene prompt does (decisions log 164); with neither it returns p unchanged.
-func withBrandCues(p string, palette [][3]int, audience string) string {
+func withBrandCues(p string, palette [][3]int, who Who) string {
 	names := paletteNames(palette)
-	audience = strings.TrimRight(strings.TrimSpace(audience), ". ")
-	if names == "" && audience == "" {
+	audience := strings.TrimRight(strings.TrimSpace(who.Audience), ". ")
+	people := peopleLine(who.People)
+	if names == "" && audience == "" && people == "" {
 		return p
 	}
 	if strings.TrimSpace(p) == "" {
@@ -408,6 +411,9 @@ func withBrandCues(p string, palette [][3]int, audience string) string {
 	}
 	if audience != "" {
 		p += ". The people in view are the ones it is for: " + truncate(audience, 160)
+	}
+	if people != "" {
+		p += ". " + people
 	}
 	return p
 }

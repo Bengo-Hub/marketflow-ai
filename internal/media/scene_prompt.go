@@ -40,6 +40,11 @@ func posterScenePrompt(req PosterRequest) string {
 		b.WriteString(truncate(place, 120))
 		b.WriteString(".")
 	}
+	if p := peopleLine(req.People); p != "" && layout != LayoutHero {
+		b.WriteString(" ")
+		b.WriteString(p)
+		b.WriteString(".")
+	}
 	if layout == LayoutHero {
 		b.WriteString(" The product is the hero: a clean, styled pack shot or flat lay with simple props.")
 	}
@@ -86,13 +91,32 @@ func paletteNames(p [][3]int) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-// withStillCues adds the brand colours and the people the offering is for to a generated
-// storyboard still's scene, as the poster scene and the clip prompts do (decisions log 177). The
-// storyboard and the render's plan both use it, so a still's prompt stays the same in both.
-func withStillCues(visual string, palette [][3]int, audience string) string {
+// Who is who a generated picture or clip shows: the people the offering is for (Audience) and
+// the people of the brand's market (People, "Black Kenyan people"). marketflow-api resolves
+// People from the tenant's country and its creative.cast_look settings (owner, 2026-12-05: a
+// Kenyan brand's storyboard came back with white people because no prompt named the market).
+type Who struct {
+	Audience string
+	People   string
+}
+
+// peopleLine is the casting line every people prompt carries; "" when People is unknown.
+func peopleLine(people string) string {
+	people = strings.TrimRight(strings.TrimSpace(people), ". ")
+	if people == "" {
+		return ""
+	}
+	return "Everyone in view is " + truncate(people, 120) + ", as in the brand's own market; never people of another background by default"
+}
+
+// withStillCues adds the brand colours, the people the offering is for and the market's people
+// to a generated storyboard still's scene, as the poster scene and the clip prompts do (decisions
+// log 177). The storyboard and the render's plan both use it, so a still's prompt stays the same.
+func withStillCues(visual string, palette [][3]int, who Who) string {
 	names := paletteNames(palette)
-	audience = strings.TrimRight(strings.TrimSpace(audience), ". ")
-	if names == "" && audience == "" {
+	audience := strings.TrimRight(strings.TrimSpace(who.Audience), ". ")
+	people := peopleLine(who.People)
+	if names == "" && audience == "" && people == "" {
 		return visual
 	}
 	v := strings.TrimRight(strings.TrimSpace(visual), ". ")
@@ -101,6 +125,9 @@ func withStillCues(visual string, palette [][3]int, audience string) string {
 	}
 	if audience != "" {
 		v += ". Any people shown are the ones it is for: " + truncate(audience, 160)
+	}
+	if people != "" {
+		v += ". " + people
 	}
 	return v
 }
