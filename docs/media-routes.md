@@ -59,6 +59,13 @@ The comparison and the trial are in the marketflow docs, sprint 28, "Seed Audio 
 
 The owner first asked for a setting to prefer fal for premade voices. On 28 November 2026 the owner decided against it: ElevenLabs direct is always preferred, so that setting does not exist.
 
+## Sizes, logos and shared items
+
+- Higgsfield Soul v2 has no 4:5 shape. A 4:5 still asks for 3:4, the nearest one it lists, and is then fitted to 4:5. It used to ask for 9:16 and lost almost a third of its height.
+- A poster costs the same in every size. `GET /api/v1/os/creative/quote` takes `tier`, `count`, `format` and `text_card`, prices the tier the poster is really made at (premium by default for the platform account), refuses a size the poster route refuses, and quotes a text card at 0.
+- An SVG logo is drawn to a PNG with `rsvg-convert`, which the Docker image installs because Alpine's ffmpeg has no SVG decoder. This covers videos, posters and end cards (`internal/media/svg_logo.go`).
+- A platform library item that two renders need at the same time is made once. The second waits up to 45 seconds for a sound or 4 minutes for a clip, then makes its own (`internal/media/library_fill.go`).
+
 ## Upgrades
 
 When the owner presses Sync models on the fal.ai or ElevenLabs card, marketflow-api moves a tier to a newer version of the same family and variant (for example `eleven_v4` to `eleven_v5`, or `elevenlabs/tts/eleven-v4-turbo` to `eleven-v5-turbo`), keeps the replaced id for revert and tells the platform admins on Slack and by email. A different family, another variant or a preview build stays a recommendation. The rules are in marketflow-api `internal/platform/modelcatalog/autopick.go`.
