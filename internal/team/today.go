@@ -149,6 +149,10 @@ func (r *Runtime) TodayPrompts(ctx context.Context, in TodayRequest) (*TodayResu
 		if _, blocked, _ := r.filter.CheckForTenant(s, tc.BusinessType); blocked {
 			return false
 		}
+		if bad := inventedOffer(s, user); bad != "" {
+			r.logger.Info("today's ideas: dropped an invented offer", zap.String("offer", bad))
+			return false
+		}
 		return MatchBanned(s, banned) == "" && namesNoOtherTown(s, in.Place)
 	}
 	var out []TodayPrompt

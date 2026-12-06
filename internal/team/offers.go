@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/bengobox/marketflow-ai/internal/guardrail"
 )
 
 // Offers in a script must come from the brief (2026-11-19 audit, finding 10): the writer once
@@ -48,6 +50,32 @@ func backed(facts string, words []string) bool {
 		}
 	}
 	return false
+}
+
+const monthName = `(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*`
+
+// deadlineDate is a closing date put on a purchase ("Order before Dec 15", "Register by 20 January").
+var deadlineDate = regexp.MustCompile(`(?i)\b(?:order|buy|book|enrol|enroll|register|apply|pay|sign up|ends?|valid|offer)\b[^.!?]{0,30}?\b(?:before|by|until|till)\s+(` +
+	monthName + `\s+\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+` + monthName + `)\b`)
+
+// inventedOffer names the first price, offer or deadline in s that the business's facts do not
+// back; "" when there is none.
+func inventedOffer(s, facts string) string {
+	low := strings.ToLower(facts)
+	if f := guardrail.UnsupportedFigures(s, guardrail.AllowedNumbers(facts)); len(f) > 0 {
+		return f[0].Text
+	}
+	for _, r := range offerRules {
+		if m := r.re.FindString(s); m != "" && !backed(low, r.back) {
+			return m
+		}
+	}
+	for _, m := range deadlineDate.FindAllStringSubmatch(s, -1) {
+		if !strings.Contains(low, strings.ToLower(m[1])) {
+			return m[0]
+		}
+	}
+	return ""
 }
 
 // sentenceSplit cuts a line into sentences, keeping their end marks.
