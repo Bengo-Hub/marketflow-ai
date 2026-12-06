@@ -56,6 +56,14 @@ type Ducking struct {
 type AudioConfig struct {
 	// Ladder maps a plan feature to the audio level it grants; the highest wins.
 	Ladder map[string]string
+	// CreditLevel is the level every paid ad gets whatever the plan's features (MF_AUDIO_CREDIT_LEVEL,
+	// default sfx; "voice" turns it off). Sound cues and music are charged in credits after the
+	// render for what was made, and a balance that cannot cover them lowers the level first
+	// (affordableAudio), so a tenant paying by credits loses nothing. Until 2026-12-05 the level came
+	// from plan features only: a credit-paying tenant such as hadia, whose plan has no video
+	// feature (the video gate lets credit payers through), always got the voice level, and its ads
+	// carried no sound cue, transition or sting at all.
+	CreditLevel string
 	// VoiceFilter is the ffmpeg clean up chain run on each scene voice before the two pass
 	// loudnorm ("" turns it off).
 	VoiceFilter string
@@ -121,6 +129,7 @@ func DefaultAudioConfig() AudioConfig {
 			"ai_video_cinematic":         AudioTrack,
 			"ai_video_presenter":         AudioSFX,
 		},
+		CreditLevel: AudioSFX,
 		VoiceFilter: defaultVoiceFilter,
 		SFXGain:     0.35,
 		SFXSeconds:  2,
@@ -154,6 +163,9 @@ func (c AudioConfig) Ducking() Ducking {
 // is on, voice when none matches.
 func (c AudioConfig) LevelFor(features map[string]bool) string {
 	level := AudioVoice
+	if _, ok := audioRank[c.CreditLevel]; ok {
+		level = c.CreditLevel
+	}
 	for feature, on := range features {
 		if l, ok := c.Ladder[feature]; on && ok && audioRank[l] > audioRank[level] {
 			level = l
@@ -196,6 +208,13 @@ func AudioConfigFromEnv(getenv func(string) string) (AudioConfig, error) {
 			errs = append(errs, fmt.Errorf("MF_AUDIO_LADDER: %w", err))
 		} else {
 			cfg.Ladder = l
+		}
+	}
+	if v := strings.TrimSpace(get("MF_AUDIO_CREDIT_LEVEL")); v != "" {
+		if _, ok := audioRank[v]; ok {
+			cfg.CreditLevel = v
+		} else {
+			errs = append(errs, fmt.Errorf("MF_AUDIO_CREDIT_LEVEL must be voice, sfx, track or score"))
 		}
 	}
 	switch v := get("MF_VOICE_FILTER"); {

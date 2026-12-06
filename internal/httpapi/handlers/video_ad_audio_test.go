@@ -21,7 +21,8 @@ func (f fakeContextSource) Load(context.Context, uuid.UUID) (team.TenantContext,
 	return f.tc, f.err
 }
 
-// The soundtrack level follows the plan's features (owner, 2026-11-12). A plan that cannot be
+// The soundtrack level follows the plan's features (owner, 2026-11-12), with sound cues for every
+// tenant paying by credits (MF_AUDIO_CREDIT_LEVEL, 2026-12-05). A plan that cannot be
 // read gets the voice-only level, the cheapest, so nobody is overcharged.
 func TestAudioLevelFollowsPlanFeatures(t *testing.T) {
 	ads := media.NewAds(nil, nil)
@@ -33,7 +34,7 @@ func TestAudioLevelFollowsPlanFeatures(t *testing.T) {
 		features map[string]bool
 		want     string
 	}{
-		{map[string]bool{"ai_video_template": true}, media.AudioVoice},
+		{map[string]bool{"ai_video_template": true}, media.AudioSFX},
 		{map[string]bool{"ai_video_template": true, "ai_video_presenter": true}, media.AudioSFX},
 		{map[string]bool{"ai_video_presenter": true, "ai_video_cinematic": true}, media.AudioTrack},
 		{map[string]bool{"ai_video_presenter": true, "ai_video_cinematic": true, "ai_video_presenter_premium": true}, media.AudioScore},
@@ -48,8 +49,8 @@ func TestAudioLevelFollowsPlanFeatures(t *testing.T) {
 	if got := level(fakeContextSource{tc: team.TenantContext{Exempt: true}}); got != media.AudioScore {
 		t.Errorf("platform owner: level %q, want score", got)
 	}
-	if got := level(fakeContextSource{tc: team.TenantContext{Features: map[string]bool{"ai_static_ads": true}}}); got != media.AudioVoice {
-		t.Errorf("free plan (as the demo tenant): level %q, want voice", got)
+	if got := level(fakeContextSource{tc: team.TenantContext{Features: map[string]bool{"ai_static_ads": true}}}); got != media.AudioSFX {
+		t.Errorf("free plan (as the demo tenant): level %q, want sfx (cues are charged in credits)", got)
 	}
 	if got := level(fakeContextSource{err: errors.New("marketflow-api down")}); got != media.AudioVoice {
 		t.Errorf("unreadable plan: level %q, want voice", got)

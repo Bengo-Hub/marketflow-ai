@@ -126,7 +126,7 @@ func TestClipAndPresenterTierOrder(t *testing.T) {
 		t.Fatalf("premium clips = %s", prem)
 	}
 	pstd := keys(NewRouter(PresenterRoutes).OrderFor(CapPresenter, TierStandard, 10, nil))
-	if !strings.HasPrefix(pstd, "fal/creatify-boreal,fal/veed-fabric,higgsfield/seedance-2.5-480p") || strings.Contains(pstd, "720p") {
+	if !strings.HasPrefix(pstd, "fal/veed-fabric,higgsfield/seedance-2.5-480p") || strings.Contains(pstd, "boreal") || strings.Contains(pstd, "720p") {
 		t.Fatalf("standard presenter = %s", pstd)
 	}
 	pprem := keys(NewRouter(PresenterRoutes).OrderFor(CapPresenter, TierPremium, 10, nil))
@@ -159,11 +159,11 @@ func TestPresenterSeedanceShape(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 
-	// With both keys the lowest tier runs Creatify Boreal first and VEED Fabric when it fails.
-	f.failFalPath = "creatify/boreal"
+	// With both keys the lowest tier runs VEED Fabric first and Seedance 480p when it fails (Boreal is gone from fal).
+	f.failFalPath = "veed/fabric"
 	res, err = NewPresenters(keysFor("fal", "higgsfield"), nil).Make(context.Background(), PresenterRequest{TenantID: uuid.New(), VersionID: "v2",
 		ImageURL: "https://cdn.example/actor.png", AudioURL: "https://cdn.example/voice.mp3", Seconds: 6})
-	if err != nil || res.Route != "fal/veed-fabric" || res.Attempts != 2 {
+	if err != nil || res.Route != "higgsfield/seedance-2.5-480p" || res.Attempts != 2 {
 		t.Fatalf("fallback = %+v %v", res, err)
 	}
 }

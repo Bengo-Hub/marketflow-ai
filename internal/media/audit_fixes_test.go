@@ -167,7 +167,7 @@ func TestAdPlanShowsTheGenerationPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	s1, s2, s3 := plan.Scenes[0], plan.Scenes[1], plan.Scenes[2]
-	if s1.Frame != FrameActor || s1.FrameURL != "https://x/actor.jpg" || s1.Prompt == "" {
+	if s1.Frame != FrameActor || s1.FrameURL != "https://x/actor.jpg" || s1.Route != "fal/veed-fabric" { // Fabric takes no prompt
 		t.Fatalf("presenter plan: %+v", s1)
 	}
 	if s2.Frame != FrameGenerated || s2.FrameURL != "https://x/still2.jpg" || !s2.AvoidText || s2.NegativePrompt == "" ||
@@ -196,7 +196,7 @@ func TestMusicDuckedAtEveryLevel(t *testing.T) {
 
 func TestRoutingPolicyDefaultsAndOverrides(t *testing.T) {
 	def := DefaultRoutePolicy()
-	if def.Prefer["presenter/standard"][0] != "fal/creatify-boreal" || def.Prefer["ad_clip/standard"][0] != "fal/hailuo-2.3-fast" ||
+	if def.Prefer["presenter/standard"][0] != "fal/veed-fabric" || def.Prefer["ad_clip/standard"][0] != "fal/hailuo-2.3-fast" ||
 		def.Prefer["ad_clip/premium"][0] != "higgsfield/kling-v3-std" || !def.PremiumForExempt || def.PremiumBudgetUSD <= 0 {
 		t.Fatalf("defaults: %+v", def)
 	}
@@ -235,8 +235,8 @@ func TestPremiumForThePlatformOwnerFallsBackByScene(t *testing.T) {
 		t.Fatal(err)
 	}
 	// No budget set reads as the USD 2 ceiling (owner 2026-11-20): the Seedance presenter cannot
-	// fit, so it falls back to Boreal, while the premium Kling clip still fits.
-	if plan.Scenes[0].Tier != TierStandard || plan.Scenes[0].Route != "fal/creatify-boreal" ||
+	// fit, so it falls back to Fabric, while the premium Kling clip still fits.
+	if plan.Scenes[0].Tier != TierStandard || plan.Scenes[0].Route != "fal/veed-fabric" ||
 		plan.Scenes[1].Tier != TierPremium || plan.Scenes[1].Route != "higgsfield/kling-v3-std" || plan.CostUSD > DefaultMaxVideoBudgetUSD {
 		t.Fatalf("premium within the USD 2 ceiling: %.2f %+v", plan.CostUSD, plan.Scenes)
 	}

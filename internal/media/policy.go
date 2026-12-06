@@ -51,6 +51,11 @@ type RoutePolicy struct {
 	// TextRoutes are the routes that render a few words well enough for a local cue (setting
 	// "text_routes", a JSON list; [] draws no cues; cues.go).
 	TextRoutes []string `json:"text_routes"`
+	// EditRoutes are the routes that place the owner's real product, from its photo, into a
+	// product scene's still, in order (setting "edit_routes", a JSON list; [] shows the photo as
+	// it is; owner_media.go). They were read from TextRoutes until 2026-12-05, whose only default
+	// is premium, so every standard-tier product scene fell back to the bare photo.
+	EditRoutes []string `json:"edit_routes"`
 }
 
 // DefaultStillTimeoutSeconds is only the fallback while the platform sets none.
@@ -71,7 +76,7 @@ const DefaultMaxVideoBudgetUSD = 2.0
 func DefaultRoutePolicy() RoutePolicy {
 	return RoutePolicy{
 		Prefer: map[string][]string{
-			ScenarioPresenter + "/" + TierStandard: {"fal/creatify-boreal"},
+			ScenarioPresenter + "/" + TierStandard: {"fal/veed-fabric"}, // Boreal is gone from fal (404, 2026-12-05)
 			ScenarioPresenter + "/" + TierPremium:  {"higgsfield/seedance-2.5-720p"},
 			ScenarioAdClip + "/" + TierStandard:    {"fal/hailuo-2.3-fast"},
 			ScenarioAdClip + "/" + TierPremium:     {"higgsfield/kling-v3-std"},
@@ -92,6 +97,7 @@ func DefaultRoutePolicy() RoutePolicy {
 		// The same page names "enhanced text rendering"; the pages of the cheaper still routes claim
 		// none, so they are not on the list until a test shows otherwise.
 		TextRoutes: []string{"fal/nano-banana-pro"},
+		EditRoutes: []string{"fal/seedream-v5-lite", "fal/nano-banana-pro"},
 	}
 }
 
@@ -134,6 +140,7 @@ func PolicyFromSettings(s map[string]string) RoutePolicy {
 	}
 	routeList(s["identity_routes"], &p.IdentityRoutes)
 	routeList(s["text_routes"], &p.TextRoutes)
+	routeList(s["edit_routes"], &p.EditRoutes)
 	if p.PremiumBudgetUSD <= 0 || p.PremiumBudgetUSD > p.MaxVideoUSD {
 		p.PremiumBudgetUSD = p.MaxVideoUSD
 	}

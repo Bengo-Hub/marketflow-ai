@@ -298,12 +298,7 @@ func (a *Assembler) ClipFrames(ctx context.Context, url string, n int) (frames [
 // so the product is the real one. With no edit route usable the photo itself is the still (the
 // scene then shows the product as photographed, as a product_clip would).
 func (s *Storyboards) refStill(ctx context.Context, req StoryboardRequest, name, prompt, ref string) (url, key, route string, cost float64, err error) {
-	var routes []Route
-	for _, rt := range s.textRoutes(ctx, req.Tier) {
-		if rt.Key == "fal/seedream-v5-lite" || rt.Key == "fal/nano-banana-pro" {
-			routes = append(routes, rt)
-		}
-	}
+	routes := s.editRoutes(ctx, req.Tier)
 	url, key, route, cost, err = s.draw(ctx, req, name, routes, func(ctx context.Context, rt Route) (string, error) {
 		return s.generateFrom(ctx, rt, req.Format, prompt, ref)
 	})
@@ -313,6 +308,20 @@ func (s *Storyboards) refStill(ctx context.Context, req StoryboardRequest, name,
 	s.logger.Warn("product scene still not drawn; the owner's photo is used", zap.Error(err))
 	return s.draw(ctx, req, name, []Route{{Key: "owner/photo", Provider: "owner", Timeout: time.Minute}},
 		func(context.Context, Route) (string, error) { return ref, nil })
+}
+
+// editRoutes are the routes a product scene's still may be drawn on at this tier: the platform's
+// edit_routes the tier allows, with a key, in the platform's order.
+func (s *Storyboards) editRoutes(ctx context.Context, tier string) []Route {
+	if tier != TierPremium {
+		tier = TierStandard
+	}
+	allowed := slices.DeleteFunc(slices.Clone(Policy(ctx).EditRoutes), func(k string) bool {
+		return k != "fal/seedream-v5-lite" && k != "fal/nano-banana-pro" // the edits generateFrom can run
+	})
+	return s.router.OrderPreferred(CapTextStill, tier, 0, func(rt Route) bool {
+		return slices.Contains(allowed, rt.Key) && usable(ctx, s.keys, rt, rt.Cost(0))
+	}, allowed)
 }
 
 // generateFrom runs one edit route with a reference picture.

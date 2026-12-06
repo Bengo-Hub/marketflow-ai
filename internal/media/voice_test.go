@@ -343,9 +343,9 @@ func TestVoiceRejectsBadInput(t *testing.T) {
 	}
 }
 
-// Creatify Boreal (owner bake-off 2026-11-11) gets our voice-over and the actor with no
-// on-screen text; when it fails, VEED Fabric at 720p takes over at its real 720p price, and
-// the price is per whole second.
+// VEED Fabric at 720p is the standard presenter since fal retired Creatify Boreal (404,
+// 2026-12-05): it gets our voice-over and the actor at its real 720p price, per whole second;
+// when it fails, Creatify Aurora takes over.
 func TestPresenterShapesAndFallback(t *testing.T) {
 	f := newFakeProviders(t)
 	p := NewPresenters(keysFor("fal"), nil)
@@ -354,23 +354,22 @@ func TestPresenterShapesAndFallback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := f.inputs["creatify/boreal"]
-	if res.Route != "fal/creatify-boreal" || in["image_url"] != req.ImageURL || in["audio_url"] != req.AudioURL || in["resolution"] != "720p" ||
-		in["duration"].(float64) != 8 || !strings.Contains(in["prompt"].(string), "[TEXT]\nNone") {
-		t.Fatalf("boreal: %+v %v", res, in)
+	fab := f.inputs["veed/fabric-1.0"]
+	if res.Route != "fal/veed-fabric" || fab["resolution"] != "720p" || res.Attempts != 1 || res.CostUSD < 1.19 || res.CostUSD > 1.21 ||
+		!strings.HasSuffix(res.URL, "/clip.mp4") {
+		t.Fatalf("fabric: %+v %v", res, fab)
 	}
-	if res.CostUSD < 0.079 || res.CostUSD > 0.081 || !strings.HasSuffix(res.URL, "/clip.mp4") {
-		t.Fatalf("boreal result: %+v", res)
+	if f.inputs["creatify/boreal"] != nil {
+		t.Fatal("Boreal is gone from fal and must not be called")
 	}
 
-	f.failFalPath = "creatify/boreal"
+	f.failFalPath = "veed/fabric-1.0"
 	res, err = NewPresenters(keysFor("fal"), nil).Make(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fab := f.inputs["veed/fabric-1.0"]
-	if res.Route != "fal/veed-fabric" || fab["resolution"] != "720p" || res.Attempts != 2 || res.CostUSD < 1.19 || res.CostUSD > 1.21 {
-		t.Fatalf("fallback: %+v %v", res, fab)
+	if res.Route != "fal/creatify-aurora-480p" || res.Attempts != 2 {
+		t.Fatalf("fallback: %+v", res)
 	}
 	if _, err := p.Make(context.Background(), PresenterRequest{ImageURL: "file:///x", AudioURL: req.AudioURL, Seconds: 3}); err == nil {
 		t.Fatal("a non-http image must be refused")

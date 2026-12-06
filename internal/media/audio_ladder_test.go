@@ -12,15 +12,15 @@ import (
 )
 
 // The audio level comes from the plan's features through the configured ladder: the highest
-// level a feature grants wins, and no match is voice only.
+// level a feature grants wins, and no match is the credit level (sfx: cues are charged in credits).
 func TestAudioLadderFromFeatures(t *testing.T) {
 	cfg := DefaultAudioConfig()
 	for _, c := range []struct {
 		features map[string]bool
 		want     string
 	}{
-		{nil, AudioVoice},
-		{map[string]bool{"ai_video_template": true}, AudioVoice},
+		{nil, AudioSFX},
+		{map[string]bool{"ai_video_template": true}, AudioSFX},
 		{map[string]bool{"ai_video_presenter": true}, AudioSFX},
 		{map[string]bool{"ai_video_presenter": true, "ai_video_cinematic": true}, AudioTrack},
 		{map[string]bool{"ai_video_presenter": true, "ai_video_cinematic": true, "ai_video_presenter_premium": true}, AudioScore},
@@ -58,7 +58,7 @@ func TestAudioConfigFromEnv(t *testing.T) {
 		t.Fatalf("defaults = %+v", def)
 	}
 	cfg, err := AudioConfigFromEnv(env(map[string]string{
-		"MF_AUDIO_LADDER": "ai_video_template=score", "MF_VOICE_FILTER": "off", "MF_AUDIO_SFX_GAIN": "0.2",
+		"MF_AUDIO_LADDER": "ai_video_template=score", "MF_AUDIO_CREDIT_LEVEL": "voice", "MF_VOICE_FILTER": "off", "MF_AUDIO_SFX_GAIN": "0.2",
 		"MF_AUDIO_MUSIC_GAIN": "0.5", "MF_ELEVENLABS_MUSIC_MODEL": "music_v2", "MF_AUDIO_SFX_SECONDS": "9",
 		"MF_VOICE_DELIVERY_SETTINGS": `{"ad":{"stability":0.6,"direction":"[calm]"}}`,
 	}))

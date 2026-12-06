@@ -26,8 +26,12 @@ const CapPresenter Capability = "presenter"
 // Creatify Boreal on fal is the standard default (USD 0.01/s at 720p, our own ElevenLabs audio
 // kept, up to 20 s a scene; lip-sync and picture judged good). Fabric is priced at its real
 // 720p rate (USD 0.15/s); it was priced at the 480p rate while asking for 720p.
+//
+// 2026-12-05: fal answers 404 "Application boreal not found" for creatify/boreal (hadia's render
+// fell through to Fabric on every presenter scene), so Boreal is out of the default routes; its
+// call code stays, so the day fal brings it back only its line here returns:
+// {Key: "fal/creatify-boreal", PriceUSD: 0.01 per second, MaxSeconds: borealMaxSeconds, MaxTier: TierStandard}.
 var PresenterRoutes = []Route{
-	{Key: "fal/creatify-boreal", Provider: "fal", Capability: CapPresenter, PriceUSD: 0.01, PerSecond: true, MaxSeconds: borealMaxSeconds, Quality: 4, PAYG: true, Timeout: 10 * time.Minute, MaxTier: TierStandard},
 	{Key: "fal/veed-fabric", Provider: "fal", Capability: CapPresenter, PriceUSD: 0.15, PerSecond: true, Quality: 4, PAYG: true, Timeout: 10 * time.Minute, MaxTier: TierStandard},
 	{Key: "higgsfield/seedance-2.5-480p", Provider: "higgsfield", Capability: CapPresenter, PriceUSD: 0.2056, PerSecond: true, MaxSeconds: seedanceMaxSeconds, Quality: 4, PAYG: true, Timeout: 10 * time.Minute},
 	{Key: "higgsfield/seedance-2.5-720p", Provider: "higgsfield", Capability: CapPresenter, PriceUSD: 0.4622, PerSecond: true, MaxSeconds: seedanceMaxSeconds, Quality: 4.8, PAYG: true, Timeout: 10 * time.Minute, MinTier: TierPremium},

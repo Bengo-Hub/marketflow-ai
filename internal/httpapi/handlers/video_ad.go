@@ -156,6 +156,12 @@ func adCredits(reg registry.Registry, plan media.AdPlan) (int, error) {
 	if plan.Kind == media.AdTemplate {
 		c, err := reg.Credits(registry.TemplateVideo)
 		blocks := max(1, (plan.VoiceChars+adBlockChars-1)/adBlockChars)
+		if plan.AudioMode == media.AudioModeMusic && plan.VoiceChars == 0 {
+			// A music-only ad voices nothing (owner, 2026-12-05): the render is priced per 30 s
+			// block of the ad's length, each block without the voice-over the template price holds.
+			blocks = max(1, int(math.Ceil(plan.Seconds()/30-1e-9)))
+			c = max(1, c-reg.CostCredits(media.VoiceUSD(adBlockChars)))
+		}
 		credits := c * blocks
 		// The template price already holds the render's surcharge; the extras and the scenes made
 		// from the owner's photos (owner_media.go) add their cost only.

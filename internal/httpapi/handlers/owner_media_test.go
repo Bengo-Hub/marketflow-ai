@@ -32,3 +32,25 @@ func TestRemixClipUser(t *testing.T) {
 		}
 	}
 }
+
+// A music-only template ad voices nothing: it is priced per 30 s block of its length, each block
+// without the voice-over the template price holds (owner, 2026-12-05).
+func TestMusicOnlyTemplateAdHasNoVoiceBlock(t *testing.T) {
+	reg := registry.Defaults()
+	reg.Settings.FixedSurcharge = 5
+	block, _ := reg.Credits(registry.TemplateVideo)
+	voiced := media.AdPlan{Kind: media.AdTemplate, VoiceChars: 300, Scenes: []media.ScenePlan{{Seconds: 20}}}
+	music := media.AdPlan{Kind: media.AdTemplate, AudioMode: media.AudioModeMusic, Scenes: []media.ScenePlan{{Seconds: 20}}}
+	v, _ := adCredits(reg, voiced)
+	m, _ := adCredits(reg, music)
+	voice := reg.CostCredits(media.VoiceUSD(adBlockChars))
+	if v != block || m != block-voice || voice <= 0 {
+		t.Fatalf("voiced %d, music only %d, want %d and %d", v, m, block, block-voice)
+	}
+	// A 50 s music-only ad is two blocks of its length.
+	long := music
+	long.Scenes = []media.ScenePlan{{Seconds: 25}, {Seconds: 22}}
+	if l, _ := adCredits(reg, long); l != 2*(block-voice) {
+		t.Fatalf("50 s music only = %d, want %d", l, 2*(block-voice))
+	}
+}

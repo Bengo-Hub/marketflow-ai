@@ -313,7 +313,7 @@ func (a *Ads) reviewAndRedo(ctx context.Context, req AdRequest, plan AdPlan, out
 	}
 	for i, s := range req.Scenes {
 		list := issues[s.ID]
-		if len(list) == 0 || layoutOnly(list) || plan.Scenes[i].Work != WorkClip || outs[i].cache.Reused || !timeFor(ctx, 3*time.Minute) {
+		if len(list) == 0 || layoutOnly(list) || plan.Scenes[i].Work != WorkClip || outs[i].cache.Reused || outs[i].visualReused || !timeFor(ctx, 3*time.Minute) {
 			continue
 		}
 		price := plan.Scenes[i].CostUSD

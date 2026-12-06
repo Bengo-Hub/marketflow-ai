@@ -287,7 +287,7 @@ func TestRouterOrderByTier(t *testing.T) {
 	if strings.Join(clips, ",") != "fal/hailuo-2.3-fast,higgsfield/hailuo-2.3-std,higgsfield/kling-v3-std,higgsfield/kling-v3-turbo,fal/grok-imagine-video,fal/kling-v3-pro" {
 		t.Fatalf("clip order = %v", clips)
 	}
-	if pres := keys(NewRouter(PresenterRoutes).Order(CapPresenter, TierStandard, nil)); pres[0] != "fal/creatify-boreal" {
+	if pres := keys(NewRouter(PresenterRoutes).Order(CapPresenter, TierStandard, nil)); pres[0] != "fal/veed-fabric" {
 		t.Fatalf("standard presenter order = %v", pres)
 	}
 	if pres := keys(NewRouter(PresenterRoutes).Order(CapPresenter, TierPremium, nil)); pres[0] != "higgsfield/seedance-2.5-720p" {

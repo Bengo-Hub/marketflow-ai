@@ -104,7 +104,11 @@ type ScriptScene struct {
 // SceneCache is one rendered scene kept for later versions of the ad: its voice-over and,
 // for a generated scene, its clip, under the hash of everything that shaped them.
 type SceneCache struct {
-	Hash         string       `json:"hash"`
+	Hash string `json:"hash"`
+	// VoiceHash and VisualHash key the voice-over and the picture on their own (scene_keys.go);
+	// an entry made before they existed has only Hash.
+	VoiceHash    string       `json:"voice_hash,omitempty"`
+	VisualHash   string       `json:"visual_hash,omitempty"`
 	SceneID      string       `json:"scene_id"`
 	AudioURL     string       `json:"audio_url,omitempty"`
 	AudioKey     string       `json:"audio_key,omitempty"`
@@ -493,9 +497,16 @@ type ScenePlan struct {
 	AvoidText bool `json:"avoid_text,omitempty"`
 	// Tier is the scene's own route tier when it differs by scene (the platform owner's premium
 	// default, with per-scene fallback); "" is the request's tier.
-	Tier    string `json:"tier,omitempty"`
-	source  string
-	speaker string
+	Tier string `json:"tier,omitempty"`
+	// VoiceCached and VisualCached say the scene's voice and picture are reused from an earlier
+	// version, each on its own; Cached is both (nothing of the scene is made again).
+	VoiceCached  bool   `json:"voice_cached,omitempty"`
+	VisualCached bool   `json:"visual_cached,omitempty"`
+	VoiceHash    string `json:"voice_hash,omitempty"`
+	VisualHash   string `json:"visual_hash,omitempty"`
+	source       string
+	speaker      string
+	match        sceneMatch
 }
 
 // AdPlan prices an ad scene by scene before anything is paid.
@@ -536,6 +547,19 @@ func (p AdPlan) WithoutAudioExtras() AdPlan {
 // 2026-11-28 (fal's eleven-v3 at 0.10 was retired); 0.10 is kept so a quote also covers Scribe
 // timings and a configured fal model that costs a little more (route_models.go).
 const voiceUSDPer1000 = 0.10
+
+// VoiceUSD is the quoted provider cost of voicing this many characters.
+func VoiceUSD(chars int) float64 { return float64(chars) * voiceUSDPer1000 / 1000 }
+
+// Seconds is the planned ad's length: its scenes (estimated from the words until the voices
+// exist) and the end card's tail.
+func (p AdPlan) Seconds() float64 {
+	total := endCardTail
+	for _, sp := range p.Scenes {
+		total += sp.Seconds
+	}
+	return total
+}
 
 // Plan resolves each scene's source, hashes it, checks the cache and prices the rest:
 // presenter scenes through Presenters.Quote and clip scenes through Clips.Quote (each
@@ -640,23 +664,26 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 		} else if err != nil {
 			return plan, err
 		}
-		if p, ok := ownerClipPrompt(s, sp, i); ok && !sp.Cached {
+		if p, ok := ownerClipPrompt(s, sp, i); ok && !sp.VisualCached {
 			sp.Prompt = clipPrompt(withBrandCues(p, req.Palette, Who{req.Audience, req.People}))
 		}
-		if i == 0 && !sp.Cached && sp.Work != WorkPresenter {
+		if i == 0 && !sp.VisualCached && sp.Work != WorkPresenter {
 			hookPeople(&sp)
 		}
 		if sp.Cached {
 			plan.Cached++
-		} else {
+		}
+		if !sp.VoiceCached {
 			plan.VoiceChars += chars
+		}
+		if !sp.VisualCached {
 			plan.CostUSD += sp.CostUSD
 			if sp.Work == WorkClip {
 				plan.ClipUSD += sp.CostUSD
 			}
 		}
 		// A cue is made for a new scene, or for a reused one whose cue is missing.
-		if cue := sceneSFX(req, s); cue != "" && (!sp.Cached || !a.cachedCue(ctx, req.Cache[sp.Hash], cue)) {
+		if cue := sceneSFX(req, s); cue != "" && !a.cachedCue(ctx, sp.match.cue(), cue) {
 			sp.SFXUSD, _ = a.sounds.Quote(ctx, CapSFX, tierOf(req), a.audio.SFXSeconds)
 			plan.SFXUSD += sp.SFXUSD
 		}
@@ -695,11 +722,17 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 // it on the route a render would use first and fills in the exact prompts that route is sent.
 func (a *Ads) priceScene(ctx context.Context, req AdRequest, s ScriptScene, sp *ScenePlan, speaker string) error {
 	sp.speaker = speaker
-	sp.Hash = sceneHashFor(req, s, *sp, a.deliveryPrint(req.Delivery), speaker)
+	print := a.deliveryPrint(req.Delivery)
+	sp.Hash = sceneHashFor(req, s, *sp, print, speaker)
 	sp.Cached, sp.Route, sp.CostUSD, sp.Estimated, sp.Prompt, sp.NegativePrompt = false, "", 0, false, "", ""
-	if c, ok := req.Cache[sp.Hash]; ok && a.cacheUsable(ctx, req, c, *sp) {
-		sp.Cached = true // a cached scene is not sent again, so it shows no prompt
-		return nil
+	sp.match = a.matchScene(ctx, req, s, *sp, print, speaker)
+	sp.VoiceHash, sp.VisualHash = sp.match.voiceKey, visualKey(req, s, *sp, sp.match.voiceKey)
+	needVoice, needVisual := sp.Chars > 0, sp.Work == WorkPresenter || sp.Work == WorkClip
+	sp.VoiceCached = needVoice && sp.match.voice != nil
+	sp.VisualCached = needVisual && sp.match.visual != nil
+	sp.Cached = (sp.match.voice != nil || sp.match.visual != nil) && (!needVoice || sp.VoiceCached) && (!needVisual || sp.VisualCached)
+	if sp.VisualCached || !needVisual {
+		return nil // a reused picture is not sent again, so it shows no prompt
 	}
 	tier := sceneTier(req, *sp)
 	switch sp.Work {
@@ -757,9 +790,16 @@ func (a *Ads) fitPremiumBudget(ctx context.Context, req AdRequest, plan *AdPlan)
 		if err := a.priceScene(ctx, req, req.Scenes[pick], &sp, was.speaker); err != nil {
 			continue
 		}
-		plan.CostUSD += sp.CostUSD - was.CostUSD
-		if sp.Cached {
+		if !sp.VisualCached {
+			plan.CostUSD += sp.CostUSD
+		}
+		if !was.VisualCached {
+			plan.CostUSD -= was.CostUSD
+		}
+		if sp.Cached && !was.Cached {
 			plan.Cached++
+		}
+		if sp.VoiceCached && !was.VoiceCached {
 			plan.VoiceChars -= sp.Chars
 		}
 		plan.Scenes[pick] = sp
@@ -907,6 +947,9 @@ type sceneOut struct {
 	cache   SceneCache
 	seconds float64
 	scene   AdScene
+	// visualReused says the picture came from an earlier version (the review never pays to make
+	// a reused clip again).
+	visualReused bool
 }
 
 // Make voices each scene, makes or reuses its visual and assembles the ad.
@@ -938,16 +981,21 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	voice := req.Voice
 	seeded := map[string]string{} // a two-voice ad's voices from reused scenes, by speaker
 	for i, sp := range plan.Scenes {
-		if !sp.Cached {
+		outs[i].cache = SceneCache{Hash: sp.Hash, SceneID: sp.SceneID, VoiceHash: sp.VoiceHash, VisualHash: sp.VisualHash}
+		if sp.match.voice == nil && sp.match.visual == nil {
 			continue
 		}
-		c, err := a.reuse(ctx, req, req.Cache[sp.Hash], sp)
+		c, err := a.reuseParts(ctx, req, sp)
 		if err != nil {
+			// A part that cannot be copied is made again; the plan says so.
 			a.logger.Info("cached scene not reused; making it again", zap.String("scene", sp.SceneID), zap.Error(err))
-			plan.Scenes[i].Cached = false
+			plan.Scenes[i].Cached, plan.Scenes[i].VoiceCached, plan.Scenes[i].VisualCached = false, false, false
 			continue
 		}
-		outs[i].cache = c
+		outs[i].cache, outs[i].visualReused = c, sp.VisualCached
+		if !sp.VoiceCached {
+			continue // the voice is made below; a reused voice seeds the ad's voice
+		}
 		switch {
 		case two && turns[i] != "":
 			if seeded[turns[i]] == "" && c.Voice != "" {
@@ -974,14 +1022,14 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	}
 	todo := []int{}
 	for i, sp := range plan.Scenes {
-		if !sp.Cached && sp.Chars > 0 {
+		if !sp.VoiceCached && sp.Chars > 0 {
 			todo = append(todo, i)
 		}
 	}
 	// The render's real steps (J6), now that the plan says what will be made.
 	paidN := 0
 	for _, sp := range plan.Scenes {
-		if !sp.Cached && (sp.Work == WorkPresenter || sp.Work == WorkClip) {
+		if !sp.VisualCached && (sp.Work == WorkPresenter || sp.Work == WorkClip) {
 			paidN++
 		}
 	}
@@ -1049,7 +1097,7 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	}
 	paid := []int{}
 	for i, sp := range plan.Scenes {
-		if !sp.Cached && (sp.Work == WorkPresenter || sp.Work == WorkClip) {
+		if !sp.VisualCached && (sp.Work == WorkPresenter || sp.Work == WorkClip) {
 			paid = append(paid, i)
 		}
 	}
@@ -1399,8 +1447,16 @@ func (a *Ads) voiceScene(ctx context.Context, req AdRequest, sp ScenePlan, s Scr
 			}
 		}
 	}
-	out.cache = SceneCache{Hash: sp.Hash, SceneID: sp.SceneID, AudioURL: v.URL, AudioKey: v.Key, AudioSeconds: seconds,
-		Words: words, Voice: v.Voice, VoiceSubstitutedFor: v.SubstitutedFor, CostUSD: v.CostUSD, Route: v.Route}
+	// The scene's picture may already be here, reused from an earlier version: only the voice's
+	// fields change.
+	c := &out.cache
+	c.Hash, c.SceneID, c.VoiceHash, c.VisualHash = sp.Hash, sp.SceneID, sp.VoiceHash, sp.VisualHash
+	c.AudioURL, c.AudioKey, c.AudioSeconds, c.Words = v.URL, v.Key, seconds, words
+	c.Voice, c.VoiceSubstitutedFor, c.Reused = v.Voice, v.SubstitutedFor, false
+	c.CostUSD += v.CostUSD
+	if c.Route == "" {
+		c.Route = v.Route
+	}
 	return nil
 }
 
@@ -1468,7 +1524,8 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 		return fmt.Errorf("media: store scene %s: %w", sp.SceneID, err)
 	}
 	out.cache.VideoURL, out.cache.VideoKey = url, key
-	out.cache.Route = route
+	out.cache.Route, out.cache.Reused = route, false
+	out.visualReused = false
 	out.cache.CostUSD += cost
 	return nil
 }
@@ -1504,6 +1561,62 @@ func (a *Ads) reuse(ctx context.Context, req AdRequest, c SceneCache, sp ScenePl
 	}
 	c.SceneID, c.Reused = sp.SceneID, true
 	return c, nil
+}
+
+// reuseParts copies a scene's reused voice and picture under this version's names, each from its
+// own earlier entry, and keys the result with this scene's keys. A scene reused whole keeps its
+// earlier cost on record and is marked Reused (not charged again); a part-reused scene starts at
+// zero cost and adds what is made for it.
+func (a *Ads) reuseParts(ctx context.Context, req AdRequest, sp ScenePlan) (SceneCache, error) {
+	m := sp.match
+	out := SceneCache{Hash: sp.Hash, SceneID: sp.SceneID, VoiceHash: sp.VoiceHash, VisualHash: sp.VisualHash}
+	if m.voice != nil && m.visual != nil && m.voice.Hash == m.visual.Hash && m.voice.AudioKey == m.visual.AudioKey {
+		c, err := a.reuse(ctx, req, *m.voice, sp)
+		if err != nil {
+			return out, err
+		}
+		c.Hash, c.VoiceHash, c.VisualHash = sp.Hash, sp.VoiceHash, sp.VisualHash
+		return c, nil
+	}
+	if m.voice != nil {
+		v := *m.voice
+		v.VideoKey, v.VideoURL = "", "" // only the voice is taken from this entry
+		c, err := a.reuse(ctx, req, v, sp)
+		if err != nil {
+			return out, err
+		}
+		out.AudioURL, out.AudioKey, out.AudioSeconds, out.Words = c.AudioURL, c.AudioKey, c.AudioSeconds, c.Words
+		out.Voice, out.VoiceSubstitutedFor, out.Speaker = c.Voice, c.VoiceSubstitutedFor, c.Speaker
+		if c.SFXKey != "" {
+			out.SFXText, out.SFXURL, out.SFXKey = c.SFXText, c.SFXURL, c.SFXKey
+		}
+	}
+	if m.visual != nil {
+		v := *m.visual
+		v.AudioKey, v.AudioURL = "", ""
+		if m.voice != nil {
+			v.SFXKey = "" // the cue was taken with the voice
+		}
+		c, err := a.reuse(ctx, req, v, sp)
+		if err != nil {
+			return out, err
+		}
+		out.VideoURL, out.VideoKey, out.Route = c.VideoURL, c.VideoKey, c.Route
+		if c.SFXKey != "" {
+			out.SFXText, out.SFXURL, out.SFXKey = c.SFXText, c.SFXURL, c.SFXKey
+		}
+	}
+	// Whole when nothing else is to be made for the scene.
+	out.Reused = sp.Cached
+	if out.Reused {
+		for _, c := range []*SceneCache{m.visual, m.voice} {
+			if c != nil {
+				out.CostUSD = c.CostUSD
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 // sceneName names a scene's files within its version.
