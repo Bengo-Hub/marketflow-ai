@@ -71,6 +71,15 @@ var FieldSpecs = map[string]FieldSpec{
 		"what the buyer gets, why this business, the real offer; only facts given, no urgency unless the facts give a real deadline", MaxChars: 90, MaxItems: 5},
 	"ad_description": {Label: "Ad descriptions", Ask: "ad descriptions for Google, each one or two short sentences that add a different " +
 		"true detail (what is included, how it works, where, a proof from the facts) and end with one clear next step; no invented numbers", MaxChars: 90, MaxItems: 5},
+	// The primary text of a Meta ad (Boost, Run ads; owner, 2026-12-07: the Boost box held only the
+	// poster's headline). Meta cuts it after about 125 characters in the feed, so the hook and the
+	// offer come first (facebook.com/business/ads-guide, primary text guidance).
+	"meta_primary_text": {Label: "Facebook and Instagram ad text", Ask: "the primary text of a Facebook and Instagram ad for the offering in the form " +
+		"(FORM offer, FORM goal, FORM audience, FORM cta). Line 1, at most 125 characters, is the hook: the buyer's real moment or wish, " +
+		"in their words. Then two or three short lines with the true facts that matter to this buyer (what it is, who it is for, where, how it works), " +
+		"one per line. The last line is one clear next step that matches FORM cta and FORM goal (a form to fill, a message to send, a link to open). " +
+		"Plain words, short lines, at most one emoji, no hashtags, no links, no phone numbers, no ALL CAPS. Never a price, discount, free offer, " +
+		"deadline, number of places or result the facts do not give, never a claim about health or income, never another business's name", MaxChars: 500},
 	"post_hashtags": {Label: "Hashtags", Ask: "hashtags for a social post about the offer in the form: each starts with #, has no spaces, mixes " +
 		"one or two about the product or service, one about the place (town or country) and one about the buyer's interest; plain words people " +
 		"search, never a competitor's name or a trademark that is not the business's own, never a health or income claim", MaxChars: 40, MaxItems: 8},
@@ -139,7 +148,7 @@ Plain, warm, specific language. No emojis and no em dashes. No hashtags unless t
 // complaints) and the owner's own knowledge base, market research included (an owner-side
 // caller only, never the public assistant).
 var adFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true,
-	"search_theme": true, "ad_brief": true}
+	"search_theme": true, "ad_brief": true, "meta_primary_text": true}
 
 // SuggestField generates one field.
 func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*FieldSuggestion, error) {
@@ -235,6 +244,10 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 			return ErrSuggestionBlocked
 		}
 		if MatchBanned(s, banned) != "" {
+			return ErrSuggestionBlocked
+		}
+		// Ad words carry no price, offer or deadline the facts do not give (team/offers.go).
+		if adFields[in.Field] && in.Field != "search_theme" && inventedOffer(s, facts.String()) != "" {
 			return ErrSuggestionBlocked
 		}
 		return nil
