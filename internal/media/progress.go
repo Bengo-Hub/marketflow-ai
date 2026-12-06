@@ -104,9 +104,11 @@ func (p *Progress) Plan(steps ...JobStep) {
 	})
 }
 
-// Start marks a step running with total items (0 for a single action).
+// Start marks a step running with total items (0 for a single action). It is sent at once: a
+// long single step (the scene check, up to 75 s) showed "Waiting" while it ran, which read as
+// skipped (owner, 2026-12-07).
 func (p *Progress) Start(key string, total int) {
-	p.set(key, false, func(s *JobStep) {
+	p.set(key, true, func(s *JobStep) {
 		if s.Status == StepPending || s.Status == StepSkipped {
 			s.Status = StepRunning
 		}
@@ -237,8 +239,9 @@ func AdSteps(voiced, visuals int, sounds bool) []JobStep {
 		{Key: StepVisuals, Label: "Presenter and scene clips", Total: visuals},
 		{Key: StepSounds, Label: "Sound effects and music"},
 		{Key: StepAssemble, Label: "Putting the ad together"},
-		{Key: StepReview, Label: "Checking every scene"},
+		// Saving happens with the assembly; the scene check reads the saved video, so it comes after.
 		{Key: StepUpload, Label: "Saving the finished video"},
+		{Key: StepReview, Label: "Checking every scene"},
 	}
 	if !sounds {
 		s[2].Status = StepSkipped

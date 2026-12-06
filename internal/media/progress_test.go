@@ -85,3 +85,18 @@ func TestProviderMessageIsShortAndClean(t *testing.T) {
 	p.Start(StepVoice, 1) // a nil tracker is a no-op
 	p.Fail(StepVoice, errors.New("x"))
 }
+
+// A step that starts is sent at once (a running scene check showed "Waiting"), and the check is
+// listed after saving, the order it runs in.
+func TestStepStartIsUrgentAndReviewComesLast(t *testing.T) {
+	var urgent []bool
+	p := NewProgress(func(_ []JobStep, u bool) { urgent = append(urgent, u) }, AdSteps(1, 1, true)...)
+	p.Start(StepReview, 0)
+	if len(urgent) != 1 || !urgent[0] {
+		t.Fatalf("a started step was not sent at once: %v", urgent)
+	}
+	s := AdSteps(1, 1, true)
+	if s[len(s)-1].Key != StepReview || s[len(s)-2].Key != StepUpload {
+		t.Fatalf("order %v", s)
+	}
+}
