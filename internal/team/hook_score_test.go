@@ -201,3 +201,25 @@ func TestHookScoreConfigFromEnv(t *testing.T) {
 		t.Fatalf("bad values keep the defaults and report: %+v %v", cfg, err)
 	}
 }
+
+func TestScoreHeadlinesPicksTheBest(t *testing.T) {
+	d := &hookDecider{scores: map[string]float64{"h1": 0, "h2": 2, "h3": 1}}
+	r := hookRuntime(d, time.Second)
+	scores, best := r.ScoreHeadlines(context.Background(), []string{"Episode 2", "Why did Amina lock the shop?", "The shop story"}, "Shop", "")
+	if best != 1 || !scores[1].Chosen || scores[0].Chosen {
+		t.Fatalf("best=%d scores=%+v", best, scores)
+	}
+	// Model down: the heuristic scores the variants, never failing.
+	d.err = errors.New("down")
+	scores, best = r.ScoreHeadlines(context.Background(), []string{"Introducing our shop.", "Why did Amina lock the shop?"}, "Shop", "")
+	if best != 1 || scores[best].Source != HookSourceHeuristic {
+		t.Fatalf("heuristic best=%d scores=%+v", best, scores)
+	}
+	if _, best := r.ScoreHeadlines(context.Background(), nil, "Shop", ""); best != -1 {
+		t.Fatal("nothing to score gives -1")
+	}
+	var nilRuntime *Runtime
+	if _, best := nilRuntime.ScoreHeadlines(context.Background(), []string{"a b c"}, "", ""); best != -1 {
+		t.Fatal("a nil runtime scores nothing")
+	}
+}

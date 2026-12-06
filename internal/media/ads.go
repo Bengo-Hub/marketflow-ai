@@ -1488,6 +1488,19 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 			route = RouteLibrary
 			break
 		}
+		if shared {
+			// Not there yet: one scene makes the clip, a scene asking for the same clip waits for
+			// it (bounded), then reads it or makes it itself (library_fill.go).
+			hash := brollKey(s.Visual, req.Format, sceneTier(req, sp), brollSeconds(secs))
+			fill := libraryFills.begin(ctx, LibraryVideo, hash, libraryFillWait(LibraryVideo), func(ctx context.Context) bool {
+				return libraryHolds(ctx, a.library(), LibraryVideo, hash)
+			})
+			defer fill.Done()
+			if fill.Filled && a.brollFromLibrary(ctx, req, s, sp, secs, path) {
+				route = RouteLibrary
+				break
+			}
+		}
 		palette, audience, people := req.Palette, req.Audience, req.People
 		if shared {
 			// A shared clip carries no business's colours or people in its motion prompt.

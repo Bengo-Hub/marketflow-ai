@@ -78,7 +78,8 @@ func TestLandscapeSizesEverywhere(t *testing.T) {
 		t.Fatalf("formats: %v", Formats)
 	}
 	if aspectFor("1920x1080") != "16:9" || soulAspect("1920x1080") != "16:9" || borealAspect("1920x1080") != "16:9" ||
-		borealAspect("1080x1920") != "9:16" || borealAspect("1080x1350") != "3:4" {
+		borealAspect("1080x1920") != "9:16" || borealAspect("1080x1350") != "3:4" ||
+		soulAspect("1080x1350") != "3:4" || soulAspect("1080x1920") != "9:16" || soulAspect("1080x1080") != "1:1" {
 		t.Fatal("aspect ratios")
 	}
 	if sz := seedreamSize("1920x1080"); sz["width"] != 3840 || sz["height"] != 2160 {

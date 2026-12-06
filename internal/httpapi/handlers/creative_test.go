@@ -125,4 +125,32 @@ func TestCreativeQuote(t *testing.T) {
 	if code, _ = quote(h, "count=50"); code != http.StatusBadRequest {
 		t.Fatalf("count 50 = %d", code)
 	}
+	// The format the make would refuse is never quoted; a real one is echoed at the same price.
+	if code, _ = quote(h, "tier=standard&format=999x1"); code != http.StatusBadRequest {
+		t.Fatalf("a bad format = %d", code)
+	}
+	code, q = quote(h, "tier=premium&format=1080x1350")
+	if code != http.StatusOK || q["credits_each"].(float64) != 5 || q["format"] != "1080x1350" || q["tier"] != "premium" {
+		t.Fatalf("a premium 4:5 poster: %d %v", code, q)
+	}
+	// A text card is free, as the make never charges it.
+	if code, q = quote(h, "tier=standard&text_card=true"); code != http.StatusOK || q["credits_needed"].(float64) != 0 {
+		t.Fatalf("a text card: %d %v", code, q)
+	}
+	// An unknown tier is quoted as standard, as the make makes it.
+	if _, q = quote(h, "tier=gold"); q["tier"] != "standard" || q["credits_each"].(float64) != 2 {
+		t.Fatalf("an unknown tier: %v", q)
+	}
+}
+
+func TestPickHeadlineNeedsVariants(t *testing.T) {
+	h := &OSHandler{logger: zap.NewNop()}
+	req := posterRequest{Headline: "Episode 2"}
+	if s := h.pickHeadline(context.Background(), &req); s != nil || req.Headline != "Episode 2" {
+		t.Fatalf("no variants keeps the headline: %v %q", s, req.Headline)
+	}
+	req.HeadlineVariants = []string{"Why did Amina lock the shop?"}
+	if s := h.pickHeadline(context.Background(), &req); s != nil || req.Headline != "Episode 2" {
+		t.Fatalf("no scorer keeps the headline: %v %q", s, req.Headline)
+	}
 }

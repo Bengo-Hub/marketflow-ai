@@ -130,6 +130,18 @@ func (o ObjectStore) LibraryPut(ctx context.Context, kind, hash string, data []b
 	return o.S.Put(ctx, key, data, contentType)
 }
 
+// libraryHolds reports whether lib has the item, by an existence check when it can, else a read.
+func libraryHolds(ctx context.Context, lib LibraryStore, kind, hash string) bool {
+	if lib == nil {
+		return false
+	}
+	if c, ok := lib.(libraryChecker); ok {
+		return c.LibraryHas(ctx, kind, hash)
+	}
+	_, ok := lib.LibraryRead(ctx, kind, hash)
+	return ok
+}
+
 // librarySeconds is the length a shared asset is made at: a cue to the half second, music up to
 // the next 5 seconds (the mix ends the music with the ad, so a slightly longer bed fits many ads).
 func librarySeconds(kind string, seconds float64) float64 {

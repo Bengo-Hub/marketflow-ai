@@ -187,6 +187,18 @@ func (s *Sounds) make(ctx context.Context, cap Capability, req SoundRequest) (*S
 			}
 			s.logger.Warn("library sound not copied; making it", zap.Error(err))
 		}
+		// Not there yet: one asker makes it, the others wait for it (library_fill.go).
+		fill := libraryFills.begin(ctx, kind, hash, libraryFillWait(kind), func(ctx context.Context) bool {
+			return libraryHolds(ctx, s.library, kind, hash)
+		})
+		defer fill.Done()
+		if fill.Filled {
+			if data, ok := s.library.LibraryRead(ctx, kind, hash); ok {
+				if key, url, err := s.store.PutAudio(ctx, req.TenantID, req.VersionID, req.Name, data); err == nil {
+					return &SoundResult{URL: url, Key: key, Route: RouteLibrary, CostUSD: 0}, nil
+				}
+			}
+		}
 	}
 	routes := s.router.OrderFor(cap, tierOr(req.Tier), req.Seconds, func(rt Route) bool { return s.eligible(ctx, rt, req.Seconds) })
 	var lastErr error

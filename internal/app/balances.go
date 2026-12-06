@@ -22,6 +22,22 @@ import (
 func startBalanceWatch(cfg *config.Config, resolver *providers.Resolver, rdb *redis.Client, logger *zap.Logger) func() {
 	// ClaimOnce (the once-per-day alert claim) needs the shared lease client.
 	sharedcache.SetLeaseClient(rdb)
+	// A platform library item is filled by one replica at a time (media/library_fill.go).
+	if rdb != nil {
+		media.SetLibraryFillLock(func(ctx context.Context, key string, ttl time.Duration) (func(), bool, error) {
+			lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			defer cancel()
+			l, held, err := sharedcache.TryLock(lctx, rdb, key, ttl)
+			if err != nil || !held {
+				return nil, held, err
+			}
+			return func() {
+				rctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				_ = l.Release(rctx)
+			}, true, nil
+		})
+	}
 	w := &providerbalance.Watcher{
 		Readers:   providerbalance.Readers,
 		Keys:      providerbalance.KeySource(mediaKeySource(resolver)),

@@ -65,6 +65,46 @@ type posterRequest struct {
 	Language string `json:"language"`
 	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
 	OfferingFacts string `json:"offering_facts"`
+	// HeadlineVariants are candidate headlines (a story cover's title, cliffhanger and hook): they
+	// are scored with the video hook scorer and the best becomes the headline (Phase 5).
+	HeadlineVariants []string `json:"headline_variants,omitempty"`
+}
+
+// maxHeadlineVariants caps the variants scored for one poster.
+const maxHeadlineVariants = 5
+
+// pickHeadline scores the request's headline variants and sets the best as its headline. Without
+// variants (or a scorer) it changes nothing and returns nil. The scorer never fails: a slow or
+// failed model falls back to the heuristic inside the hook budget.
+func (h *OSHandler) pickHeadline(ctx context.Context, req *posterRequest) []team.HookScore {
+	var list []string
+	seen := map[string]bool{}
+	for _, v := range append([]string{req.Headline}, req.HeadlineVariants...) {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[strings.ToLower(v)] || len(list) == maxHeadlineVariants {
+			continue
+		}
+		seen[strings.ToLower(v)] = true
+		list = append(list, v)
+	}
+	if len(req.HeadlineVariants) == 0 || len(list) < 2 || h.runtime == nil {
+		return nil
+	}
+	scores, best := h.runtime.ScoreHeadlines(ctx, list, req.Brand, req.OfferingFacts)
+	if best >= 0 {
+		req.Headline = scores[best].Hook
+	}
+	return scores
+}
+
+// posterOutput is the registry price key of a poster at a tier, after the platform's premium
+// default, and the tier it is made at. The quote and the make use it, so they always agree.
+func (h *OSHandler) posterOutput(ctx context.Context, tenantID uuid.UUID, asked string) (output, tier string) {
+	tier = h.premiumTier(ctx, tenantID, asked)
+	if tier == media.TierPremium {
+		return registry.PosterPremium, tier
+	}
+	return registry.Poster, media.TierStandard
 }
 
 // posterBudget covers a slow scene route (Seedream edits measured 65 s of
@@ -115,6 +155,8 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The owner's words pass the team's marketing-laws review before anything is made or charged.
+	// Headline variants are scored first, so the words check reads the headline that is drawn.
+	headlineScores := h.pickHeadline(r.Context(), &req)
 	if !h.posterCopyPasses(w, r, tenantID, req) {
 		return
 	}
@@ -131,13 +173,8 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The platform owner's tenant gets the premium poster route by default (routing policy).
-	req.Tier = h.premiumTier(r.Context(), tenantID, req.Tier)
-	output := registry.Poster
-	if req.Tier == media.TierPremium {
-		output = registry.PosterPremium
-	} else {
-		req.Tier = media.TierStandard
-	}
+	var output string
+	output, req.Tier = h.posterOutput(r.Context(), tenantID, req.Tier)
 	accent, err := parseHexColor(req.Accent)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "accent must be a #rrggbb colour")
@@ -187,12 +224,17 @@ func (h *OSHandler) Poster(w http.ResponseWriter, r *http.Request) {
 	}
 	// The scene route and the review's redraws: at least their real cost.
 	credits += h.chargeOverrun(r.Context(), tenantID, chargeKey, "Poster", credits, res.CostUSD)
-	writeJSON(w, http.StatusOK, map[string]any{"poster": res, "credits_charged": credits})
+	out := map[string]any{"poster": res, "credits_charged": credits}
+	if len(headlineScores) > 0 {
+		out["headline"], out["headline_scores"] = req.Headline, headlineScores
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // creativeQuote is what a set of posters costs against the tenant's credits.
 type creativeQuote struct {
 	Tier            string           `json:"tier"`
+	Format          string           `json:"format,omitempty"`
 	Count           int              `json:"count"`
 	CreditsEach     int              `json:"credits_each"`
 	CreditsNeeded   int              `json:"credits_needed"`
@@ -215,10 +257,7 @@ func (h *OSHandler) CreativeQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, msg)
 		return
 	}
-	q := creativeQuote{Tier: media.TierStandard, Count: 1, MaxVideoUSD: media.Policy(r.Context()).MaxVideoUSD}
-	if r.URL.Query().Get("tier") == media.TierPremium {
-		q.Tier = media.TierPremium
-	}
+	q := creativeQuote{Count: 1, MaxVideoUSD: media.Policy(r.Context()).MaxVideoUSD, Format: r.URL.Query().Get("format")}
 	if n, err := strconv.Atoi(r.URL.Query().Get("count")); err == nil {
 		q.Count = n
 	}
@@ -226,15 +265,27 @@ func (h *OSHandler) CreativeQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "count must be 1 to 20")
 		return
 	}
-	output := registry.Poster
-	if q.Tier == media.TierPremium {
-		output = registry.PosterPremium
+	// The format is checked like the make checks it; every format costs the same scene, so it
+	// never changes the price, but a format the make would refuse is never quoted.
+	if q.Format != "" {
+		if _, ok := media.Formats[q.Format]; !ok {
+			writeError(w, http.StatusBadRequest, "format must be "+media.FormatsText)
+			return
+		}
 	}
+	// The same tier the make uses: the platform's premium default included, so the quote shows
+	// the price that is charged.
+	output, tier := h.posterOutput(r.Context(), tenantID, r.URL.Query().Get("tier"))
+	q.Tier = tier
 	reg := h.registry(r.Context())
 	each, err := reg.Credits(output)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "poster price is not configured")
 		return
+	}
+	// A branded text card has no image model and is never charged (text_card.go).
+	if r.URL.Query().Get("text_card") == "true" {
+		each = 0
 	}
 	q.CreditsEach, q.CreditsNeeded = each, each*q.Count
 	q.Balance = -1

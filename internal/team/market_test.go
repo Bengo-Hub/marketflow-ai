@@ -85,3 +85,26 @@ func TestVideoScriptStrategy(t *testing.T) {
 		t.Fatal("an oversized strategy is refused")
 	}
 }
+
+func TestMarketBlockOwnWinnersFirst(t *testing.T) {
+	m := &MarketSignals{
+		OwnWinners: []string{`hook "Why did the till stop?": 3 s view rate 31%, hold 14%, CTR 1.9%, KES 45 a result`, "w2", "w3", "w4"},
+		Patterns:   []string{"video ad that ran 92 days"},
+	}
+	got := marketBlock(m, "video_script")
+	own := strings.Index(got, "this business's own ad that worked")
+	rival := strings.Index(got, "winning ad in this market")
+	if own < 0 || rival < 0 || own > rival {
+		t.Fatalf("own winners must come before competitor shapes:\n%s", got)
+	}
+	if strings.Contains(got, "w4") {
+		t.Fatalf("at most %d own winners:\n%s", maxOwnWinners, got)
+	}
+	// Own winners alone are enough for the block.
+	if marketBlock(&MarketSignals{OwnWinners: []string{"w1"}}, "poster_brief") == "" {
+		t.Fatal("own winners alone must still reach the writer")
+	}
+	if !strings.Contains(learningsFacts(m), "YOUR OWN AD THAT WORKED") {
+		t.Fatal("the suggestion reads own winners too")
+	}
+}

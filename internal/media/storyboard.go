@@ -589,14 +589,18 @@ func presenterSetting(scenes []ScriptScene) string {
 	return ""
 }
 
-// soulAspect is Soul v2's aspect_ratio for a format. The 4:5 feed has no Soul ratio; it gets the
-// vertical frame, as before, and the start frame is fitted to 4:5 before animation.
+// soulAspect is Soul v2's aspect_ratio for a format. Soul v2 lists 1:1, 16:9, 9:16, 4:3, 3:4,
+// 3:2 and 2:3 but no 4:5, so the 4:5 feed asks for 3:4, the nearest portrait shape: fitting a 3:4
+// still to 4:5 trims a sliver where a 9:16 still lost almost a third of its height. The start
+// frame is still fitted to 4:5 before animation.
 func soulAspect(format string) string {
 	switch format {
 	case "1080x1080":
 		return "1:1"
 	case "1920x1080":
 		return "16:9"
+	case "1080x1350":
+		return "3:4"
 	}
 	return "9:16"
 }

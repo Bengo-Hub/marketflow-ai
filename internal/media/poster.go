@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -383,7 +384,16 @@ func (p *Posters) download(ctx context.Context, url string) (image.Image, error)
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download image: status %d", resp.StatusCode)
 	}
-	img, _, err := image.Decode(io.LimitReader(resp.Body, maxDownload))
+	body := bufio.NewReader(io.LimitReader(resp.Body, maxDownload))
+	// An SVG (a logo, mostly) is drawn to a PNG first: Go decodes no SVG (svg_logo.go).
+	if head, _ := body.Peek(1024); isSVG(resp.Header.Get("Content-Type"), head) {
+		data, err := io.ReadAll(body)
+		if err != nil {
+			return nil, fmt.Errorf("download image: %w", err)
+		}
+		return decodeSVG(ctx, data)
+	}
+	img, _, err := image.Decode(body)
 	if err != nil {
 		return nil, fmt.Errorf("decode image: %w", err)
 	}

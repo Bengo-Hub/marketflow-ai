@@ -266,6 +266,36 @@ func (r *Runtime) scoreHooks(ctx context.Context, hooks []string, offering, fact
 	return blendHookScores(out, answers)
 }
 
+// ScoreHeadlines scores poster headline variants with the same scorer as a video's hooks (Phase 5):
+// the decide call inside the hook budget, else the heuristic, never cached. It returns the scores
+// and the index of the best one, -1 when there is nothing to score.
+func (r *Runtime) ScoreHeadlines(ctx context.Context, headlines []string, offering, facts string) ([]HookScore, int) {
+	if r == nil {
+		return nil, -1
+	}
+	maxChars := 0
+	if r.lib != nil {
+		maxChars = r.lib.Quality.HookMaxChars
+	}
+	scores := r.scoreHooks(ctx, headlines, offering, facts, maxChars)
+	best := BestHook(scores)
+	if best >= 0 {
+		scores[best].Chosen = true
+	}
+	return scores, best
+}
+
+// BestHook is the index of the highest score, the first on a tie; -1 for none.
+func BestHook(scores []HookScore) int {
+	best := -1
+	for i, s := range scores {
+		if best < 0 || s.Score > scores[best].Score {
+			best = i
+		}
+	}
+	return best
+}
+
 // blendHookScores puts the model's answers over the heuristic scores: each part leans on the model
 // as far as its confidence goes, and honesty never rises above the deterministic check's.
 func blendHookScores(heuristic []HookScore, answers decide.Answers) []HookScore {
