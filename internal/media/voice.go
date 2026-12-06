@@ -36,6 +36,11 @@ var VoiceRoutes = []Route{
 	{Key: falVoiceTurboRoute, Provider: "fal", Capability: CapVoice, PriceUSD: 0.04, Quality: 4, PAYG: true, Timeout: 90 * time.Second, Fallback: true},
 	{Key: falVoiceRoute, Provider: "fal", Capability: CapVoice, PriceUSD: 0.08, Quality: 4.8, PAYG: true, Timeout: 90 * time.Second, Fallback: true, MinTier: TierPremium},
 	{Key: "elevenlabs/eleven-v4", Provider: "elevenlabs", Capability: CapVoice, PriceUSD: 0.08, Quality: 4.8, Timeout: time.Minute, MinTier: TierPremium},
+	// Seed Audio 1.5 on fal is the last voice fallback (owner, 2026-12-05). fal bills it at USD 0.15
+	// a minute of audio; my trial read about 15 characters a second, so 1,000 characters are about
+	// 66 s, priced here at USD 0.17 per 1,000 characters. Dearer than both fal ElevenLabs routes, it
+	// scores below them, so it runs only when every ElevenLabs route has failed or is unavailable.
+	{Key: seedVoiceRoute, Provider: "fal", Capability: CapVoice, PriceUSD: 0.17, Quality: 4, PAYG: true, Timeout: 90 * time.Second, Fallback: true},
 }
 
 // fal's ElevenLabs routes read premade voices only (falVoiceFor). Until 2026-11-28 there was
@@ -43,10 +48,15 @@ var VoiceRoutes = []Route{
 const (
 	falVoiceRoute      = "fal/elevenlabs-v4"
 	falVoiceTurboRoute = "fal/elevenlabs-v4-turbo"
+	// seedVoiceRoute is ByteDance's Seed Audio 1.5 on fal: no voice ids, the voice is described in
+	// the prompt, and no word timings.
+	seedVoiceRoute = "fal/seed-audio-1.5"
 )
 
-// isFalVoice reports whether a voice route runs on fal.
-func isFalVoice(key string) bool { return key == falVoiceRoute || key == falVoiceTurboRoute }
+// isFalVoice reports whether a voice route runs on fal (none of them reads library voices).
+func isFalVoice(key string) bool {
+	return key == falVoiceRoute || key == falVoiceTurboRoute || key == seedVoiceRoute
+}
 
 // MaxVoiceChars bounds one voice-over (a 60 s ad is about 900 characters).
 const MaxVoiceChars = 3000
@@ -481,9 +491,14 @@ func (v *Voices) speak(ctx context.Context, rt Route, req VoiceRequest, collecti
 			Timestamps json.RawMessage `json:"timestamps"`
 		}
 		// fal's ElevenLabs v4 takes stability (and similarity) and the direction tag, and returns
-		// timings when asked.
+		// timings when asked. Seed Audio takes one prompt that describes the speaker and quotes
+		// the lines.
 		input := map[string]any{"text": directed(d, req.Text), "voice": name, "language_code": req.Language,
 			"stability": d.Settings.Stability, "timestamps": true}
+		if rt.Key == seedVoiceRoute {
+			name = seedVoiceName(voice)
+			input = map[string]any{"prompt": seedVoicePrompt(voice, d, req.Language, req.Text), "output_format": "mp3"}
+		}
 		if err := v.queue.run(ctx, falJob(key, falVoiceEndpoint(ctx, rt.Key)), input, &out); err != nil {
 			return spoken{}, err
 		}
@@ -513,6 +528,46 @@ func (v *Voices) speak(ctx context.Context, rt Route, req VoiceRequest, collecti
 		return sp, nil
 	}
 	return spoken{}, fmt.Errorf("media: no builder for route %s", rt.Key)
+}
+
+// seedVoiceName labels a Seed Audio read by the voice it was asked to sound like.
+func seedVoiceName(voice LibraryVoice) string {
+	return "Seed Audio " + seedGender(voice)
+}
+
+func seedGender(voice LibraryVoice) string {
+	if g := strings.ToLower(voice.Gender); g == "male" || g == "female" {
+		return g
+	}
+	if g := premadeGender[voice.Name]; g != "" {
+		return g
+	}
+	return "female"
+}
+
+// seedAccents are the accents a Seed Audio prompt names as they are; any other voice (the Kenyan
+// defaults among them) is asked for a Kenyan accent, the accent of the ads' audience.
+var seedAccents = map[string]string{"british": "British", "american": "American", "nigerian": "Nigerian"}
+
+// seedVoicePrompt describes the speaker for Seed Audio 1.5 and quotes the lines without direction
+// tags (it would read them aloud); the delivery's direction becomes the tone. My trial
+// (2026-12-05) followed "says in Swahili" and a requested Kenyan accent, and kept the lines word for
+// word.
+func seedVoicePrompt(voice LibraryVoice, d Delivery, language, text string) string {
+	accent := "Kenyan"
+	if a, ok := seedAccents[strings.ToLower(voice.Accent)]; ok && language != "sw" {
+		accent = a
+	}
+	lang := "English"
+	if language == "sw" {
+		lang = "Swahili"
+	}
+	tone := "warm, confident"
+	if t := strings.TrimSpace(strings.Trim(strings.TrimSpace(d.Direction), "[]")); t != "" {
+		tone = t
+	}
+	return fmt.Sprintf("A %s radio voice-over artist with a %s accent reads this ad in %s, with a %s tone, clearly and at a natural ad pace, "+
+		"with no music and no sound effects: %q", seedGender(voice), accent, lang, tone, strings.TrimSpace(stripTags(text)))
 }
 
 // scribe times a stored voice-over with fal's ElevenLabs Scribe v2 speech to text.

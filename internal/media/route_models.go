@@ -32,6 +32,10 @@ const (
 	RouteKeyVoiceStandard    = "media.route.voice_standard"
 	RouteKeyVoiceFalPremium  = "media.route.voice_fal_premium"
 	RouteKeyVoiceFalStandard = "media.route.voice_fal_standard"
+	// RouteKeyVoiceSeed is the last voice fallback (route fal/seed-audio-1.5), after every
+	// ElevenLabs route; RouteKeySFXSeed is the sound cue fallback after fal's ElevenLabs effects.
+	RouteKeyVoiceSeed = "media.route.voice_fal_seed"
+	RouteKeySFXSeed   = "media.route.sfx_fal_seed"
 	// RouteKeyTimingsViaScribe ("true" or "false") times fal voice-overs that come back without
 	// timings with fal's Scribe v2 speech to text (USD 0.008 a minute) instead of an estimate.
 	RouteKeyTimingsViaScribe = "media.route.voice_timings_via_scribe"
@@ -42,6 +46,9 @@ const (
 const (
 	defaultFalVoicePremium  = "elevenlabs/tts/eleven-v4"
 	defaultFalVoiceStandard = "elevenlabs/tts/eleven-v4-turbo"
+	// defaultSeedAudio is ByteDance's Seed Audio 1.5 (USD 0.15 a minute of audio, fal pricing API
+	// 2026-12-05; fal lists it as text-to-audio). It serves the voice and the sound cue fallbacks.
+	defaultSeedAudio = "bytedance/seed-audio-1.5/text-to-audio"
 	// scribeEndpoint is fal's ElevenLabs speech to text, for word timings.
 	scribeEndpoint = "fal-ai/elevenlabs/speech-to-text/scribe-v2"
 	// scribePricePerMinute is its price in USD (fal pricing API 2026-11-28).
@@ -60,6 +67,8 @@ type RouteModels struct {
 	VoiceStandard    string // ElevenLabs direct model id (eleven_v4_turbo)
 	VoiceFalPremium  string // fal text to speech (elevenlabs/tts/eleven-v4)
 	VoiceFalStandard string // fal text to speech (elevenlabs/tts/eleven-v4-turbo)
+	VoiceSeed        string // fal text to audio, the last voice fallback (bytedance/seed-audio-1.5/text-to-audio)
+	SFXSeed          string // fal text to audio, the sound cue fallback (the same default)
 	TimingsViaScribe bool
 	// Tuning is each route key's configured time cap and fallback flag (route_tuning.go).
 	Tuning map[string]RouteTuning
@@ -92,6 +101,8 @@ var routeSlots = []routeSlot{
 	{RouteKeyVoiceStandard, slotEleven, nil, func(m *RouteModels) *string { return &m.VoiceStandard }},
 	{RouteKeyVoiceFalPremium, slotFal, []string{"text-to-speech"}, func(m *RouteModels) *string { return &m.VoiceFalPremium }},
 	{RouteKeyVoiceFalStandard, slotFal, []string{"text-to-speech"}, func(m *RouteModels) *string { return &m.VoiceFalStandard }},
+	{RouteKeyVoiceSeed, slotFal, []string{"text-to-audio", "text-to-speech"}, func(m *RouteModels) *string { return &m.VoiceSeed }},
+	{RouteKeySFXSeed, slotFal, []string{"text-to-audio"}, func(m *RouteModels) *string { return &m.SFXSeed }},
 }
 
 // elevenModelRe is an ElevenLabs model id (eleven_v4, eleven_v4_turbo, eleven_multilingual_v2).
@@ -282,6 +293,9 @@ func falListed(id string) bool {
 // falVoiceEndpoint is the fal text to speech endpoint for a voice route.
 func falVoiceEndpoint(ctx context.Context, routeKey string) string {
 	m := currentRouteModels(ctx)
+	if routeKey == seedVoiceRoute {
+		return firstNonEmptyModel(m.VoiceSeed, defaultSeedAudio)
+	}
 	if routeKey == falVoiceRoute {
 		return firstNonEmptyModel(m.VoiceFalPremium, defaultFalVoicePremium)
 	}

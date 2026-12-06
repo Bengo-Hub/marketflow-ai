@@ -32,6 +32,11 @@ const (
 var SoundRoutes = []Route{
 	{Key: "fal/elevenlabs-sfx-v3", Provider: "fal", Capability: CapSFX, PriceUSD: 0.002, PerSecond: true, MaxSeconds: 30,
 		Quality: 4, PAYG: true, Timeout: time.Minute},
+	// Seed Audio 1.5 on fal (USD 0.15 a minute, so 0.0025 a second) is the cue fallback after
+	// ElevenLabs (owner, 2026-12-05): my trial made a 5 s street and a 3 s till chime to length.
+	// Music stays on ElevenLabs.
+	{Key: seedSFXRoute, Provider: "fal", Capability: CapSFX, PriceUSD: 0.0025, PerSecond: true, MaxSeconds: 30,
+		Quality: 4, PAYG: true, Timeout: time.Minute, Fallback: true},
 	{Key: "elevenlabs/music", Provider: "elevenlabs", Capability: CapMusic, PriceUSD: 0.01, PerSecond: true, MaxSeconds: 600,
 		Quality: 4.5, Timeout: 3 * time.Minute},
 	{Key: "fal/elevenlabs-music-v2.5", Provider: "fal", Capability: CapMusic, PriceUSD: 0.01, PerSecond: true, MaxSeconds: 600,
@@ -42,6 +47,8 @@ var SoundRoutes = []Route{
 const (
 	falSFXEndpoint   = "elevenlabs/sound-effects/v3"
 	falMusicEndpoint = "elevenlabs/music/v2.5"
+	// seedSFXRoute runs the media.route.sfx_fal_seed model (route_models.go).
+	seedSFXRoute = "fal/seed-audio-1.5-sfx"
 	// minMusicSeconds is the shortest music both providers make (music_length_ms 3000).
 	minMusicSeconds = 3.0
 )
@@ -234,10 +241,16 @@ func (s *Sounds) run(ctx context.Context, rt Route, req SoundRequest) ([]byte, e
 	switch rt.Key {
 	case "elevenlabs/music":
 		return s.elevenMusic(ctx, key, req.Prompt, ms)
-	case "fal/elevenlabs-sfx-v3", "fal/elevenlabs-music-v2.5":
+	case "fal/elevenlabs-sfx-v3", "fal/elevenlabs-music-v2.5", seedSFXRoute:
 		endpoint := falSFXEndpoint
 		input := map[string]any{"text": req.Prompt, "duration_seconds": req.Seconds, "output_format": "mp3_44100_128"}
-		if rt.Capability == CapMusic {
+		switch {
+		case rt.Key == seedSFXRoute:
+			// Seed Audio has no length field: the prompt asks for the length and for no speech.
+			endpoint = firstNonEmptyModel(currentRouteModels(ctx).SFXSeed, defaultSeedAudio)
+			input = map[string]any{"prompt": fmt.Sprintf("Sound effects only, no speech and no music, %.0f seconds long: %s", math.Ceil(req.Seconds), req.Prompt),
+				"output_format": "mp3"}
+		case rt.Capability == CapMusic:
 			endpoint = falMusicEndpoint
 			input = map[string]any{"prompt": req.Prompt, "music_length_ms": ms, "force_instrumental": true, "output_format": "mp3_44100_128"}
 		}

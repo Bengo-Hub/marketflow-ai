@@ -1,6 +1,6 @@
 # Media route models
 
-Last updated 2026-11-28.
+Last updated 2026-12-06.
 
 I keep the model behind each media tier in platform settings, not in code. The owner sets them on Platform > Providers, on the fal.ai and ElevenLabs cards. They live in the platform ProviderSetting `media/routes`, one key per tier, and marketflow-api merges each save into that row (`PATCH /api/v1/admin/providers/media-routes`).
 
@@ -22,6 +22,8 @@ A key that is not set runs the default, so the defaults are the routes as they w
 | `media.route.voice_standard` | `elevenlabs/eleven-v4-turbo` (direct) | `eleven_v4_turbo` |
 | `media.route.voice_fal_premium` | `fal/elevenlabs-v4` | `elevenlabs/tts/eleven-v4` (USD 0.08 per 1,000 characters) |
 | `media.route.voice_fal_standard` | `fal/elevenlabs-v4-turbo` | `elevenlabs/tts/eleven-v4-turbo` (USD 0.04 per 1,000 characters) |
+| `media.route.voice_fal_seed` | `fal/seed-audio-1.5` (last voice fallback) | `bytedance/seed-audio-1.5/text-to-audio` (USD 0.15 a minute of audio) |
+| `media.route.sfx_fal_seed` | `fal/seed-audio-1.5-sfx` (sound cue fallback) | `bytedance/seed-audio-1.5/text-to-audio` (USD 0.0025 a second) |
 | `media.route.voice_timings_via_scribe` | timings of a fal voice-over | `false` |
 
 The MF_MEDIA_ENDPOINT_* variables still set the poster endpoints; a platform setting wins over them. The ElevenLabs card's older `voice_model` and `voice_premium_model` stay as the fallback for the two direct voice keys.
@@ -44,6 +46,16 @@ A configured model changes the endpoint only. Each route keeps its own request s
 ElevenLabs direct is always tried first. Only it reads library and cloned voices and returns exact word timings. fal's ElevenLabs routes are fallbacks, matched by tier: `fal/elevenlabs-v4` for premium, and `fal/elevenlabs-v4-turbo` for standard and as the last premium fallback. They run when ElevenLabs is down, out of credit, on the free plan, without a valid key or with its breaker open. fal reads premade voices only, so a library voice is replaced by the nearest premade one and the result records `substituted_for`.
 
 On fal I ask for timestamps. When fal returns usable timings the captions use them. When it does not and `media.route.voice_timings_via_scribe` is on, `fal-ai/elevenlabs/speech-to-text/scribe-v2` (USD 0.008 a minute) times the audio within 30 seconds and its cost is added to the voice-over. Otherwise, or when Scribe fails, the timings are estimated and the assembler's re-alignment places them on the speech. The result says where the timings came from (`timings`: provider, scribe or estimated).
+
+### Seed Audio 1.5, the last fallback (2026-12-05)
+
+ByteDance's Seed Audio 1.5 on fal (`fal/seed-audio-1.5`) runs after every ElevenLabs route, on every tier. It is a fallback route priced at USD 0.17 per 1,000 characters (fal bills USD 0.15 a minute of audio, and my trial read about 15 characters a second), so it scores below both fal ElevenLabs routes and runs only when they have failed, are out of fal balance or have their breaker open. It needs the fal key and fal balance like the other fal routes, has a 90 second cap per attempt and shares the router's breaker.
+
+It has no voice ids. The route describes the speaker in the prompt: the chosen voice's gender, a Kenyan accent (British, American or Nigerian when the chosen voice has that accent and the script is in English), the language (English or Swahili), the delivery's direction as the tone, and the script in quotes without direction tags. The result names the voice "Seed Audio female" or "Seed Audio male" and records `substituted_for`. It returns no word timings, so the captions use Scribe when `media.route.voice_timings_via_scribe` is on and estimated timings otherwise.
+
+For sound cues, `fal/seed-audio-1.5-sfx` follows fal's ElevenLabs sound effects. Seed Audio has no length field, so the prompt asks for the length and for no speech or music. Music stays on ElevenLabs.
+
+The comparison and the trial are in the marketflow docs, sprint 28, "Seed Audio 1.5 against ElevenLabs".
 
 The owner first asked for a setting to prefer fal for premade voices. On 28 November 2026 the owner decided against it: ElevenLabs direct is always preferred, so that setting does not exist.
 
