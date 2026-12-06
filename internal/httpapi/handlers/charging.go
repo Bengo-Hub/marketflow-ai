@@ -74,7 +74,13 @@ func (h *OSHandler) chargeTurnOverrun(ctx context.Context, tenantID uuid.UUID, r
 // chargeOverrun charges what finished work still owes on its real provider cost (registry.Overrun)
 // and returns the credits taken. chargeKey is the work's own charge key: empty when nothing was
 // charged (exempt tenant, free work), and then nothing is topped up. It runs only after the work
-// was made, so a failure never pays it; a refusal is logged and the work is kept.
+// was made, so a failure never pays it, and the work is always kept.
+//
+// The short balance rule (owner, decision 267): this is the one post-render charge every paid
+// path shares, so it asks subscriptions-api to take the balance down to 0 and record the rest as
+// owed when the balance does not cover it. The tenant still gets the work; the owed credits show
+// on the billing page and the profile credits card, and the next purchase or grant pays them first.
+// The quote and the start of the work still refuse a balance that is short.
 func (h *OSHandler) chargeOverrun(ctx context.Context, tenantID uuid.UUID, chargeKey, label string, charged int, costUSD float64) int {
 	if h.credits == nil || chargeKey == "" {
 		return 0
@@ -83,12 +89,19 @@ func (h *OSHandler) chargeOverrun(ctx context.Context, tenantID uuid.UUID, charg
 	if extra <= 0 {
 		return 0
 	}
-	ctx = context.WithoutCancel(ctx)
-	if key, ok := h.chargeQuiet(WithBoughtFirst(ctx), tenantID, int64(extra), media.CostChargeKey(chargeKey), label+" (provider cost)"); !ok || key == "" {
+	ctx = WithAllowOwed(WithBoughtFirst(context.WithoutCancel(ctx)))
+	key := media.CostChargeKey(chargeKey)
+	dec, err := h.spend(ctx, tenantID, int64(extra), key, label+" (provider cost)")
+	if err != nil || !dec.Allowed || dec.Exempt {
+		// An unknown answer or an older subscriptions-api: the work is kept and nothing is taken.
+		if err != nil || !dec.Allowed {
+			h.logger.Warn("post-run credit spend not taken", zap.String("tenant_id", tenantID.String()), zap.String("key", key),
+				zap.String("reason", dec.Reason), zap.Error(err))
+		}
 		return 0
 	}
 	h.logger.Info("charged up to the real provider cost", zap.String("key", chargeKey), zap.Int("charged", charged),
-		zap.Int("extra", extra), zap.Float64("cost_usd", costUSD))
+		zap.Int("extra", extra), zap.Int64("owed", dec.Owed), zap.Float64("cost_usd", costUSD))
 	return extra
 }
 

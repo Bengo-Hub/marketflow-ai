@@ -112,3 +112,73 @@ func TestComplaintsCharging(t *testing.T) {
 		t.Fatalf("no credits: %d", w.Code)
 	}
 }
+
+// replaySpender answers like subscriptions-api: a key it has seen, even one refunded since, is
+// already paid and costs nothing again. charged counts real charges.
+type replaySpender struct {
+	mu      sync.Mutex
+	seen    map[string]bool
+	charged int
+	refunds int
+	fail    bool
+}
+
+func (f *replaySpender) Spend(_ context.Context, _ uuid.UUID, _ int64, key string) (CreditDecision, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.seen == nil {
+		f.seen = map[string]bool{}
+	}
+	if !f.seen[key] {
+		f.seen[key] = true
+		f.charged++
+	}
+	if f.fail {
+		return CreditDecision{}, context.DeadlineExceeded
+	}
+	return CreditDecision{Allowed: true}, nil
+}
+
+func (f *replaySpender) Refund(context.Context, uuid.UUID, string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refunds++
+	return nil
+}
+
+func askComplaintsIn(h *AdIntelHandler, tid uuid.UUID, query, country string) int {
+	b, _ := json.Marshal(map[string]string{"tenant_id": tid.String(), "query": query, "country": country})
+	w := httptest.NewRecorder()
+	h.Complaints(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(b))))
+	return w.Code
+}
+
+// A retried complaint report is never charged twice: after a failed search (refunded), after an
+// unknown credit answer, and when the retry writes the query or the country differently.
+func TestComplaintReportRetryIsFree(t *testing.T) {
+	tid := uuid.New()
+	sp := &replaySpender{}
+	h := complaintHandler(t, http.StatusInternalServerError, false, sp)
+	for i := 0; i < 3; i++ {
+		if code := askComplaintsIn(h, tid, "bakery Kisumu", ""); code != http.StatusBadGateway {
+			t.Fatalf("attempt %d: %d", i, code)
+		}
+	}
+	// Same report, written differently: no country is Kenya, case and spaces do not matter.
+	if code := askComplaintsIn(h, tid, "  Bakery KISUMU ", "KE"); code != http.StatusBadGateway {
+		t.Fatalf("variant: %d", code)
+	}
+	if sp.charged != 1 || sp.refunds != 4 {
+		t.Fatalf("charged %d times with %d refunds, want 1 charge refunded on every failure", sp.charged, sp.refunds)
+	}
+
+	unknown := &replaySpender{fail: true}
+	h = complaintHandler(t, http.StatusOK, false, unknown)
+	if code := askComplaintsIn(h, tid, "bakery Kisumu", ""); code != http.StatusServiceUnavailable || unknown.refunds != 1 {
+		t.Fatalf("unknown answer: %d refunds %d (a spend that may have gone through is refunded)", code, unknown.refunds)
+	}
+	unknown.fail = false
+	if code := askComplaintsIn(h, tid, "bakery Kisumu", ""); code != http.StatusOK || unknown.charged != 1 {
+		t.Fatalf("retry after an unknown answer: %d charged %d", code, unknown.charged)
+	}
+}

@@ -85,13 +85,32 @@ func (h *AdIntelHandler) Complaints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A fresh report costs real searches, so it costs one credit; a cached one is free. The key
-	// is per tenant, query and month, so a retry within the month is never charged twice.
+	// is per tenant, query and month, so a retry within the month is never charged twice: a retry
+	// after a refunded failure, after a timeout or while the first is still running reuses the key,
+	// and subscriptions-api answers a key it has seen as already paid. The key normalises the query
+	// and the country exactly as the report cache does, so "KE", "ke" and no country are one report.
 	key := ""
 	if h.credits != nil && !h.complaints.Cached(r.Context(), req.Query, req.Country) {
 		key = fmt.Sprintf("complaints:%s:%s:%s", tid, time.Now().UTC().Format("2006-01"), complaintKey(req.Query, req.Country))
-		dec, err := h.credits.Spend(r.Context(), tid, int64(fixedPrice(r.Context(), h.prices, registry.ComplaintReport, 1)), key)
+		units := int64(fixedPrice(r.Context(), h.prices, registry.ComplaintReport, 1))
+		var dec CreditDecision
+		var err error
+		if s, ok := h.credits.(interface {
+			SpendFor(context.Context, uuid.UUID, int64, string, string) (CreditDecision, error)
+		}); ok {
+			dec, err = s.SpendFor(r.Context(), tid, units, key, "Complaint report")
+		} else {
+			dec, err = h.credits.Spend(r.Context(), tid, units, key)
+		}
 		if err != nil {
+			// The answer is unknown: the spend may have gone through, so it is refunded (a no-op when
+			// it did not), and the retry the message asks for is then free under the same key.
 			h.logger.Warn("complaint report credit check failed", zap.String("tenant", req.TenantID), zap.Error(err))
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			if rerr := h.credits.Refund(rctx, tid, key); rerr != nil {
+				h.logger.Warn("complaint report refund failed", zap.String("tenant", req.TenantID), zap.Error(rerr))
+			}
+			cancel()
 			writeError(w, http.StatusServiceUnavailable, "AI credits could not be checked right now, try again shortly")
 			return
 		}
@@ -121,6 +140,9 @@ func (h *AdIntelHandler) Complaints(w http.ResponseWriter, r *http.Request) {
 }
 
 func complaintKey(query, country string) string {
+	if country == "" {
+		country = "ke" // the report's default country (adintel normalCountry)
+	}
 	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(query)) + "|" + strings.ToLower(country)))
 	return hex.EncodeToString(sum[:8])
 }

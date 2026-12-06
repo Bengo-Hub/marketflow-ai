@@ -19,6 +19,9 @@ type CreditDecision struct {
 	Allowed bool   `json:"allowed"`
 	Exempt  bool   `json:"exempt"`
 	Reason  string `json:"reason"`
+	// Owed is the part of a finished charge the balance did not cover (the short balance rule,
+	// WithAllowOwed): the balance went to 0 and subscriptions-api recorded the rest as owed.
+	Owed int64 `json:"owed"`
 }
 
 // CreditSpender spends AI credits in subscriptions-api, which owns every prepaid balance: the plan's
@@ -69,6 +72,9 @@ func (c *HTTPCreditSpender) SpendFor(ctx context.Context, tenantID uuid.UUID, un
 	}
 	if BoughtFirst(ctx) {
 		body["bought_first"] = true
+	}
+	if AllowOwed(ctx) {
+		body["allow_owed"] = true
 	}
 	resp, err := c.post(ctx, "/api/v1/s2s/credits/ai_credits/consume", body)
 	if err != nil {
@@ -233,5 +239,21 @@ func WithBoughtFirst(ctx context.Context) context.Context {
 // BoughtFirst reports whether ctx was marked by WithBoughtFirst.
 func BoughtFirst(ctx context.Context) bool {
 	v, _ := ctx.Value(boughtFirstKey{}).(bool)
+	return v
+}
+
+type allowOwedKey struct{}
+
+// WithAllowOwed marks the spends made with ctx for the short balance rule (owner, decision 267):
+// the work is already made and delivered, so a charge larger than the balance takes the balance to
+// 0 and subscriptions-api records the rest as owed, settled first by the next purchase or grant.
+// Only the post-render charge (chargeOverrun) sets it; a quote or a start never does.
+func WithAllowOwed(ctx context.Context) context.Context {
+	return context.WithValue(ctx, allowOwedKey{}, true)
+}
+
+// AllowOwed reports whether ctx was marked by WithAllowOwed.
+func AllowOwed(ctx context.Context) bool {
+	v, _ := ctx.Value(allowOwedKey{}).(bool)
 	return v
 }
