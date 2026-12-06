@@ -50,6 +50,8 @@ type fakeProviders struct {
 	audio []byte
 	// failFalPath fails only the fal submits whose path contains it.
 	failFalPath string
+	// refuseFalPath answers the fal submits whose path contains it with fal's 422 validation body.
+	refuseFalPath string
 	// calls counts submits per path.
 	calls map[string]int
 	// extra adds fields to every fal result (word timings for the voice tests).
@@ -97,6 +99,11 @@ func (f *fakeProviders) serve(w http.ResponseWriter, r *http.Request) {
 		f.record(r, strings.TrimPrefix(p, "/fal/"))
 		if f.failFal || (f.failFalPath != "" && strings.Contains(p, f.failFalPath)) {
 			http.Error(w, `{"detail":"upstream error"}`, http.StatusBadGateway)
+			return
+		}
+		if f.refuseFalPath != "" && strings.Contains(p, f.refuseFalPath) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"detail":[{"type":"string_too_long","loc":["body","prompt"],"msg":"String should have at most 2000 characters"}]}`))
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "IN_QUEUE", "request_id": "r1",

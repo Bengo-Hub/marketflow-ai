@@ -311,14 +311,18 @@ func (a *Ads) reviewAndRedo(ctx context.Context, req AdRequest, plan AdPlan, out
 	if ceiling <= 0 {
 		ceiling = Policy(ctx).MaxVideoUSD
 	}
+	// Redos together stay within a share of the planned cost (review_redo_share), on top of the
+	// per-video ceiling; what they cost is still added to the job's cost and so to the charge.
+	redoBudget := Policy(ctx).ReviewRedoShare * plan.CostUSD
+	redoSpent := 0.0
 	for i, s := range req.Scenes {
 		list := issues[s.ID]
 		if len(list) == 0 || layoutOnly(list) || plan.Scenes[i].Work != WorkClip || outs[i].cache.Reused || outs[i].visualReused || !timeFor(ctx, 3*time.Minute) {
 			continue
 		}
-		price := plan.Scenes[i].CostUSD
-		if ceiling > 0 && *cost+extra+price > ceiling+1e-9 {
-			rep.Skipped = "a new clip would take the ad over its cost ceiling"
+		price := redoPrice(plan.Scenes[i].CostUSD, outs[i].cache.CostUSD)
+		if why := redoRefused(*cost+extra, ceiling, redoSpent, redoBudget, price); why != "" {
+			rep.Skipped = why
 			continue
 		}
 		if plain := req.PlainStills[s.ID]; plain != "" && plain != plan.Scenes[i].source {
@@ -332,10 +336,29 @@ func (a *Ads) reviewAndRedo(ctx context.Context, req AdRequest, plan AdPlan, out
 			continue
 		}
 		*cost += outs[i].cache.CostUSD - before.CostUSD
+		redoSpent += outs[i].cache.CostUSD - before.CostUSD
 		scenes[i].VideoURL = outs[i].cache.VideoURL
 		rep.Fixed = append(rep.Fixed, "clip "+s.ID+" made again")
 	}
 	return rep
+}
+
+// redoPrice is what a clip redo is expected to cost: the planned route's price, or what the clip
+// really cost when a dearer fallback made it (749a0f79: planned USD 0.19, made for 0.28).
+func redoPrice(planned, made float64) float64 {
+	return max(planned, made)
+}
+
+// redoRefused says why the review may not make a clip again ("" when it may): the ad would pass
+// its per-video ceiling, or the redos together would pass their share of the planned cost.
+func redoRefused(adCost, ceiling, redoSpent, redoBudget, price float64) string {
+	if ceiling > 0 && adCost+price > ceiling+1e-9 {
+		return "a new clip would take the ad over its cost ceiling"
+	}
+	if redoSpent+price > redoBudget+1e-9 {
+		return "the review's budget for new clips is used up"
+	}
+	return ""
 }
 
 // reviewExpect is what the reviewer compares a scene with. A b-roll scene is marked as read by a

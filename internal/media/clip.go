@@ -199,6 +199,11 @@ func (c *Clips) Animate(ctx context.Context, req ClipRequest, path string) (stri
 		if ctx.Err() != nil {
 			break
 		}
+		// A route that refused this job's input once refuses the next scene's too.
+		if why := refusedInJob(ctx, rt.Key); why != "" {
+			c.logger.Info("clip route skipped: it refused this job's input", zap.String("route", rt.Key), zap.String("why", why))
+			continue
+		}
 		start := time.Now()
 		actx, cancel := context.WithTimeout(ctx, rt.Timeout)
 		src, err := c.animate(actx, rt, req)
@@ -209,6 +214,9 @@ func (c *Clips) Animate(ctx context.Context, req ClipRequest, path string) (stri
 		observeAttempt(ctx, rt, time.Since(start), err, ctx.Err() != nil)
 		if err != nil {
 			lastErr = err
+			if refused, why := inputRefused(err); refused {
+				rememberRefusal(ctx, rt.Key, why)
+			}
 			c.router.Failed(rt.Key, err, ctx.Err() != nil)
 			c.logger.Warn("clip route failed, trying the next", zap.String("route", rt.Key), zap.Error(err))
 			continue
@@ -254,7 +262,7 @@ func (c *Clips) animate(ctx context.Context, rt Route, req ClipRequest) (string,
 // OpenAPI (Hailuo 2.3, Kling turbo), its CLI schemas and /estimate validation; fal shapes
 // from its published schemas.
 func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
-	prompt := clipPrompt(withBrandCues(req.Prompt, req.Palette, Who{req.Audience, req.People}))
+	prompt := fitClipPrompt(clipPrompt(withBrandCues(req.Prompt, req.Palette, Who{req.Audience, req.People})), clipPromptLimits[rt.Key])
 	switch rt.Key {
 	case "fal/hailuo-2.3-fast":
 		d := "6"

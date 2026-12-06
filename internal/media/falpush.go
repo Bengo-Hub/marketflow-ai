@@ -80,6 +80,11 @@ func parseFalDelivery(body []byte) (requestID string, ok bool, payload json.RawM
 		return d.RequestID, true, d.Payload, ""
 	}
 	msg := firstNonEmpty(d.Error, d.PayloadError, "the job failed")
+	// A refused input says why in the payload ("prompt: String should have at most 2000
+	// characters"); without it the log only read "Unexpected status code: 422".
+	if detail := falErrorDetail(d.Payload); detail != "" {
+		msg += " (" + detail + ")"
+	}
 	return d.RequestID, false, nil, msg
 }
 

@@ -134,8 +134,8 @@ type scriptRequest struct {
 	VersionID string `json:"version_id"` // names the charge: script:<version_id>
 	// Attempt is marketflow-api's attempt at this version's script; a later attempt is its own
 	// charge (attemptKey), so a script written again after a refund is paid for.
-	Attempt  int    `json:"attempt"`
-	Offering string `json:"offering"`
+	Attempt   int    `json:"attempt"`
+	Offering  string `json:"offering"`
 	Facts     string `json:"facts"`
 	Objective string `json:"objective"`
 	Audience  string `json:"audience"`
@@ -515,10 +515,25 @@ func (h *OSHandler) startJob(w http.ResponseWriter, r *http.Request, tenantID uu
 			h.costs.Add(ctx, tenantID, costledger.KindMedia, res.CostUSD)
 			h.costs.Count(ctx, tenantID, costledger.KindMedia)
 		}
+		// A render that failed after paying for voices or clips is refunded to the tenant (failed
+		// work is never paid for), so the platform carries that spend: it is recorded and logged.
+		if spent := media.SpentOn(err); spent > 0 {
+			if h.costs != nil {
+				h.costs.Add(ctx, tenantID, costledger.KindMedia, spent)
+			}
+			h.logger.Warn("platform absorbed a failed render's provider cost", zap.String("tenant_id", tenantID.String()),
+				zap.String("version_id", versionID), zap.Float64("cost_usd", spent), zap.Float64("ceiling_usd", media.Policy(ctx).MaxVideoUSD), zap.Error(err))
+		}
 		// Made: the job pays at least its real provider cost (a fallback route, a clip the review
 		// redid). The top-up joins the job's credits, which marketflow-api adds to the version.
 		if err == nil && res != nil {
 			res.AudioCredits += h.chargeOverrun(ctx, tenantID, chargeKey, label, credits+res.AudioCredits, res.CostUSD)
+			// An exempt account's work (the platform's own) is the platform's cost by the owner's
+			// rule; it stays within the per-video ceiling and the review's share, and is logged.
+			if charge && chargeKey == "" && res.CostUSD > 0 {
+				h.logger.Info("platform absorbed an exempt render's provider cost", zap.String("tenant_id", tenantID.String()),
+					zap.String("version_id", versionID), zap.Float64("cost_usd", res.CostUSD))
+			}
 		}
 		return res, err
 	}

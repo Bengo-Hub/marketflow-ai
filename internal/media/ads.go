@@ -953,10 +953,13 @@ type sceneOut struct {
 }
 
 // Make voices each scene, makes or reuses its visual and assembles the ad.
-func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
+func (a *Ads) Make(ctx context.Context, req AdRequest) (res *MediaResult, err error) {
 	if !a.Ready() {
 		return nil, ErrNoFFmpeg
 	}
+	// Every clip of this ad, the self-review's redos included, skips a route that already
+	// refused the ad's input (clip_refusal.go).
+	ctx = WithRefusalMemory(ctx)
 	req = WithAudioMode(req)
 	if err := a.Validate(req); err != nil {
 		return nil, err
@@ -972,6 +975,13 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 	// per-video limit (Plan): the render follows the plan, not the request.
 	req.Enhance, req.PlainScenes = plan.Enhanced, plan.PlainScenes
 	outs := make([]sceneOut, len(req.Scenes))
+	// A render that fails after paying for voices or clips says what it spent (SpentError), so
+	// the cost is recorded although the tenant is refunded.
+	defer func() {
+		if err != nil {
+			err = withSpend(err, outs)
+		}
+	}()
 	// A two-voice ad (UGC with a man and a woman taking turns) reads each scene in its
 	// speaker's voice; every other ad has one voice.
 	two, turns := a.twoVoice(req), speakerTurns(req.Scenes)
@@ -1240,7 +1250,7 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (*MediaResult, error) {
 			Style: style, Intro: intro, Encode: req.Encode})
 	}
 	stepStart(ctx, StepAssemble, 0)
-	res, err := assemble()
+	res, err = assemble()
 	if err != nil {
 		stepFail(ctx, StepAssemble, err)
 		return nil, err

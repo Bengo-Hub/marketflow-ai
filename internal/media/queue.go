@@ -180,7 +180,11 @@ func (c *queueClient) run(ctx context.Context, j queueJob, input, out any) error
 			// A verified fal delivery carries the model output itself (falpush.go).
 			_, good, payload, msg := parseFalDelivery(pushed)
 			if !good {
-				return &errJobFailed{provider: j.provider, status: "failed", detail: msg}
+				status := "failed"
+				if isInputRefusal(msg, "") {
+					status = "refused" // the input was refused, the route works (clip_refusal.go)
+				}
+				return &errJobFailed{provider: j.provider, status: status, detail: msg}
 			}
 			if err := json.Unmarshal(payload, out); err != nil {
 				return fmt.Errorf("%s: decode result: %w", j.provider, err)
@@ -307,6 +311,9 @@ var (
 	ErrContentRefused = errors.New("media: the provider's safety check refused this content")
 	// ErrJobCanceled is a job the provider canceled before it finished.
 	ErrJobCanceled = errors.New("media: the provider canceled the job")
+	// ErrInputRefused is a provider refusing the request's input (a 422: a prompt too long, an
+	// image it cannot take). The route works, so it is skipped for the rest of the job only.
+	ErrInputRefused = errors.New("media: the provider refused this input")
 )
 
 // Unwrap exposes the outcome sentinels, and for a refusal a 422 so the breaker reads it as
@@ -317,6 +324,8 @@ func (e *errJobFailed) Unwrap() []error {
 		return []error{ErrContentRefused, &ai.StatusError{Provider: e.provider, Code: http.StatusUnprocessableEntity, Body: "content refused"}}
 	case "canceled":
 		return []error{ErrJobCanceled}
+	case "refused":
+		return []error{ErrInputRefused, &ai.StatusError{Provider: e.provider, Code: http.StatusUnprocessableEntity, Body: e.detail}}
 	}
 	return nil
 }

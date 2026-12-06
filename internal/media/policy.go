@@ -41,6 +41,11 @@ type RoutePolicy struct {
 	// MaxVideoUSD is the ceiling on one video ad's provider cost for every tenant and tier
 	// (setting "max_video_budget_usd"; owner 2026-11-20: configurable, USD 2 by default).
 	MaxVideoUSD float64 `json:"max_video_budget_usd"`
+	// ReviewRedoShare caps what the self-review may spend remaking clips, as a share of the ad's
+	// planned provider cost (setting "review_redo_share", 0 to 2, default 0.5; 0 turns clip redos
+	// off). Every redo is still costed into the charge; this bounds the surprise (2026-12-07:
+	// 749a0f79's review redid four clips for USD 1.75 on a USD 2.95 plan).
+	ReviewRedoShare float64 `json:"review_redo_share"`
 	// StillTimeoutSeconds is how long one storyboard still may take on a route, queue included,
 	// before the next route is tried (setting "still_timeout_seconds", 30 to 600; owner 2026-11-24:
 	// fal queues ran past 60 s and failed whole storyboards).
@@ -91,6 +96,7 @@ func DefaultRoutePolicy() RoutePolicy {
 		PremiumBudgetUSD:    DefaultMaxVideoBudgetUSD,
 		MaxVideoUSD:         DefaultMaxVideoBudgetUSD,
 		StillTimeoutSeconds: DefaultStillTimeoutSeconds,
+		ReviewRedoShare:     DefaultReviewRedoShare,
 		// fal's page for this edit route says it keeps "resemblance and consistency for up to 5
 		// people across edits" (read 2026-11-25).
 		IdentityRoutes: []string{"fal/nano-banana-pro"},
@@ -100,6 +106,9 @@ func DefaultRoutePolicy() RoutePolicy {
 		EditRoutes: []string{"fal/seedream-v5-lite", "fal/nano-banana-pro"},
 	}
 }
+
+// DefaultReviewRedoShare lets the self-review spend up to half the planned cost on clip redos.
+const DefaultReviewRedoShare = 0.5
 
 // PolicySource returns the policy in force; nil means the defaults.
 type PolicySource func(ctx context.Context) RoutePolicy
@@ -134,6 +143,9 @@ func PolicyFromSettings(s map[string]string) RoutePolicy {
 	}
 	if v, err := strconv.ParseFloat(strings.TrimSpace(s["max_video_budget_usd"]), 64); err == nil && v > 0 {
 		p.MaxVideoUSD = v
+	}
+	if v, err := strconv.ParseFloat(strings.TrimSpace(s["review_redo_share"]), 64); err == nil && v >= 0 && v <= 2 {
+		p.ReviewRedoShare = v
 	}
 	if v, err := strconv.Atoi(strings.TrimSpace(s["still_timeout_seconds"])); err == nil && v >= 30 && v <= 600 {
 		p.StillTimeoutSeconds = v
