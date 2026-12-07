@@ -630,6 +630,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 
 	triageHandler := handlers.NewTriageHandler(nanoLLM, string(llm.Nano), logger)
 	publicForms := handlers.NewPublicFormsHandler(cfg.AI.AuthAPIURL, cfg.AI.TicketingURL, cfg.AI.MarketFlowAPIURL, logger)
+	// The widget header's contacts (tenant and outlets) and the Google review link, from auth-api.
+	publicForms.WithWidgetExtras(handlers.NewWidgetExtras(sharedcache.New(redisClient, logger), cfg.AI.AuthAPIURL, &http.Client{Timeout: 3 * time.Second}))
 	// The widget's support form: technical problems to Codevertex, business questions to the
 	// business's own team, gated on its plan (internal/support, owner 2026-11-28).
 	supportRouter, supportCodes := newSupportRouter(cfg, resolver, redisClient, decider, logger)

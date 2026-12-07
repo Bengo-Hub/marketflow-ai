@@ -32,6 +32,7 @@ type PublicFormsHandler struct {
 	marketflowURL string
 	http          *http.Client
 	logger        *zap.Logger
+	extras        WidgetExtrasFunc
 }
 
 // NewPublicFormsHandler builds the handler from the in-cluster service URLs.

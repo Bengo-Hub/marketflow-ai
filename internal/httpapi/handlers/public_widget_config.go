@@ -25,6 +25,16 @@ type widgetConfig struct {
 	// website (ai_chat_agent); the widget then shows only on MarketFlow's own pages such as /p
 	// (owner, 2026-12-03). Unknown (an outage, an older api) is true, so a fault never hides it.
 	SiteChat bool `json:"site_chat"`
+	// Contacts and ReviewURL come from auth-api (WidgetExtras): the header's call and WhatsApp
+	// buttons and the "Rate us on Google" prompt.
+	Contacts  []WidgetContact `json:"contacts,omitempty"`
+	ReviewURL string          `json:"review_url,omitempty"`
+}
+
+// WithWidgetExtras sets where the widget config reads contacts and the review link from.
+func (h *PublicFormsHandler) WithWidgetExtras(f WidgetExtrasFunc) *PublicFormsHandler {
+	h.extras = f
+	return h
 }
 
 // WidgetConfig handles GET /api/v1/public/widget-config?tenant={slug}. marketflow-api decides
@@ -39,9 +49,20 @@ func (h *PublicFormsHandler) WidgetConfig(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "tenant must be the tenant slug")
 		return
 	}
+	extras := make(chan WidgetExtras, 1)
+	go func() {
+		if h.extras == nil {
+			extras <- WidgetExtras{}
+			return
+		}
+		extras <- h.extras(r.Context(), slug)
+	}()
+	cfg := h.profileConfig(r, slug)
+	x := <-extras
+	cfg.Contacts, cfg.ReviewURL = x.Contacts, x.ReviewURL
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=300")
-	_ = json.NewEncoder(w).Encode(h.profileConfig(r, slug))
+	_ = json.NewEncoder(w).Encode(cfg)
 }
 
 // profileConfig reads marketflow-api's GET /api/v1/public/profile/{slug}. An error, an unknown
