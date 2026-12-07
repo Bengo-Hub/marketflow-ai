@@ -61,7 +61,7 @@ Categories:
 - "task_execute": User wants to CREATE business content: write ad copy, social media post, email campaign, funnel content, product description — NOT general code samples
 - "service_inquiry": Questions about Codevertex platform services (MarketFlow, ordering, POS, logistics, ISP billing, ERP, auth, subscriptions)
 - "course_inquiry": Questions about Digitika courses, Code-Starter bootcamp, enrollment, pricing, curriculum, schedule, certificates
-- "support_request": User needs technical help, reports a bug, asks for support, wants to open a ticket
+- "support_request": User needs technical help, reports a bug, asks for support, wants to open a ticket, or is an existing customer who cannot access or find their account, registry, order or booking
 - "data_query": User asks for live data: "what are my orders", "show my invoices", "check inventory", "what is my subscription status"
 - "integration_interest": User wants to CONNECT or INTEGRATE something with the Codevertex platform: KRA eTIMS/tax fiscalization, M-Pesa/Airtel Money/card payments (PayHero, Paystack), sending SMS/WhatsApp/email from their system, sign-in with Codevertex accounts (SSO), their own app or website using our POS/stock/order APIs or webhooks, moving data from another system, barcode/label/receipt printers, TruLoad weighing hardware/software, camera systems, PLCs, sensors, Arduino, or other hardware automation. A question about how a feature works that names none of these as something to connect is not integration_interest. This is a Codevertex integration topic, NOT general programming — e.g. "how do I integrate eTIMS", "can you connect to our weighbridge", "we want to hook up our PLC/Arduino/cameras to your system" are integration_interest, not off_topic
 - "off_topic": Questions unrelated to business products, services, or the company — includes general programming tutorials, code samples unrelated to a Codevertex service, weather, sports, politics, homework, cooking, general knowledge
@@ -142,6 +142,12 @@ func HeuristicClassify(question string) (Classification, bool) {
 		"help me with", "not working", "broken", "bug", "issue with",
 		"open a ticket", "report a problem", "something is wrong",
 		"create a ticket", "raise a ticket", "submit a ticket",
+		// An existing customer who cannot reach their account, registry or order needs help, never a
+		// lead form (7 December 2026: a registry owner was saved as a lead).
+		"can't access", "cant access", "cannot access", "unable to access", "not able to access",
+		"can't log in", "cant log in", "cannot log in", "can't login", "cannot login", "unable to log in",
+		"can't sign in", "cannot sign in", "unable to sign in", "forgot my password", "locked out",
+		"can't find my", "cannot find my", "can't open my", "cannot open my",
 	}
 	for _, p := range supportPatterns {
 		if strings.Contains(q, p) {
