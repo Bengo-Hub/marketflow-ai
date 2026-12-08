@@ -49,9 +49,10 @@ func (h *OSHandler) FieldSuggest(w http.ResponseWriter, r *http.Request) {
 
 // internalFields are the fields marketflow-api's worker may ask for with the service key: the ad
 // material the auto-optimiser adds, the hashtags a post is tuned with and the presence profile's
-// bios (growth plan Phase 7).
+// bios (growth plan Phase 7), and the headline of a Meta boost that has none (owner, 2026-12-08).
 var internalFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true,
-	"search_theme": true, "review_reply": true, "presence_bio_short": true, "presence_bio_medium": true, "presence_bio_long": true}
+	"search_theme": true, "review_reply": true, "presence_bio_short": true, "presence_bio_medium": true, "presence_bio_long": true,
+	"meta_ad_headline": true}
 
 // InternalFieldSuggest handles POST /api/v1/internal/os/field-suggest (service key) for a named
 // tenant: the same free-tier writer and checks as FieldSuggest, for the auto-optimiser and post

@@ -80,6 +80,15 @@ var FieldSpecs = map[string]FieldSpec{
 		"one per line. The last line is one clear next step that matches FORM cta and FORM goal (a form to fill, a message to send, a link to open). " +
 		"Plain words, short lines, at most one emoji, no hashtags, no links, no phone numbers, no ALL CAPS. Never a price, discount, free offer, " +
 		"deadline, number of places or result the facts do not give, never a claim about health or income, never another business's name", MaxChars: 500},
+	// The bold headline under a Meta boost's video (owner, 2026-12-08: the Digitika boost went out
+	// with none until I typed "Coding class for kids 6-10 in Kisumu"). One line that names what is
+	// offered and where, with a cue to act, in the space Meta shows without cutting it.
+	"meta_ad_headline": {Label: "Facebook and Instagram ad headline", Ask: "the headline under a Facebook and Instagram ad's video " +
+		"for the offering in the form (FORM offer, FORM brief_title, FORM message, FORM city, FORM goal, FORM cta): one line that names " +
+		"what is offered and where (the town or area from FORM city or the brand context), for whom when it fits, with a short cue to act " +
+		"or the real offer (for example Book a free trial, Message us, Enrol now) only when the facts or FORM cta support it. " +
+		"Plain words, no emoji, no hashtags, no exclamation marks, no ALL CAPS, no quotes. Never a price, discount, free offer, deadline, " +
+		"number of places or result the facts do not give, never a claim about health or income, never another business's name", MaxChars: 40},
 	"post_hashtags": {Label: "Hashtags", Ask: "hashtags for a social post about the offer in the form: each starts with #, has no spaces, mixes " +
 		"one or two about the product or service, one about the place (town or country) and one about the buyer's interest; plain words people " +
 		"search, never a competitor's name or a trademark that is not the business's own, never a health or income claim", MaxChars: 40, MaxItems: 8},
@@ -167,7 +176,7 @@ Plain, warm, specific language. No emojis and no em dashes. No hashtags unless t
 // complaints) and the owner's own knowledge base, market research included (an owner-side
 // caller only, never the public assistant).
 var adFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true,
-	"search_theme": true, "ad_brief": true, "meta_primary_text": true}
+	"search_theme": true, "ad_brief": true, "meta_primary_text": true, "meta_ad_headline": true}
 
 // SuggestField generates one field.
 func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*FieldSuggestion, error) {
@@ -366,7 +375,8 @@ func clipRunes(s string, n int) string {
 	if i := strings.LastIndexAny(cut, " .,;"); i > n/2 {
 		cut = cut[:i]
 	}
-	return strings.TrimSpace(cut)
+	// A cut text never ends on a dangling comma or semicolon.
+	return strings.TrimRight(strings.TrimSpace(cut), ",;")
 }
 
 func firstNonEmptyStr(vals ...string) string {
