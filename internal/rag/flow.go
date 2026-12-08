@@ -181,6 +181,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	if intent != ai.IntentTaskExecute && intent != ai.IntentDataQuery && intent != ai.IntentRecruitment && !input.formTurn &&
 		p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
+			answer = withHelpLink(answer, contextChunks) // cite the help article (C4)
 			return &ChatResult{
 				Response: p.applyFilter(answer, input.BusinessType), RawResponse: answer,
 				Intent: string(intent), Confidence: confidence, Sources: 1, Model: ModelKnowledgeBase,
@@ -264,6 +265,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 			ares.Answer = p.rewriteIfBlocked(ctx, input, answerMsgs, ares.Answer,
 				allowedFigures(input, sys, tools))
 			ares.Answer = guardrail.SafeMarkdown(ares.Answer, tools)
+			ares.Answer = withHelpLink(ares.Answer, contextChunks) // cite the help article (C4)
 			// Only a public answer that read no outside text may be reused; a signed-in answer can
 			// carry the business's own records (owner decision G8).
 			filtered := p.filterAndCache(ctx, input, ares.Answer, embedding, input.PublicMode && !ares.Tainted)
@@ -297,7 +299,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 	if err != nil {
 		p.logger.Warn("all models failed; answering from the knowledge base", zap.Error(err))
-		fb := kbFallback(input, contextChunks)
+		fb := withHelpLink(kbFallback(input, contextChunks), contextChunks)
 		return &ChatResult{
 			Response: p.applyFilter(fb, input.BusinessType), RawResponse: fb,
 			Intent: string(intent), Confidence: confidence, Sources: len(contextChunks), Model: ModelKBFallback,
@@ -309,6 +311,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// A blocked answer gets one rewrite with the broken rules (rewrite.go) before the filter.
 	raw = p.rewriteIfBlocked(ctx, input, messages, raw, allowedFigures(input, systemPrompt, nil))
 	raw = guardrail.SafeMarkdown(raw, nil)
+	raw = withHelpLink(raw, contextChunks) // cite the help article (C4)
 	filtered := p.filterAndCache(ctx, input, raw, embedding, true)
 	p.logger.Debug("single-shot completed", zap.Duration("latency", time.Since(started)))
 	return &ChatResult{

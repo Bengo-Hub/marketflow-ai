@@ -24,6 +24,9 @@ type SearchResult struct {
 	Title      string
 	// ChunkIndex is the chunk's place in its entry; 0 is the opening chunk.
 	ChunkIndex int
+	// HelpURL is the help article the entry was made from (metadata.help_url), "" for none.
+	// Answers built on it end with a link to it (8 December 2026).
+	HelpURL string
 	// Content is the whole entry when it is short enough to answer with as is
 	// (FAQ-sized), else empty.
 	Content string

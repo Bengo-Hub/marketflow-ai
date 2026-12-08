@@ -55,7 +55,8 @@ func kbSearchSQL(public bool) string {
 	return `
 		SELECT e.entry_id, e.chunk_text, e.category, e.title, e.chunk_index,
 		       CASE WHEN length(kb.content) <= $4 THEN kb.content ELSE '' END,
-		       1 - (e.embedding <=> $1::vector) AS similarity
+		       1 - (e.embedding <=> $1::vector) AS similarity,
+		       COALESCE(kb.metadata->>'help_url', '')
 		FROM knowledge_base_embeddings e
 		JOIN knowledge_base_entries kb ON kb.id = e.entry_id
 		WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
@@ -82,7 +83,7 @@ func (p *Pipeline) searchPgVector(ctx context.Context, tenantID uuid.UUID, query
 	var results []SearchResult
 	for rows.Next() {
 		var r SearchResult
-		if err := rows.Scan(&r.EntryID, &r.ChunkText, &r.Category, &r.Title, &r.ChunkIndex, &r.Content, &r.Similarity); err != nil {
+		if err := rows.Scan(&r.EntryID, &r.ChunkText, &r.Category, &r.Title, &r.ChunkIndex, &r.Content, &r.Similarity, &r.HelpURL); err != nil {
 			continue
 		}
 		results = append(results, r)
