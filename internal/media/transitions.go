@@ -42,7 +42,7 @@ func transitionCues(scenes []ScriptScene, starts []float64, own []bool, whoosh, 
 // shared makes (or takes from the library) the ad's transition and reveal sounds, side by side.
 func (a *Ads) shared(ctx context.Context, req AdRequest, starts []float64, own []bool) sharedCues {
 	var out sharedCues
-	if a.sounds == nil || !audioAtLeast(req.Audio, AudioSFX) || len(req.Scenes) < 2 {
+	if a.sounds == nil || req.NoTransitionSounds || !audioAtLeast(req.Audio, AudioSFX) || len(req.Scenes) < 2 {
 		return out
 	}
 	var mu sync.Mutex

@@ -1,8 +1,11 @@
 package media
 
 import (
+	"context"
 	"reflect"
 	"testing"
+
+	"go.uber.org/zap"
 )
 
 // A whoosh goes under each cut and the reveal under the end card; a scene with its own cue keeps
@@ -18,6 +21,17 @@ func TestTransitionCues(t *testing.T) {
 	}
 	if got := transitionCues(scenes, starts, own, "", "r.mp3"); len(got) != 1 || got[0].URL != "r.mp3" {
 		t.Fatalf("whoosh off: %+v", got)
+	}
+}
+
+// The owner's "Sound: Off" on the new ad form leaves out every shared sound, without asking the
+// sound library for one.
+func TestTransitionSoundsOff(t *testing.T) {
+	a := &Ads{sounds: &Sounds{}, audio: DefaultAudioConfig(), logger: zap.NewNop()}
+	req := AdRequest{Audio: AudioScore, NoTransitionSounds: true,
+		Scenes: []ScriptScene{{ID: "a"}, {ID: "b"}, {ID: "end", Shot: ShotEndCard}}}
+	if got := a.shared(context.Background(), req, []float64{0, 3, 6}, nil); got != (sharedCues{}) {
+		t.Fatalf("sounds off still placed cues: %+v", got)
 	}
 }
 

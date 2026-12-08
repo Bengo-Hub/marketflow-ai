@@ -165,6 +165,9 @@ type AdRequest struct {
 	LogoFallbacks []string
 	// Mood describes the ad's feel for generated music ("warm, hopeful"); "" uses the delivery.
 	Mood string
+	// NoTransitionSounds is the owner's Sound Off: no whoosh on cuts and no end card chime
+	// (transitions.go). A scene's own cue still plays.
+	NoTransitionSounds bool
 	// ActorURL is the approved actor still every presenter scene is lip-synced from, and
 	// Seed the seed recorded with it.
 	ActorURL string

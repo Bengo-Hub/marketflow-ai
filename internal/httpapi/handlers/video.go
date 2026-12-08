@@ -306,11 +306,14 @@ type adRequest struct {
 	MusicURL string `json:"music_url"`
 	// Mood is the ad's feel for generated music at the score level, e.g. the script's
 	// strategy or tone ("warm, hopeful"); optional.
-	Mood     string `json:"mood"`
-	Headline string `json:"headline"`
-	Subline  string `json:"subline"`
-	Price    string `json:"price"`
-	CTA      string `json:"cta"`
+	Mood string `json:"mood"`
+	// TransitionSounds is the owner's choice on the new ad form: "off" leaves out the cut
+	// whoosh, the reveal chime and the opening sting; anything else keeps them.
+	TransitionSounds string `json:"transition_sounds"`
+	Headline         string `json:"headline"`
+	Subline          string `json:"subline"`
+	Price            string `json:"price"`
+	CTA              string `json:"cta"`
 	// Contacts are the real ways to reach the business, drawn with icons on the end card.
 	Contacts []media.Contact `json:"contacts"`
 	reviewFacts
