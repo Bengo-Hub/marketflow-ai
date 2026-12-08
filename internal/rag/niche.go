@@ -154,7 +154,7 @@ func offTopicMessage(businessType string) string {
 	case "flp":
 		return "I'm Vera, your Forever Living Products assistant. I can help with FLP products, health & wellness tips, or the FBO business opportunity — but that question is outside my expertise. What can I help you with today?"
 	case "codevertex":
-		return "I'm Vera, the Codevertex Africa Limited AI assistant. I can help with our IT services, Power Suite products, Digitika Academy courses, or technical questions. What would you like to know?"
+		return "I'm Vera from Codevertex Africa. I can help with our IT services, Power Suite products, Digitika Academy courses, or technical questions. What would you like to know?"
 	case "cafe":
 		return "I'm Vera, your cafe assistant. I can help with the menu, upcoming events, table reservations, or anything about your dining experience — but that question is a bit outside my area. What can I help you with today?"
 	default:

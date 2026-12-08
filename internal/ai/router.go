@@ -44,7 +44,7 @@ func NewRouter(routerClient ChatClient, routerModel string, logger *zap.Logger) 
 	}
 }
 
-const classifierSystemPrompt = `You are an intent classifier for Vera, a business AI assistant deployed on customer-facing websites and dashboards. Classify the user's question.
+const classifierSystemPrompt = `You are an intent classifier for Vera, a business assistant deployed on customer-facing websites and dashboards. Classify the user's question.
 
 Respond with ONLY a JSON object, nothing else:
 {"intent": "<category>", "confidence": <0.0-1.0>, "needs_live_info": <true|false>}

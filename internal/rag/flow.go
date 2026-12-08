@@ -87,11 +87,11 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 		case "flp":
 			offTopicMsg = "I'm here to help with Forever Living Products and business opportunities. Could you ask me about our products, wellness tips, or the FBO business?"
 		case "codevertex":
-			offTopicMsg = "I'm Vera, the Codevertex Africa Limited AI assistant. I can help with our IT services, Digitika Academy courses, or the Power Suite platform. What would you like to know?"
+			offTopicMsg = "I'm Vera from Codevertex Africa. I can help with our IT services, Digitika Academy courses, or the Power Suite platform. What would you like to know?"
 		case "cafe":
 			offTopicMsg = "I'm Vera, your cafe assistant. I can help with our menu, upcoming events, table reservations, or anything about your dining experience. What would you like to know?"
 		default:
-			offTopicMsg = "I'm Vera, your AI assistant. I can help with products, services, and business questions. What would you like to know?"
+			offTopicMsg = "I'm Vera, this business's assistant. I can help with our products, services and questions about the business. What would you like to know?"
 		}
 		return &ChatResult{Response: offTopicMsg, Intent: string(intent), Confidence: confidence, Model: "template"}, nil
 	case ai.IntentEscalate:
@@ -106,11 +106,11 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 			case "flp":
 				resp = "Hello! Welcome to Forever Living Products. I can help you with product info, the business opportunity, or anything else about Forever. What would you like to know?"
 			case "codevertex":
-				resp = "Hello! I'm Vera, your Codevertex Africa Limited AI assistant. I can help with our IT services, Digitika Academy courses, or the Power Suite platform. What would you like to know?"
+				resp = "Hello! I'm Vera from Codevertex Africa. I can help with our IT services, Digitika Academy courses, or the Power Suite platform. What would you like to know?"
 			case "cafe":
 				resp = "Hello! Welcome! I'm Vera, your cafe assistant. I can help with our menu, upcoming events, table reservations, or anything about your visit. What can I help you with today?"
 			default:
-				resp = "Hello! I'm Vera, your AI assistant. Feel free to ask me about products, services, or anything else I can help with."
+				resp = "Hello! I'm Vera, this business's assistant. Feel free to ask me about our products, services, or anything else I can help with."
 			}
 			return &ChatResult{Response: resp, Intent: string(intent), Confidence: confidence, Model: "template"}, nil
 		}
