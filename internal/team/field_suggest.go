@@ -103,6 +103,17 @@ var FieldSpecs = map[string]FieldSpec{
 		"facts, and the one next step it asks for. Name the type of ad and length when FORM kind or FORM seconds give them, and the " +
 		"language when FORM language gives it. Never invent a price, number, result or deadline the facts do not give, never a health " +
 		"cure or income claim, never another business's name", MaxChars: 600},
+	// The presence profile's bios (growth plan Phase 7, owner 2026-12-08): one text per length, the
+	// same everywhere the business appears. Short fits a TikTok bio (80) and a Facebook Page's
+	// description field; medium fits an Instagram bio (150); long fits a Business Profile
+	// description (750) and a YouTube channel description. marketflow-api stores the approved one.
+	"presence_bio_short": {Label: "Short bio", Ask: "a one line bio for the business's social profiles: what it offers and for whom, " +
+		"in the buyer's words, no hashtags, no links, no claims the facts do not give", MaxChars: 80},
+	"presence_bio_medium": {Label: "Medium bio", Ask: "a bio of one or two short sentences for the business's Instagram and other profiles: " +
+		"what it offers, for whom, where, and one true reason to choose it from the facts; no hashtags and no links", MaxChars: 150},
+	"presence_bio_long": {Label: "Long bio", Ask: "a description of the business for its Google Business Profile, YouTube channel and " +
+		"Facebook Page, two or three short paragraphs: what it offers, for whom, where it serves, and true reasons to choose it from " +
+		"the facts; no links, no prices or numbers the facts do not give, no urgency", MaxChars: 750},
 	"banned_claims": {Label: "Claims never to make", Ask: "claims this kind of business must never make in ads (for example health cures or guaranteed income), one per line", MaxChars: 120, MaxItems: 6},
 	// The social inbox's automatic answer (Sprint 22), written as the Content Creator would. The
 	// owner edits it and switching the automatic reply on with it is the approval.
