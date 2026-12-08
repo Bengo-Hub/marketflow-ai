@@ -1,6 +1,10 @@
 package rag
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/bengobox/marketflow-ai/internal/ai"
+)
 
 // detectNiche infers businessType from question keywords when the client does not
 // send an explicit business_type. Returns "flp", "codevertex", "cafe", or "generic".
@@ -162,17 +166,92 @@ func offTopicMessage(businessType string) string {
 	}
 }
 
+// trimTurn lowercases a short message and drops its trailing punctuation and emoji spacing.
+func trimTurn(q string) string {
+	return strings.TrimRight(strings.ToLower(strings.TrimSpace(q)), " .!?,")
+}
+
 func isGreeting(q string) bool {
-	greetings := []string{
-		"hi", "hello", "hey", "good morning", "good afternoon",
-		"good evening", "thanks", "thank you", "bye", "goodbye",
-		"hi!", "hello!", "hey!", "thanks!", "thank you!",
-		"hi.", "hello.", "hey.", "sup", "yo", "howdy",
-	}
-	for _, g := range greetings {
-		if q == g {
-			return true
-		}
+	switch trimTurn(q) {
+	case "hi", "hello", "hey", "good morning", "good afternoon", "good evening",
+		"sup", "yo", "howdy", "hi there", "hello there", "hey there":
+		return true
 	}
 	return false
+}
+
+// isClosing reports a sign-off such as "thanks" or "bye". It is never answered with an
+// introduction (8 December 2026: a lead who said "Bye" got "Hello! I'm Vera…").
+func isClosing(q string) bool {
+	switch trimTurn(q) {
+	case "thanks", "thank you", "thank u", "thanks a lot", "ok thanks", "okay thanks", "ok thank you",
+		"bye", "goodbye", "good bye", "bye bye", "ok bye", "okay bye", "see you", "later",
+		"ok", "okay", "k", "alright", "noted", "cool", "great", "sawa", "asante":
+		return true
+	}
+	return false
+}
+
+// closingReply is the one-line sign-off for isClosing.
+func closingReply(q string) string {
+	switch t := trimTurn(q); {
+	case strings.Contains(t, "bye") || t == "see you" || t == "later":
+		return "Bye for now, and feel free to message any time."
+	case strings.Contains(t, "thank") || t == "asante":
+		return "You're welcome! Let me know if there's anything else."
+	default:
+		return "Great. Just message me if anything else comes up."
+	}
+}
+
+// templateReply is the canned answer for a turn that needs no model, or false when the model
+// answers. A conversation already under way never hears the introduction again: a greeting gets
+// a short "hi again", and an off-topic guess goes to the model, which reads the history (the
+// classifier sees one message alone and misfires on follow-ups like "is this you").
+func templateReply(input ChatInput, intent ai.Intent) (string, bool) {
+	ongoing := len(input.History) > 0 || input.Continuing
+	q := strings.ToLower(strings.TrimSpace(input.Question))
+	if isClosing(q) {
+		return closingReply(q), true
+	}
+	switch intent {
+	case ai.IntentOffTopic:
+		if ongoing {
+			return "", false
+		}
+		return offTopicMessage(input.BusinessType), true
+	case ai.IntentEscalate:
+		return escalateMessage(input.BusinessType), true
+	case ai.IntentSimpleFAQ:
+		if !isGreeting(q) {
+			return "", false
+		}
+		if ongoing {
+			return "Hi again! What else can I help you with?", true
+		}
+		return greetingMessage(input.BusinessType), true
+	}
+	return "", false
+}
+
+// greetingMessage opens a new conversation.
+func greetingMessage(businessType string) string {
+	switch businessType {
+	case "flp":
+		return "Hello! Welcome to Forever Living Products. I can help you with product info, the business opportunity, or anything else about Forever. What would you like to know?"
+	case "codevertex":
+		return "Hello! I'm Vera from Codevertex Africa. I can help with our IT services, Digitika Academy courses, or the Power Suite platform. What would you like to know?"
+	case "cafe":
+		return "Hello! Welcome! I'm Vera. I can help with our menu, upcoming events, table reservations, or anything about your visit. What can I help you with today?"
+	default:
+		return "Hello! I'm Vera, this business's assistant. Ask me anything about our products and services."
+	}
+}
+
+// outOfScopeMessage answers the scope guard: the introduction only when the conversation is new.
+func outOfScopeMessage(input ChatInput) string {
+	if len(input.History) > 0 || input.Continuing {
+		return "That's outside what I can help with here, sorry. Anything else about our products or services?"
+	}
+	return offTopicMessage(input.BusinessType)
 }

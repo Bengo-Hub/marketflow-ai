@@ -49,7 +49,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// clearly outside the widget's business scope (e.g. Python code on an
 	// FLP health site) without wasting tokens on classification or generation.
 	if scopeGuard(input.BusinessType, input.Question) {
-		msg := offTopicMessage(input.BusinessType)
+		msg := outOfScopeMessage(input)
 		return &ChatResult{
 			Response: msg, Intent: string(ai.IntentOffTopic),
 			Confidence: 0.99, Model: "scope_guard",
@@ -80,40 +80,12 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	// ── Template intents (0ms, no LLM) ───────────────────────────────────
+	// Greetings, sign-offs and escalations need no model; in a conversation already under way
+	// they never repeat the introduction (templateReply).
+	if resp, ok := templateReply(input, intent); ok {
+		return &ChatResult{Response: resp, Intent: string(intent), Confidence: confidence, Model: "template"}, nil
+	}
 	switch intent {
-	case ai.IntentOffTopic:
-		var offTopicMsg string
-		switch input.BusinessType {
-		case "flp":
-			offTopicMsg = "I'm here to help with Forever Living Products and business opportunities. Could you ask me about our products, wellness tips, or the FBO business?"
-		case "codevertex":
-			offTopicMsg = "I'm Vera from Codevertex Africa. I can help with our IT services, Digitika Academy courses, or the Power Suite platform. What would you like to know?"
-		case "cafe":
-			offTopicMsg = "I'm Vera, your cafe assistant. I can help with our menu, upcoming events, table reservations, or anything about your dining experience. What would you like to know?"
-		default:
-			offTopicMsg = "I'm Vera, this business's assistant. I can help with our products, services and questions about the business. What would you like to know?"
-		}
-		return &ChatResult{Response: offTopicMsg, Intent: string(intent), Confidence: confidence, Model: "template"}, nil
-	case ai.IntentEscalate:
-		return &ChatResult{Response: escalateMessage(input.BusinessType), Intent: string(intent), Confidence: confidence, Model: "template"}, nil
-	case ai.IntentSimpleFAQ:
-		// Greetings and very simple FAQs get a warm template without burning
-		// an LLM call + embedding. The agent is overkill for "hi".
-		q := strings.ToLower(strings.TrimSpace(input.Question))
-		if isGreeting(q) {
-			var resp string
-			switch input.BusinessType {
-			case "flp":
-				resp = "Hello! Welcome to Forever Living Products. I can help you with product info, the business opportunity, or anything else about Forever. What would you like to know?"
-			case "codevertex":
-				resp = "Hello! I'm Vera from Codevertex Africa. I can help with our IT services, Digitika Academy courses, or the Power Suite platform. What would you like to know?"
-			case "cafe":
-				resp = "Hello! Welcome! I'm Vera, your cafe assistant. I can help with our menu, upcoming events, table reservations, or anything about your visit. What can I help you with today?"
-			default:
-				resp = "Hello! I'm Vera, this business's assistant. Feel free to ask me about our products, services, or anything else I can help with."
-			}
-			return &ChatResult{Response: resp, Intent: string(intent), Confidence: confidence, Model: "template"}, nil
-		}
 	case ai.IntentTaskExecute:
 		// Content tasks (ad copy, posts, emails) are for signed-in people only. A public visitor
 		// asking for one gets a normal answer below: the widget must not write marketing copy for

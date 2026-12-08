@@ -89,6 +89,9 @@ type ChatInput struct {
 	// visitor (the WhatsApp lead reply goes back to marketflow-api's worker). Never set it on a
 	// route a visitor reads.
 	OwnerReview bool
+	// Continuing marks a conversation the business opened (a lead follow-up on WhatsApp): even
+	// the first reply must not introduce Vera again.
+	Continuing bool
 	// formTurn is set by the pipeline when the reply comes with a prefilled form: such a reply
 	// is written for this visitor's details, so it is neither read from nor written to the caches.
 	formTurn bool

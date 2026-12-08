@@ -35,8 +35,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	}
 
 	intent, confidence, _ := p.classify(ctx, input.Question)
-	q := strings.ToLower(strings.TrimSpace(input.Question))
-	if intent == ai.IntentOffTopic || intent == ai.IntentEscalate || (intent == ai.IntentSimpleFAQ && isGreeting(q)) {
+	if _, ok := templateReply(input, intent); ok {
 		result, err := p.Chat(ctx, input)
 		if err != nil {
 			return nil, nil, err

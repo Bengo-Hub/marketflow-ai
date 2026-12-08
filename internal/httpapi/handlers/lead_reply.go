@@ -35,6 +35,22 @@ type leadReplyRequest struct {
 	// BannedClaims are the claims this business never makes (brand context); an answer that
 	// makes one is not sent and the lead goes to the owner.
 	BannedClaims []string `json:"banned_claims"`
+	// LastSent is the business's latest message to the lead (the follow-up the lead is answering).
+	// It opens the history of a conversation the assistant has not spoken in yet, so a reply like
+	// "is this you?" is read against it.
+	LastSent string `json:"last_sent"`
+}
+
+// leadHistory opens a lead conversation with the follow-up the lead is answering.
+func leadHistory(history []ai.Message, lastSent string) []ai.Message {
+	lastSent = strings.TrimSpace(lastSent)
+	if len(history) > 0 || lastSent == "" {
+		return history
+	}
+	if len(lastSent) > 2000 {
+		lastSent = lastSent[:2000]
+	}
+	return []ai.Message{{Role: "assistant", Content: lastSent}}
 }
 
 // bannedAnswer reports the banned claim an answer makes, or "".
@@ -49,7 +65,9 @@ func bannedAnswer(answer string, claims []string) string {
 func leadChatInput(req leadReplyRequest, tenantID, sid uuid.UUID, history []ai.Message) rag.ChatInput {
 	return rag.ChatInput{
 		TenantID: tenantID, TenantSlug: req.TenantSlug, SessionID: sid, Question: req.Text,
-		History: history, PublicMode: true, BusinessType: req.BusinessType,
+		History: leadHistory(history, req.LastSent), PublicMode: true, BusinessType: req.BusinessType,
+		// The business wrote first (the follow-up), so Vera never opens with an introduction.
+		Continuing: true,
 		// The reply comes back to marketflow-api's worker, so the owner may see the review notes.
 		OwnerReview: true,
 	}
