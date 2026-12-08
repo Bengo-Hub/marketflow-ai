@@ -110,6 +110,14 @@ var FieldSpecs = map[string]FieldSpec{
 		"stock in a comment or message on the business's Facebook or Instagram: thank them in the business's voice, say in one or two short " +
 		"sentences that they can see prices and leave their number at " + profileLink + ", and keep " + profileLink + " exactly as written. " +
 		"Never state a price, a delivery time or a stock level, since the reply goes to every buyer", MaxChars: 500, Link: true},
+	// The business's public answer to a Google review (growth plan Phase 6, marketflow-api seo
+	// reviews), written by Vera. 4 and 5 stars may go out by themselves; 1 to 3 stars wait for a person.
+	"review_reply": {Label: "Reply to a Google review", Ask: "the business's public reply to the Google review in FORM review_text " +
+		"(FORM stars out of 5, FORM reviewer is the first name to greet; a review with no words is a rating only). Two to four short " +
+		"sentences in the business's voice: thank them by first name, answer what they actually said, and for 1 to 3 stars say sorry " +
+		"for what went wrong and invite them to contact the business to put it right. Never argue, never blame the customer, never offer " +
+		"money, a discount or a gift, never ask for a better rating, never mention other customers, never invent facts, no links, " +
+		"no phone numbers, no hashtags", MaxChars: 800},
 }
 
 // audienceForOfferAsk replaces the audience ask when the form names the offering.

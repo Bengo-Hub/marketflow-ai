@@ -4,6 +4,9 @@ package team
 // of both (code "mix", owner 2026-12-03, the default for Kenyan businesses).
 func languageName(code string) string {
 	switch code {
+	case "review":
+		// A review reply answers in the review's own language (growth plan Phase 6).
+		return "the same language the review in FORM review_text is written in (English when it has no words)"
 	case "sw":
 		return "Swahili"
 	case "mix":

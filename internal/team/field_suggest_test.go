@@ -172,3 +172,20 @@ func TestSuggestAudienceForOneOffering(t *testing.T) {
 		t.Fatal("a business-wide audience keeps the general ask")
 	}
 }
+
+// A Google review reply is written in the review's own language, from the review's words and stars.
+func TestSuggestReviewReply(t *testing.T) {
+	var gotSystem, gotUser string
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(system, user string) string {
+		gotSystem, gotUser = system, user
+		return `{"text":"Asante sana Amina, tunafurahi huduma ilikufaa."}`
+	}, nil)
+	out, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "review_reply", Language: "review",
+		Form: map[string]string{"review_text": "Huduma nzuri sana", "stars": "5", "reviewer": "Amina"}})
+	if err != nil || !strings.HasPrefix(out.Text, "Asante") {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if !strings.Contains(gotSystem, "same language the review") || !strings.Contains(gotUser, "FORM review_text: Huduma nzuri sana") {
+		t.Fatalf("SYSTEM %s\nUSER %s", gotSystem, gotUser)
+	}
+}
