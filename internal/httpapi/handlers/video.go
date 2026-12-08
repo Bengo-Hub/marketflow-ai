@@ -345,6 +345,9 @@ type adRequest struct {
 	// Encode is service_config media.encode (tenant over platform); nil keeps the measured
 	// defaults (media/encodeprofile.go).
 	Encode *media.EncodeProfile `json:"encode,omitempty"`
+	// SafeZone is service_config media.safe_zone (tenant over platform): the share of a vertical
+	// video's top, bottom and sides kept clear of words; nil keeps Meta's Reels safe zone.
+	SafeZone *media.SafeZone `json:"safe_zone,omitempty"`
 	// Enhance makes real scenes from the owner's photos and clips in a template ad (media/owner_media.go);
 	// it is dropped when the balance does not cover them (affordableEnhance).
 	Enhance bool `json:"enhance"`

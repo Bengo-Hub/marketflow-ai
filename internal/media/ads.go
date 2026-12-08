@@ -206,6 +206,8 @@ type AdRequest struct {
 	NoIntro bool
 	// Encode is service_config media.encode; nil keeps the defaults (encodeprofile.go).
 	Encode *EncodeProfile
+	// SafeZone is service_config media.safe_zone; nil keeps Meta's Reels safe zone (safe_zone.go).
+	SafeZone *SafeZone
 	// Brand and Place tell the self-review whose ad it is and where the business is (review.go).
 	Brand string
 	Place string
@@ -1250,7 +1252,7 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (res *MediaResult, err er
 		return a.asm.Make(ctx, AssembleRequest{TenantID: req.TenantID, VersionID: req.VersionID, Format: req.Format,
 			Scenes: sc, Words: words, Captions: true, SceneCaptions: sceneCaps, EndCard: &c, LogoURL: req.LogoURL,
 			MusicURL: musicURL, Mix: mix, AINote: adAINote(req), SceneLogo: req.LogoEveryScene, SceneLogoCorner: logoCorner,
-			Style: style, Intro: intro, Encode: req.Encode})
+			Style: style, Intro: intro, Encode: req.Encode, SafeZone: req.SafeZone})
 	}
 	stepStart(ctx, StepAssemble, 0)
 	res, err = assemble()

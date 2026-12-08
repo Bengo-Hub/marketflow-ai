@@ -102,6 +102,9 @@ type AssembleRequest struct {
 	Encode *EncodeProfile
 	// Intro, when set, shows the brand and the ad's theme over the first introSeconds.
 	Intro *IntroCard
+	// SafeZone is service_config media.safe_zone from marketflow-api: the margins of a vertical
+	// video kept clear of words (safe_zone.go). nil keeps Meta's Reels safe zone.
+	SafeZone *SafeZone
 }
 
 // AdStore keeps finished ads (httpware's video-drafts type).
@@ -236,7 +239,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 			if l.Start >= total {
 				break
 			}
-			img, err := ComposeCaption(req.Format, l.Text)
+			img, err := composeCaption(req.Format, l.Text, req.SafeZone)
 			if err != nil {
 				return nil, err
 			}
@@ -270,7 +273,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 			in.Plate = req.EndCard.Plate
 		}
 		introLogo = in.Logo != nil
-		img, err := ComposeIntro(req.Format, in)
+		img, err := composeIntro(req.Format, in, req.SafeZone)
 		if err != nil {
 			return nil, err
 		}
@@ -291,7 +294,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		if l.Start >= total || l.End-l.Start < captionMinSeconds || strings.TrimSpace(l.Text) == "" {
 			continue
 		}
-		img, err := ComposeSceneCaption(req.Format, l.Text)
+		img, err := composeSceneCaption(req.Format, l.Text, req.SafeZone)
 		if err != nil {
 			return nil, err
 		}
@@ -307,7 +310,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 		if card.Logo == nil {
 			card.Logo = logo
 		}
-		img, err := ComposeOverlay(req.Format, card)
+		img, err := composeEndCard(req.Format, card, req.SafeZone)
 		if err != nil {
 			return nil, err
 		}
@@ -346,7 +349,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 	}
 	// The disclosure goes last, so nothing is drawn over it.
 	if note := strings.TrimSpace(req.AINote); note != "" {
-		img, err := ComposeNote(req.Format, note)
+		img, err := composeNote(req.Format, note, req.SafeZone)
 		if err != nil {
 			return nil, err
 		}

@@ -73,6 +73,7 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 	areq.LogoEveryScene = req.LogoEveryScene == nil || *req.LogoEveryScene
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro
 	areq.Encode = req.Encode
+	areq.SafeZone = req.SafeZone
 	areq.Enhance = req.Enhance
 	areq.AudioMode, areq.LogoFallbacks = media.AudioModeOf(req.AudioMode), req.LogoURLs
 	// A music-only ad has no narrator: its scenes are shaped once here, so the plan, the words

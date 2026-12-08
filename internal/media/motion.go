@@ -203,22 +203,28 @@ type IntroCard struct {
 const (
 	introSeconds = 1.8
 	// introBottom is the lower edge of the intro and of the scene captions: above the spoken
-	// captions (which end at captionBottomY) and below a presenter's face.
+	// captions (which end at captionBottomY) and below a presenter's face. A vertical video
+	// takes it from its safe zone instead (layoutFor).
 	introBottom = 0.615
 )
 
 // ComposeIntro draws the intro: the brand as a small chip in its accent colour and the theme in
 // bold white under it, in the lower part of the frame, at most two lines of theme.
 func ComposeIntro(format string, in IntroCard) (*image.RGBA, error) {
-	size, ok := Formats[format]
-	if !ok {
-		return nil, fmt.Errorf("media: unknown format %q", format)
+	return composeIntro(format, in, nil)
+}
+
+// composeIntro is ComposeIntro under the safe zone z (nil: the default).
+func composeIntro(format string, in IntroCard, z *SafeZone) (*image.RGBA, error) {
+	lay, err := layoutFor(format, z)
+	if err != nil {
+		return nil, err
 	}
 	bold, _, err := fonts()
 	if err != nil {
 		return nil, fmt.Errorf("media: fonts: %w", err)
 	}
-	W, H := size.X, size.Y
+	W, H := lay.W, lay.H
 	canvas := image.NewRGBA(image.Rect(0, 0, W, H))
 	brand, theme := strings.TrimSpace(in.Brand), strings.TrimSpace(in.Theme)
 	logo := analyseLogo(in.Logo)
@@ -226,7 +232,7 @@ func ComposeIntro(format string, in IntroCard) (*image.RGBA, error) {
 		return canvas, nil
 	}
 	unit := float64(layoutUnit(W, H))
-	maxW := int(float64(W) * safeBandWidth)
+	maxW := lay.MaxW
 	themeSize := math.Max(unit/17, 22)
 	var lines []string
 	var tf font.Face
@@ -263,9 +269,9 @@ func ComposeIntro(format string, in IntroCard) (*image.RGBA, error) {
 		}
 	}
 	blockH := logoH + chipH + gap + lineH*len(lines)
-	top := int(float64(H)*introBottom) - blockH
-	if minTop := int(float64(H) * safeBandTop); top < minTop {
-		top = minTop
+	top := lay.SceneBottom - blockH
+	if top < lay.Safe.Min.Y {
+		top = lay.Safe.Min.Y
 	}
 	if logoH > 0 {
 		pad := max(logoSize.X, logoSize.Y) / 9

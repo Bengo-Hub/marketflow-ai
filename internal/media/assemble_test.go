@@ -61,23 +61,27 @@ func TestCaptionLines(t *testing.T) {
 }
 
 // Captions are white on a dark box (spoken and scene captions, at the left) or with a black
-// outline (intro and AI note), at most two lines, inside the 9:16 safe band and low
-// in it (J7: never over a presenter's face): spoken words end at 72% of the height, a scene
-// caption sits just above them in the lower third, and neither reaches above 45%.
+// outline (intro and AI note), at most two lines, inside Meta's 9:16 safe zone and low in it
+// (J7: never over a presenter's face): the AI note at the zone's bottom, the spoken words just
+// above it, the scene captions and the intro above those, none of them above 40%.
 func TestCaptionsStayInTheSafeBand(t *testing.T) {
 	intro := func(format, text string) (*image.RGBA, error) {
 		return ComposeIntro(format, IntroCard{Brand: "Amani Shea", Theme: text})
+	}
+	lay, err := layoutFor("1080x1920", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, c := range []struct {
 		name   string
 		draw   func(string, string) (*image.RGBA, error)
 		y0, y1 int
 	}{
-		{"spoken", ComposeCaption, 1920 * 55 / 100, 1920 * 72 / 100},
-		{"scene", ComposeSceneCaption, 1920 * 45 / 100, 1920 * 615 / 1000},
-		{"intro", intro, 1920 * 45 / 100, 1920 * 615 / 1000},
-		// The AI note sits under the spoken words and above the safe band's bottom (81.25%).
-		{"ai note", ComposeNote, 1920 * 765 / 1000, 1920*8125/10000 - 20},
+		{"spoken", ComposeCaption, lay.SceneBottom, lay.CaptionBottom},
+		{"scene", ComposeSceneCaption, 1920 * 40 / 100, lay.SceneBottom},
+		{"intro", intro, 1920 * 40 / 100, lay.SceneBottom},
+		// The note is one short line (aiNote), the longest being the Swahili one.
+		{"ai note", func(f, _ string) (*image.RGBA, error) { return ComposeNote(f, aiNote(AdPresenter, "sw")) }, lay.CaptionBottom, lay.Safe.Max.Y - 20},
 	} {
 		img, err := c.draw("1080x1920", "Order shea butter today and get free delivery across Kisumu town")
 		if err != nil {

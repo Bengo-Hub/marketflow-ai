@@ -5,7 +5,6 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"math"
 	"strings"
 
 	"golang.org/x/image/font"
@@ -83,6 +82,8 @@ func CaptionLines(words []WordTiming) []CaptionLine {
 // spoken words end at 72% of the height (TikTok's own captions and buttons take the bottom sixth,
 // Reels ads ask for about a third, so 28% stays clear), and a scene's on-screen caption sits just
 // above them in the lower third (introBottom), where the intro also goes.
+// Owner 2026-12-08: a 9:16 video now follows Meta's Reels safe zone instead (safe_zone.go); these
+// fractions stay the layout of square and landscape videos.
 const (
 	safeBandWidth  = 2.0 / 3
 	safeBandTop    = 0.1875
@@ -99,7 +100,16 @@ const (
 // captions (owner, 2026-12-05): centred outlined words read as a title over the picture, and the
 // box keeps them readable over any scene.
 func ComposeCaption(format, text string) (*image.RGBA, error) {
-	return composeTextStyled(format, text, captionBottomY, false, captionDivisor, captionBoxStyle)
+	return composeCaption(format, text, nil)
+}
+
+// composeCaption is ComposeCaption under the safe zone z (nil: the default).
+func composeCaption(format, text string, z *SafeZone) (*image.RGBA, error) {
+	lay, err := layoutFor(format, z)
+	if err != nil {
+		return nil, err
+	}
+	return composeTextStyled(lay, text, lay.CaptionBottom, false, captionDivisor, captionBoxStyle)
 }
 
 // textStyle is how a text overlay is laid out: centred with an outline, or left with a box.
@@ -120,43 +130,54 @@ const captionBoxAlpha = 0xBF
 // style, a little smaller, in the lower third just above the spoken words, so it covers neither
 // them nor a presenter's face.
 func ComposeSceneCaption(format, text string) (*image.RGBA, error) {
-	return composeTextStyled(format, text, introBottom, false, sceneCaptionDivisor, captionBoxStyle)
+	return composeSceneCaption(format, text, nil)
 }
 
-// noteTop places the AI disclosure between the spoken captions (which end at captionBottomY) and
-// the bottom of the safe band, so it stays readable without covering anything.
+// composeSceneCaption is ComposeSceneCaption under the safe zone z (nil: the default).
+func composeSceneCaption(format, text string, z *SafeZone) (*image.RGBA, error) {
+	lay, err := layoutFor(format, z)
+	if err != nil {
+		return nil, err
+	}
+	return composeTextStyled(lay, text, lay.SceneBottom, false, sceneCaptionDivisor, captionBoxStyle)
+}
+
+// noteTop places the AI disclosure of a square or landscape video between the spoken captions
+// (which end at captionBottomY) and the bottom of the safe band, so it stays readable without
+// covering anything. A vertical video has it at the bottom of its safe zone (layoutFor).
 const noteTop = 0.765
 
 // ComposeNote draws the AI disclosure: one short line, smaller than a caption, in the same white
 // outlined style so it reads on any background.
 func ComposeNote(format, text string) (*image.RGBA, error) {
-	return composeText(format, text, noteTop, true, 40)
+	return composeNote(format, text, nil)
 }
 
-// composeText draws text at width/divisor points, shrinking to fit two lines in the safe band.
-func composeText(format, text string, y float64, fromTop bool, divisor float64) (*image.RGBA, error) {
-	return composeTextStyled(format, text, y, fromTop, divisor, centredOutline)
-}
-
-// composeTextStyled is composeText in a given style.
-func composeTextStyled(format, text string, y float64, fromTop bool, divisor float64, st textStyle) (*image.RGBA, error) {
-	size, ok := Formats[format]
-	if !ok {
-		return nil, fmt.Errorf("media: unknown format %q", format)
+// composeNote is ComposeNote under the safe zone z (nil: the default).
+func composeNote(format, text string, z *SafeZone) (*image.RGBA, error) {
+	lay, err := layoutFor(format, z)
+	if err != nil {
+		return nil, err
 	}
+	return composeTextStyled(lay, text, lay.NoteY, lay.NoteFromTop, noteDivisor, centredOutline)
+}
+
+// composeTextStyled draws text at width/divisor points, shrinking to fit two lines in the layout's
+// width, with its block ending at y (or starting there when fromTop), never above the safe top.
+func composeTextStyled(lay textLayout, text string, y int, fromTop bool, divisor float64, st textStyle) (*image.RGBA, error) {
 	bold, _, err := fonts()
 	if err != nil {
 		return nil, fmt.Errorf("media: fonts: %w", err)
 	}
-	W, H := size.X, size.Y
+	W, H := lay.W, lay.H
 	canvas := image.NewRGBA(image.Rect(0, 0, W, H))
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return canvas, nil
 	}
-	maxW := int(float64(W) * safeBandWidth)
+	maxW := lay.MaxW
 	// The floor keeps small text readable on narrow formats and above the loop's lower bound.
-	fontSize := math.Max(float64(layoutUnit(W, H))/divisor, 22)
+	fontSize := textFont(W, H, divisor)
 	var lines []string
 	var fc font.Face
 	for ; fontSize >= 20; fontSize *= 0.92 {
@@ -172,12 +193,14 @@ func composeTextStyled(format, text string, y float64, fromTop bool, divisor flo
 	}
 	lineH := int(fontSize * 1.2)
 	blockH := lineH * len(lines)
-	top := int(float64(H)*y) - blockH
+	// A block that ends at y leaves room under its last line for descenders and the outline ring,
+	// so nothing is drawn past y (a safe zone's edge).
+	top := y - blockH - int(fontSize*0.1) - 2
 	if fromTop {
-		top = int(float64(H) * y)
+		top = y
 	}
-	if minTop := int(float64(H) * safeBandTop); top < minTop {
-		top = minTop
+	if top < lay.Safe.Min.Y {
+		top = lay.Safe.Min.Y
 	}
 	outline := max(2, int(fontSize*0.09))
 	black := image.NewUniform(color.Black)
