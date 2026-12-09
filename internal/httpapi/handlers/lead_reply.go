@@ -39,6 +39,44 @@ type leadReplyRequest struct {
 	// It opens the history of a conversation the assistant has not spoken in yet, so a reply like
 	// "is this you?" is read against it.
 	LastSent string `json:"last_sent"`
+
+	// The sales context (Vera campaign-aware brief, 9 December 2026): who the lead is, the ad they
+	// answered, and where this reply sits in the capped conversation. All optional; without a
+	// campaign Vera still sells from the knowledge base.
+	LeadName    string        `json:"lead_name"`
+	Channel     string        `json:"channel"`
+	Source      string        `json:"source"`
+	Campaign    *leadCampaign `json:"campaign"`
+	ReplyNumber int           `json:"reply_number"`
+	ReplyCap    int           `json:"reply_cap"`
+	Closing     bool          `json:"closing"`
+	SentLinks   []string      `json:"sent_links"`
+}
+
+// leadCampaign is the ad the lead answered.
+type leadCampaign struct {
+	Name   string `json:"name"`
+	AdText string `json:"ad_text"`
+	Link   string `json:"link"`
+}
+
+// salesContext is the campaign brief for one lead reply.
+func salesContext(req leadReplyRequest) *rag.SalesContext {
+	s := &rag.SalesContext{
+		Channel: req.Channel, LeadName: req.LeadName, Source: req.Source,
+		Reply: req.ReplyNumber, Cap: req.ReplyCap, Closing: req.Closing,
+	}
+	if s.Channel == "" {
+		s.Channel = "whatsapp"
+	}
+	if req.Campaign != nil {
+		s.CampaignName, s.AdText, s.OfferLink = req.Campaign.Name, req.Campaign.AdText, req.Campaign.Link
+	}
+	if len(req.SentLinks) > 20 {
+		req.SentLinks = req.SentLinks[:20]
+	}
+	s.SentLinks = req.SentLinks
+	return s
 }
 
 // leadHistory opens a lead conversation with the follow-up the lead is answering.
@@ -68,6 +106,7 @@ func leadChatInput(req leadReplyRequest, tenantID, sid uuid.UUID, history []ai.M
 		History: leadHistory(history, req.LastSent), PublicMode: true, BusinessType: req.BusinessType,
 		// The business wrote first (the follow-up), so Vera never opens with an introduction.
 		Continuing: true,
+		Sales:      salesContext(req),
 		// The reply comes back to marketflow-api's worker, so the owner may see the review notes.
 		OwnerReview: true,
 	}
@@ -203,5 +242,10 @@ func (h *ChatHandler) LeadReply(w http.ResponseWriter, r *http.Request) {
 			ai.Message{Role: "user", Content: req.Text}, ai.Message{Role: "assistant", Content: rag.HistoryText(result)},
 			sessions.AnswerMeta{Route: rag.RouteOf(result.Model), Intent: result.Intent})
 	}
-	writeJSON(w, http.StatusOK, LeadReplyResponse{Reply: result.Response, ReviewNotes: result.ReviewNotes})
+	reply := result.Response
+	if rag.IsChatChannel(salesContext(req).Channel) {
+		// WhatsApp and Messenger show markdown as raw asterisks (9 December 2026, **KES 22,000**).
+		reply = rag.PlainChat(reply)
+	}
+	writeJSON(w, http.StatusOK, LeadReplyResponse{Reply: reply, ReviewNotes: result.ReviewNotes})
 }

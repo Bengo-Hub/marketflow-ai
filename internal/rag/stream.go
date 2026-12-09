@@ -44,7 +44,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	}
 
 	input.formTurn = IntegrationForm(input.BusinessType, intent, input.Question) != nil
-	skipCache := len(input.History) > 0 || input.formTurn
+	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, audienceOf(input), input.Question); ok {
 			return staticStream(p.applyFilter(resp, input.BusinessType)),

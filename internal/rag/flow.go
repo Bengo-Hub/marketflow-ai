@@ -63,7 +63,8 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// A message that already asks for an integration skips the caches before classifying;
 	// the integration intent found by the classifier is checked again below.
 	input.formTurn = IntegrationForm(input.BusinessType, "", input.Question) != nil
-	skipCache := len(input.History) > 0 || input.formTurn
+	// A sales reply is written for this lead and campaign: never read from or written to a cache.
+	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, audienceOf(input), input.Question); ok {
 			p.logger.Debug("L1 exact cache hit", zap.Duration("latency", time.Since(started)))
@@ -150,8 +151,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// Action and live-data intents still go to the agent: a stored text cannot
 	// book a meeting or read today's orders.
 	// The ratings can switch the direct route off for a question kind (retrieval_stats.go).
+	// A sales reply needs the model with the campaign brief, never a stored knowledge base answer.
 	if intent != ai.IntentTaskExecute && intent != ai.IntentDataQuery && intent != ai.IntentRecruitment && !input.formTurn &&
-		p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
+		input.Sales == nil && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
 			answer = withHelpLink(answer, contextChunks) // cite the help article (C4)
 			return &ChatResult{
@@ -211,7 +213,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	if useAgent {
-		sys := p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent))
+		sys := p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent)) + salesBrief(input.Sales)
 		agentInput := agent.Input{
 			TenantID:     input.TenantID,
 			SystemPrompt: sys,
@@ -258,7 +260,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks))
+	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + salesBrief(input.Sales)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// Provider fallback, breakers and metering live in the model router. When

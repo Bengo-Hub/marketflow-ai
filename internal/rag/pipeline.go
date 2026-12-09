@@ -92,6 +92,8 @@ type ChatInput struct {
 	// Continuing marks a conversation the business opened (a lead follow-up on WhatsApp): even
 	// the first reply must not introduce Vera again.
 	Continuing bool
+	// Sales makes the answer a campaign-aware sales reply (sales.go); set by the lead-reply route.
+	Sales *SalesContext
 	// formTurn is set by the pipeline when the reply comes with a prefilled form: such a reply
 	// is written for this visitor's details, so it is neither read from nor written to the caches.
 	formTurn bool

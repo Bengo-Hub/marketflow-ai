@@ -185,8 +185,18 @@ func isGreeting(q string) bool {
 func isClosing(q string) bool {
 	switch trimTurn(q) {
 	case "thanks", "thank you", "thank u", "thanks a lot", "ok thanks", "okay thanks", "ok thank you",
-		"bye", "goodbye", "good bye", "bye bye", "ok bye", "okay bye", "see you", "later",
-		"ok", "okay", "k", "alright", "noted", "cool", "great", "sawa", "asante":
+		"bye", "goodbye", "good bye", "bye bye", "ok bye", "okay bye", "see you", "later", "asante":
+		return true
+	}
+	return isAck(q)
+}
+
+// isAck reports a bare acknowledgement such as "ok". In a running conversation it usually means
+// "go on", not goodbye (9 December 2026: a lead's "Ok" after the ad template got a sign-off and
+// used up one of her three replies).
+func isAck(q string) bool {
+	switch trimTurn(q) {
+	case "ok", "okay", "k", "alright", "noted", "cool", "great", "sawa", "fine", "sure":
 		return true
 	}
 	return false
@@ -211,6 +221,14 @@ func closingReply(q string) string {
 func templateReply(input ChatInput, intent ai.Intent) (string, bool) {
 	ongoing := len(input.History) > 0 || input.Continuing
 	q := strings.ToLower(strings.TrimSpace(input.Question))
+	// A lead who replies to the business's own message is answered by the model with the
+	// campaign brief: a greeting there is the start of a sale, and an "ok" means carry on.
+	if input.Sales != nil && !isClosing(q) {
+		return "", false
+	}
+	if isAck(q) && (ongoing || input.Sales != nil) {
+		return "", false
+	}
 	if isClosing(q) {
 		return closingReply(q), true
 	}
