@@ -146,7 +146,7 @@ func FallbackReply(businessType string) string {
 // turn (session-specific), or when cacheable is false: an agent answer that read tools or outside
 // text is never reused for someone else.
 func (p *Pipeline) filterAndCache(ctx context.Context, input ChatInput, raw string, emb []float32, cacheable bool) string {
-	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil {
+	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" {
 		aud := audienceOf(input)
 		p.cache.setExact(ctx, input.TenantID, aud, input.Question, raw)
 		p.cache.setSemantic(ctx, input.TenantID, aud, input.Question, emb, raw)

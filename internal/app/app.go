@@ -34,6 +34,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/media"
 	mw "github.com/bengobox/marketflow-ai/internal/middleware"
 	"github.com/bengobox/marketflow-ai/internal/osrun"
+	"github.com/bengobox/marketflow-ai/internal/ownerverify"
 	"github.com/bengobox/marketflow-ai/internal/promptopt"
 	"github.com/bengobox/marketflow-ai/internal/providers"
 	"github.com/bengobox/marketflow-ai/internal/rag"
@@ -634,6 +635,12 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	publicForms.WithWidgetExtras(handlers.NewWidgetExtras(sharedcache.New(redisClient, logger), cfg.AI.AuthAPIURL, &http.Client{Timeout: 3 * time.Second}))
 	// The widget's support form: technical problems to Codevertex, business questions to the
 	// business's own team, gated on its plan (internal/support, owner 2026-11-28).
+	// Account owners of a tenant's own product (Hadia) prove their phone or email in the chat,
+	// then Vera answers about their own account (plan A5/C3). Per tenant: customer_verify rows.
+	ownerVerify := &ownerverify.Client{Settings: resolver.ResolveRaw, DefaultKey: cfg.App.InternalServiceKey,
+		HTTP: &http.Client{Timeout: 10 * time.Second}}
+	chatHandler.WithOwnerVerify(ownerVerify)
+	ownerVerifyHandler := handlers.NewOwnerVerifyHandler(ownerVerify, logger)
 	supportRouter, supportCodes := newSupportRouter(cfg, resolver, redisClient, decider, logger)
 	publicSupport := handlers.NewPublicSupportHandler(publicForms, supportRouter, supportCodes, sessionService.ResolveTenantID, logger)
 	crmAIHandler := handlers.NewCRMAIHandler(standardLLM, string(llm.Standard), cfg.AI.MarketFlowAPIURL, cfg.App.InternalServiceKey, logger)
@@ -707,6 +714,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// Support form with routing: platform ticket, tenant ticket or staff notice.
 		r.Post("/support", publicSupport.Submit)
 		r.Post("/leads", publicForms.Lead)
+		// Owner check for a tenant's own product (Hadia): the product sends the code and keeps
+		// its own per-number budgets; these routes sit under the per-IP and per-tenant limits.
+		r.Post("/owner-verify/start", ownerVerifyHandler.Start)
+		r.Post("/owner-verify/check", ownerVerifyHandler.Check)
 		// Clear chat and delete a message; the session id is the credential, as for history.
 		r.Delete("/chat/sessions/{id}", chatHandler.ClearSession)
 		r.Delete("/chat/sessions/{id}/turns/{n}", chatHandler.DeleteTurn)

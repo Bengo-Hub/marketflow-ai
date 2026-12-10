@@ -44,7 +44,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	}
 
 	input.formTurn = IntegrationForm(input.BusinessType, intent, input.Question) != nil
-	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil
+	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != ""
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, audienceOf(input), input.Question); ok {
 			return staticStream(p.applyFilter(resp, input.BusinessType)),
@@ -68,14 +68,14 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 		}
 	}
 	// The ratings can switch the direct route off for a question kind (retrieval_stats.go).
-	if !input.formTurn && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
+	if !input.formTurn && input.Owner == "" && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
 			return staticStream(p.applyFilter(answer, input.BusinessType)),
 				&ChatResult{Intent: string(intent), Confidence: confidence, Sources: 1, Model: ModelKnowledgeBase}, nil
 		}
 	}
 
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks))
+	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + ownerBrief(input.Owner)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// The router opens the stream on the first healthy target of the class. No

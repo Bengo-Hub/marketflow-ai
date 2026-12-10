@@ -79,7 +79,7 @@ type Config struct {
 // ChatInput represents a user chat message.
 type ChatInput struct {
 	TenantID     uuid.UUID
-	TenantSlug   string       // original slug from X-Tenant-ID (may differ from UUID)
+	TenantSlug   string // original slug from X-Tenant-ID (may differ from UUID)
 	SessionID    uuid.UUID
 	Question     string
 	History      []ai.Message // previous messages in this session
@@ -94,6 +94,9 @@ type ChatInput struct {
 	Continuing bool
 	// Sales makes the answer a campaign-aware sales reply (sales.go); set by the lead-reply route.
 	Sales *SalesContext
+	// Owner is the verified account owner's own summary from the tenant's product (ownerverify,
+	// plan A5/C3). A reply with it is for this owner only: never read from or written to a cache.
+	Owner string
 	// formTurn is set by the pipeline when the reply comes with a prefilled form: such a reply
 	// is written for this visitor's details, so it is neither read from nor written to the caches.
 	formTurn bool

@@ -19,6 +19,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
 	"github.com/bengobox/marketflow-ai/internal/llm"
+	"github.com/bengobox/marketflow-ai/internal/ownerverify"
 	"github.com/bengobox/marketflow-ai/internal/rag"
 	"github.com/bengobox/marketflow-ai/internal/sessions"
 	"github.com/google/uuid"
@@ -47,6 +48,36 @@ type ChatHandler struct {
 	tenantType func(ctx context.Context, tenantID uuid.UUID) (string, bool)
 	// prices is the registry a paid turn is priced from (WithPrices); nil uses the defaults.
 	prices PriceSource
+	// owners reads a verified owner's summary for an owner_token (WithOwnerVerify); nil ignores it.
+	owners *ownerverify.Client
+}
+
+// WithOwnerVerify lets a public chat turn carry a verified owner's token (plan A5/C3).
+func (h *ChatHandler) WithOwnerVerify(c *ownerverify.Client) *ChatHandler {
+	h.owners = c
+	return h
+}
+
+// ownerContext is the verified owner's summary for this turn, "" when there is no token, the
+// tenant has no owner verification, or the token no longer holds (the chat then goes on as for
+// any visitor).
+func (h *ChatHandler) ownerContext(r *http.Request, token string) string {
+	token = strings.TrimSpace(token)
+	if h.owners == nil || token == "" || len(token) > 512 {
+		return ""
+	}
+	slug := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Tenant-ID")))
+	if !widgetSlugRe.MatchString(slug) {
+		return ""
+	}
+	s, err := h.owners.Context(r.Context(), slug, token)
+	if err != nil {
+		if !errors.Is(err, ownerverify.ErrRefused) && !errors.Is(err, ownerverify.ErrOff) {
+			h.logger.Warn("owner context unavailable", zap.String("tenant", slug), zap.Error(err))
+		}
+		return ""
+	}
+	return strings.TrimSpace(s.Text)
 }
 
 // WithTenantType makes the tenant's own business type pick the chat's compliance rules
@@ -237,6 +268,8 @@ type chatRequest struct {
 	// Attribution is the visit's utm_* tags and ad click ids (the public widget); a meeting the
 	// assistant books keeps them (tools.WithAttribution).
 	Attribution map[string]string `json:"attribution,omitempty"`
+	// OwnerToken is the token the widget got from /public/owner-verify/check (plan A5/C3).
+	OwnerToken string `json:"owner_token,omitempty"`
 }
 
 // Chat handles POST /api/v1/chat
@@ -328,6 +361,9 @@ func (h *ChatHandler) Chat(w http.ResponseWriter, r *http.Request) {
 		History:      history,
 		BusinessType: businessType,
 		PublicMode:   isPublic,
+	}
+	if isPublic {
+		input.Owner = h.ownerContext(r, req.OwnerToken)
 	}
 
 	chargeKey, ok := h.chargeMessage(w, r, tenantID, persist)
