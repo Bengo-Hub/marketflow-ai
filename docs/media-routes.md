@@ -66,6 +66,16 @@ The owner first asked for a setting to prefer fal for premade voices. On 28 Nove
 - An SVG logo is drawn to a PNG with `rsvg-convert`, which the Docker image installs because Alpine's ffmpeg has no SVG decoder. This covers videos, posters and end cards (`internal/media/svg_logo.go`).
 - A platform library item that two renders need at the same time is made once. The second waits up to 45 seconds for a sound or 4 minutes for a clip, then makes its own (`internal/media/library_fill.go`).
 
+### Seedance 2.5 on fal, and Boreal gone (2026-12-11)
+
+The new-models notice listed fal's `bytedance/seedance-2.5/reference-to-video` and `bytedance/seedance-2.5/image-to-video`, and ElevenLabs' `eleven_voice_changer_v2`. What I found and did:
+
+- fal prices Seedance 2.5 at USD 0.0214 per 1,000 tokens, about USD 0.46/s at 720p, the same as we pay Higgsfield for the premium presenter. It is no cheaper, so it became a backup: `fal/seedance-2.5-720p` runs after Higgsfield's Seedance 2.5 and before Aurora on the premium presenter, with the same input except that fal takes the duration as a string, and the same 4 s minimum.
+- Seedance 2.5 Flash costs USD 0.014 per 1,000 tokens, about USD 0.30/s at 720p, the same as Seedance 2.0, our premium motion route. A 4 s, 480p trial on a photo of our network rack (USD 0.55) pushed in smoothly with no warping and kept the rack and cables true to the photo. Switching premium motion to it needs a 720p comparison with 2.0 on the same scene, about USD 2.40, which is above the USD 1 I allowed for this test, so it waits for my go ahead.
+- Seedance 2.5 on fal refuses an image that may show a real person ("likenesses of real people", partner validation). A photo of our students was refused before any charge. A consented brand-face presenter would be refused the same way, so that case falls through to the next route.
+- `creatify/boreal` is gone from fal: it is missing from fal's model search and price list, and a request answers 404 "Application boreal not found" while Fabric answers a free validation error. The code default moved to VEED Fabric on 2026-12-05, so nothing changed in production.
+- Nothing in MarketFlow changes a recorded voice, so `eleven_voice_changer_v2` has no job to replace.
+
 ## Upgrades
 
 When the owner presses Sync models on the fal.ai or ElevenLabs card, marketflow-api moves a tier to a newer version of the same family and variant (for example `eleven_v4` to `eleven_v5`, or `elevenlabs/tts/eleven-v4-turbo` to `eleven-v5-turbo`), keeps the replaced id for revert and tells the platform admins on Slack and by email. A different family, another variant or a preview build stays a recommendation. The rules are in marketflow-api `internal/platform/modelcatalog/autopick.go`.

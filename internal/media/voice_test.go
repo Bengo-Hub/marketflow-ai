@@ -375,3 +375,25 @@ func TestPresenterShapesAndFallback(t *testing.T) {
 		t.Fatal("a non-http image must be refused")
 	}
 }
+
+// With no Higgsfield key, a premium presenter scene runs Seedance 2.5 on fal: the same input as
+// Higgsfield's except the duration, which fal takes as a string, and the 4 s minimum still billed.
+func TestPresenterPremiumFalSeedanceBackup(t *testing.T) {
+	f := newFakeProviders(t)
+	req := PresenterRequest{TenantID: uuid.New(), VersionID: "v1", ImageURL: "https://cdn.example/avatar.png",
+		AudioURL: "https://cdn.example/voice.mp3", Seconds: 3, Tier: TierPremium}
+	res, err := NewPresenters(keysFor("fal"), nil).Make(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := f.inputs["bytedance/seedance-2.5/reference-to-video"]
+	if res.Route != "fal/seedance-2.5-720p" || in["duration"] != "4" || in["resolution"] != "720p" || in["generate_audio"] != false {
+		t.Fatalf("fal seedance: %+v %v", res, in)
+	}
+	if res.CostUSD < 1.84 || res.CostUSD > 1.85 {
+		t.Fatalf("a 3 s scene is billed as 4 s: %v", res.CostUSD)
+	}
+	if order := NewRouter(PresenterRoutes).Order(CapPresenter, TierPremium, nil); len(order) < 2 || order[0].Key != "higgsfield/seedance-2.5-720p" || order[1].Key != "fal/seedance-2.5-720p" {
+		t.Fatalf("Higgsfield stays first and fal backs it up: %v", order)
+	}
+}

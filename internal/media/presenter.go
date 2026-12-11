@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,6 +36,10 @@ var PresenterRoutes = []Route{
 	{Key: "fal/veed-fabric", Provider: "fal", Capability: CapPresenter, PriceUSD: 0.15, PerSecond: true, Quality: 4, PAYG: true, Timeout: 10 * time.Minute, MaxTier: TierStandard},
 	{Key: "higgsfield/seedance-2.5-480p", Provider: "higgsfield", Capability: CapPresenter, PriceUSD: 0.2056, PerSecond: true, MaxSeconds: seedanceMaxSeconds, Quality: 4, PAYG: true, Timeout: 10 * time.Minute},
 	{Key: "higgsfield/seedance-2.5-720p", Provider: "higgsfield", Capability: CapPresenter, PriceUSD: 0.4622, PerSecond: true, MaxSeconds: seedanceMaxSeconds, Quality: 4.8, PAYG: true, Timeout: 10 * time.Minute, MinTier: TierPremium},
+	// The same Seedance 2.5 on fal, at the same price (USD 0.0214 per 1,000 tokens, 21,600 tokens a
+	// second at 720p, fal pricing API 2026-12-11): the premium presenter's backup when Higgsfield
+	// is down or out of credit, after it and before Aurora.
+	{Key: "fal/seedance-2.5-720p", Provider: "fal", Capability: CapPresenter, PriceUSD: 0.4622, PerSecond: true, MaxSeconds: seedanceMaxSeconds, Quality: 4.7, PAYG: true, Timeout: 10 * time.Minute, MinTier: TierPremium},
 	{Key: "fal/creatify-aurora-480p", Provider: "fal", Capability: CapPresenter, PriceUSD: 0.07, PerSecond: true, Quality: 3.5, PAYG: true, Timeout: 10 * time.Minute, Fallback: true},
 	{Key: "fal/creatify-aurora-720p", Provider: "fal", Capability: CapPresenter, PriceUSD: 0.14, PerSecond: true, Quality: 4.2, PAYG: true, Timeout: 10 * time.Minute, MinTier: TierPremium, Fallback: true},
 }
@@ -157,7 +162,7 @@ func (p *Presenters) Quote(ctx context.Context, tier string, seconds float64) (u
 // presenterCost is what a scene costs on a route: whole seconds, and never below
 // Seedance's 4 s minimum on its routes.
 func presenterCost(rt Route, seconds float64) float64 {
-	if rt.Provider == "higgsfield" && seconds < seedanceMinSeconds {
+	if strings.Contains(rt.Key, "seedance") && seconds < seedanceMinSeconds {
 		seconds = seedanceMinSeconds
 	}
 	return rt.Cost(seconds)
@@ -199,6 +204,14 @@ func (p *Presenters) run(ctx context.Context, rt Route, req PresenterRequest) (s
 			"image_urls": []string{req.ImageURL}, "audio_urls": []string{req.AudioURL},
 			"prompt": presenterPrompt(req.Prompt), "duration": seedanceDuration(req.Seconds),
 			"resolution": res, "generate_audio": false,
+		}
+	case "fal/seedance-2.5-720p":
+		// fal takes the duration as a string ("4" to "30").
+		job = falJob(key, "bytedance/seedance-2.5/reference-to-video")
+		input = map[string]any{
+			"image_urls": []string{req.ImageURL}, "audio_urls": []string{req.AudioURL},
+			"prompt": presenterPrompt(req.Prompt), "duration": strconv.Itoa(seedanceDuration(req.Seconds)),
+			"resolution": "720p", "generate_audio": false,
 		}
 	default:
 		return "", fmt.Errorf("media: no builder for route %s", rt.Key)
@@ -257,7 +270,7 @@ func presenterPromptFor(route, visual string) (prompt, negative string) {
 	switch route {
 	case "fal/creatify-boreal":
 		return borealPrompt(visual), presenterNegativePrompt
-	case "higgsfield/seedance-2.5-480p", "higgsfield/seedance-2.5-720p":
+	case "higgsfield/seedance-2.5-480p", "higgsfield/seedance-2.5-720p", "fal/seedance-2.5-720p":
 		return presenterPrompt(visual), ""
 	}
 	// Fabric and Aurora take no prompt: the image and the voice drive them.
