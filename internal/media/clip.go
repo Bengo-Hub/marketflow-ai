@@ -45,6 +45,11 @@ var ClipRoutes = []Route{
 	{Key: "fal/kling-v3-pro", Provider: "fal", Capability: CapImageToVideo, PriceUSD: 0.14, PerSecond: true, Quality: 4, PAYG: true, Timeout: 6 * time.Minute, Fallback: true, NegativePrompt: true},
 	// Token metered: 1280x720 x 24 fps / 1024 tokens a second at USD 0.014 per 1,000, about USD 0.30/s.
 	{Key: "higgsfield/seedance-2.0", Provider: "higgsfield", Capability: CapImageToVideo, PriceUSD: 0.3024, PerSecond: true, Quality: 5, PAYG: true, Timeout: 8 * time.Minute, MinTier: TierPremium},
+	// Seedance 2.5 Flash on fal, the premium motion poster default since 2026-12-11: the same
+	// USD 0.014 per 1,000 tokens as Seedance 2.0 (about USD 0.30/s at 720p), and in a side by side
+	// on one photo it kept the scene truer than 2.0. It refuses photos that may show real people,
+	// so Seedance 2.0 stays the next route.
+	{Key: "fal/seedance-2.5-flash", Provider: "fal", Capability: CapImageToVideo, PriceUSD: 0.3024, PerSecond: true, Quality: 4.9, PAYG: true, Timeout: 8 * time.Minute, MinTier: TierPremium},
 }
 
 // Clip limits.
@@ -283,6 +288,10 @@ func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
 		return "kling-video/v3.0/std/image-to-video", map[string]any{"image_url": req.SceneURL, "prompt": prompt, "duration": req.Seconds, "sound": "off"}, nil
 	case "higgsfield/seedance-2.0":
 		return "bytedance/seedance-2.0/image-to-video", map[string]any{"image_url": req.SceneURL, "prompt": prompt, "duration": req.Seconds, "resolution": "720p", "generate_audio": false}, nil
+	case "fal/seedance-2.5-flash":
+		// fal takes the duration as a string, from "4".
+		return "bytedance/seedance-2.5/flash/image-to-video", map[string]any{"image_url": req.SceneURL, "prompt": prompt,
+			"duration": strconv.Itoa(max(req.Seconds, MinClipSeconds)), "resolution": "720p", "generate_audio": false}, nil
 	case "fal/grok-imagine-video":
 		return "xai/grok-imagine-video/image-to-video", map[string]any{"image_url": req.SceneURL, "prompt": prompt, "duration": req.Seconds, "resolution": "720p"}, nil
 	case "fal/kling-v3-pro":

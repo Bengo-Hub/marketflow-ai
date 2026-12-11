@@ -105,6 +105,19 @@ func TestClipInputsForNewRoutes(t *testing.T) {
 	if c := byKey["higgsfield/seedance-2.0"].Cost(5); c < 1.51 || c > 1.52 {
 		t.Fatalf("seedance 2.0 5 s = %v", c)
 	}
+	// Seedance 2.5 Flash on fal: the duration as a string, never under 4 s, at 720p and silent,
+	// for the same per second price as 2.0; premium motion posters try it first, then 2.0.
+	req.Seconds = 3
+	ep, in, _ = clipInput(byKey["fal/seedance-2.5-flash"], req)
+	if ep != "bytedance/seedance-2.5/flash/image-to-video" || in["duration"] != "4" || in["resolution"] != "720p" || in["generate_audio"] != false {
+		t.Fatalf("flash = %s %v", ep, in)
+	}
+	if byKey["fal/seedance-2.5-flash"].Cost(5) != byKey["higgsfield/seedance-2.0"].Cost(5) {
+		t.Fatal("Flash and 2.0 cost the same per second")
+	}
+	if p := DefaultRoutePolicy().Prefer[ScenarioMotion+"/"+TierPremium]; len(p) != 2 || p[0] != "fal/seedance-2.5-flash" || p[1] != "higgsfield/seedance-2.0" {
+		t.Fatalf("premium motion preference = %v", p)
+	}
 }
 
 func TestClipAndPresenterTierOrder(t *testing.T) {

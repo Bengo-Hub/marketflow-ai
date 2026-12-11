@@ -75,7 +75,7 @@ const DefaultMaxVideoBudgetUSD = 2.0
 //     picture at USD 0.01/s); premium Seedance 2.5 at 720p (2026-11-03 tier map);
 //   - ad clips: fal Hailuo 2.3 Fast (owner's pick, USD 0.19 per 6 s); premium Kling 3.0 std, the
 //     premium presenter's b-roll in the 2026-11-03 tier map;
-//   - motion posters: Hailuo 2.3 Fast; premium Seedance 2.0 at 720p;
+//   - motion posters: Hailuo 2.3 Fast; premium Seedance 2.5 Flash on fal, then Seedance 2.0 (2026-12-11 side by side);
 //   - storyboard stills: Soul v2 (USD 0.003); premium Seedream v5 lite;
 //   - posters: Seedream v5 lite with our compositor; premium Nano Banana Pro.
 func DefaultRoutePolicy() RoutePolicy {
@@ -86,7 +86,7 @@ func DefaultRoutePolicy() RoutePolicy {
 			ScenarioAdClip + "/" + TierStandard:    {"fal/hailuo-2.3-fast"},
 			ScenarioAdClip + "/" + TierPremium:     {"higgsfield/kling-v3-std"},
 			ScenarioMotion + "/" + TierStandard:    {"fal/hailuo-2.3-fast"},
-			ScenarioMotion + "/" + TierPremium:     {"higgsfield/seedance-2.0"},
+			ScenarioMotion + "/" + TierPremium:     {"fal/seedance-2.5-flash", "higgsfield/seedance-2.0"},
 			ScenarioStill + "/" + TierStandard:     {"higgsfield/soul-v2"},
 			ScenarioStill + "/" + TierPremium:      {"fal/seedream-v5-lite"},
 			ScenarioPoster + "/" + TierStandard:    {"fal/seedream-v5-lite"},
