@@ -236,19 +236,26 @@ func TestAdsMakeEndToEnd(t *testing.T) {
 		t.Fatalf("result = %+v (want about %.2f s)", res, want)
 	}
 	img := frameAt(t, ff, dir, files.gotAd, res.Seconds-1)
-	// The end card's price chip (accent purple) under the headline.
+	// The end card's price chip (accent purple) under the headline, inside the end card's part
+	// of the Reels safe zone (2026-12-08), read from the layout so the test follows the zone.
+	lay, err := layoutFor("1080x1920", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	chip := false
-	for y := 1600; y < 1800 && !chip; y += 5 {
-		r, g, b := rgbAt(img, 100, y)
-		chip = b >= 150 && g <= 110 && b >= r+40
+	for y := lay.EndCard.Min.Y; y < lay.EndCard.Max.Y && !chip; y += 5 {
+		for x := lay.EndCard.Min.X; x < lay.EndCard.Max.X && !chip; x += 20 {
+			chip = isAccentPurple(rgbAt(img, x, y))
+		}
 	}
 	if !chip {
 		t.Fatal("no end card price chip")
 	}
-	// The scene caption "Soft skin" sits small in the lower third in scene 1 (J7, never over a
-	// presenter's face): white text with a black outline somewhere in that band.
+	// The scene caption "Soft skin" sits small just above the spoken words in scene 1 (J7, never
+	// over a presenter's face), ending at the layout's SceneBottom inside the Reels safe zone:
+	// white text with a black outline in the tenth of the height above that line.
 	top := frameAt(t, ff, dir, files.gotAd, 1)
-	if !hasWhiteAndBlack(top, 1920*60/100, 1920*73/100) {
+	if !hasWhiteAndBlack(top, lay.SceneBottom-lay.H/10, lay.SceneBottom) {
 		t.Fatal("no outlined scene caption in the lower third")
 	}
 }

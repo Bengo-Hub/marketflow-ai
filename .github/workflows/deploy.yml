@@ -113,6 +113,23 @@ jobs:
         if: needs.sync-secrets.outputs.result != 'synced'
         uses: actions/checkout@v4
 
+      # The media tests render real ads with ffmpeg and check captions, end cards and motion in
+      # the frames, so a broken layout stops the deploy. Ubuntu's ffmpeg is the 6.1 line that
+      # production runs; without ffmpeg these tests would skip.
+      - name: Set up Go
+        if: needs.sync-secrets.outputs.result != 'synced'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test media package
+        if: needs.sync-secrets.outputs.result != 'synced'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg librsvg2-bin > /dev/null
+          ffmpeg -version | head -1
+          go test -count=1 -timeout 20m ./internal/media/
+
       - name: Set up Docker Buildx
         if: needs.sync-secrets.outputs.result != 'synced'
         uses: docker/setup-buildx-action@v3

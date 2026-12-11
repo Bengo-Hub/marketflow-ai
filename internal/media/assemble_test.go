@@ -240,11 +240,16 @@ func TestAssembleMakesTheAd(t *testing.T) {
 		r, g, b, _ := img.At(x, y).RGBA()
 		return int(r >> 8), int(g >> 8), int(b >> 8)
 	}
-	// The words are captioned small in the lower third (ending at 72% of the height, J7): white
-	// letters in that band, where the test pattern itself has no white.
+	// The spoken words are captioned small at the bottom of the Reels safe zone (2026-12-08):
+	// white letters between the scene captions and the AI note, where the test pattern has no
+	// white. The band comes from the layout so the test follows the zone's settings.
+	lay, err := layoutFor("1080x1920", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f45, white := frame("4.5"), 0
-	for y := 1920 * 65 / 100; y < 1920*75/100; y += 2 {
-		for x := 200; x < 880; x += 2 {
+	for y := lay.SceneBottom; y < lay.CaptionBottom; y += 2 {
+		for x := lay.Safe.Min.X; x < lay.Safe.Max.X; x += 2 {
 			if r, g, b := rgb(f45, x, y); r > 225 && g > 225 && b > 225 {
 				white++
 			}
@@ -266,15 +271,23 @@ func TestAssembleMakesTheAd(t *testing.T) {
 	if diff < 2000 {
 		t.Fatalf("the still does not move (difference %d)", diff)
 	}
-	// The end card's price chip (accent purple) in the last seconds, under the headline.
+	// The end card's price chip (accent purple) in the last seconds, under the headline, inside
+	// the end card's part of the safe zone.
 	f84, chip := frame("8.4"), false
-	for y := 1600; y < 1800 && !chip; y += 5 {
-		r, g, b := rgb(f84, 100, y)
-		chip = b >= 150 && g <= 110 && b >= r+40
+	for y := lay.EndCard.Min.Y; y < lay.EndCard.Max.Y && !chip; y += 5 {
+		for x := lay.EndCard.Min.X; x < lay.EndCard.Max.X && !chip; x += 20 {
+			chip = isAccentPurple(rgb(f84, x, y))
+		}
 	}
 	if !chip {
 		t.Fatal("no end card price chip at 8.4 s")
 	}
+}
+
+// isAccentPurple is the end card's price chip colour, about (110, 38, 216) after encoding. The
+// red floor keeps the test pattern's pure blue bars (0, 0, 250) from passing for it.
+func isAccentPurple(r, g, b int) bool {
+	return r >= 60 && b >= 150 && g <= 110 && b >= r+40
 }
 
 func abs(v int) int {
