@@ -802,6 +802,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// Treasury's tax source watch: rate statements from a fetched page, free model class,
 		// every candidate checked against the page in code (approval happens in treasury).
 		r.Post("/tax/extract", handlers.NewTaxExtractHandler(modelRouter, logger).Extract)
+		// Treasury's statement and receipt photos (cash control C36): a vision model lists the rows,
+		// checked in code; images arrive as data URLs, nothing is fetched.
+		r.Post("/documents/extract", handlers.NewDocumentExtractHandler(documentVision(resolver, modelRouter), logger).Extract)
 		r.Post("/credits/charge", osHandler.ChargeCredits)
 		r.Post("/credits/forecast", osHandler.ForecastCredits)
 		r.Get("/credits/balance", osHandler.CreditBalanceInternal)

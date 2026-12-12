@@ -243,6 +243,45 @@ func reviewTargets(raw string) []llm.Target {
 	return append(paid, free...)
 }
 
+// documentVision reads document photos for treasury (POST /internal/documents/extract). Its
+// models come from ProviderSetting platform / documents / extract ("targets", the same JSON list
+// as the media review), re-read at most once a minute, with the review's vision models as the
+// fallback and the same order and per-model time cap.
+func documentVision(resolver *providers.Resolver, router *llm.Router) func(ctx context.Context, system, user string, images []string) (string, string, float64, error) {
+	if router == nil {
+		return nil
+	}
+	var (
+		mu  sync.Mutex
+		raw string
+		at  time.Time
+	)
+	targets := func(ctx context.Context) []llm.Target {
+		mu.Lock()
+		defer mu.Unlock()
+		if resolver != nil && time.Since(at) >= time.Minute {
+			rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			m, err := resolver.ResolveRaw(rctx, "documents", "extract")
+			cancel()
+			at = time.Now()
+			if err == nil {
+				raw = m["targets"]
+			}
+		}
+		return reviewTargets(raw)
+	}
+	return func(ctx context.Context, system, user string, images []string) (string, string, float64, error) {
+		resp, c, err := router.CompleteOn(ctx, llm.Premium, targets(ctx), ai.ChatRequest{
+			Messages:    []ai.Message{{Role: "system", Content: system}, {Role: "user", Content: user, Images: images}},
+			Temperature: 0, MaxTokens: 8000, ResponseFormat: ai.JSONObject,
+		})
+		if err != nil {
+			return "", "", 0, err
+		}
+		return resp.Choices[0].Message.Content, c.Provider + "/" + c.Model, c.CostUSD, nil
+	}
+}
+
 // reviewTargetSeconds caps one model's turn in a review call.
 const reviewTargetSeconds = 20
 

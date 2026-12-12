@@ -201,6 +201,16 @@ MARKETFLOW_AI_URL=https://marketflowai.codevertexafrica.com
 
 The codevertex-website `/api/chat` route proxies to marketflow-ai first, falls back to direct Anthropic if unavailable.
 
+### Document reading for treasury (2026-12-12)
+
+Treasury-api calls `POST /api/v1/internal/documents/extract` with photos or scans of bank statements, M-Pesa statements, handwritten receipt sheets or one receipt. This serves cash control backlog item C36; PDFs that carry a text layer are read in treasury itself.
+
+- **Request:** `{tenant_id, kind: bank_statement | receipt_sheet | receipt, images: [data URLs], currency?, hint?}`, with 1 to 6 PNG, JPEG or WebP images of at most 6 MB each. The endpoint never fetches an address.
+- **Models:** the vision models come from ProviderSetting platform / documents / extract `targets`, falling back to the media review's vision models.
+- **Checks:** every row the model lists is checked in code (an ISO date, a positive amount, credit or debit) before it goes back.
+- **Reply:** `{lines, dropped, model, cost_usd}`. Treasury shows each line for a person to confirm before anything posts.
+- **Open:** charging the tenant's AI credits for these calls.
+
 ---
 
 ## Key Design Decisions
