@@ -65,6 +65,9 @@ func (h *OSHandler) InternalFieldSuggest(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		fieldSuggestRequest
 		TenantID string `json:"tenant_id"`
+		// Charge counts a broadcast copy field against the tenant's free AI turns, then a credit,
+		// as the owner's own "Generate with AI" does. notifications-api leaves it off for the platform.
+		Charge bool `json:"charge"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -75,8 +78,13 @@ func (h *OSHandler) InternalFieldSuggest(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "tenant_id is required")
 		return
 	}
-	if !internalFields[strings.TrimSpace(req.Field)] || len(req.Form) > 30 {
+	field := strings.TrimSpace(req.Field)
+	broadcast := team.BroadcastFields[field]
+	if !(internalFields[field] || broadcast) || len(req.Form) > 30 {
 		writeError(w, http.StatusBadRequest, "this field cannot be generated here")
+		return
+	}
+	if broadcast && req.Charge && !h.takeAITurn(w, r, tenantID, "Broadcast copy with AI") {
 		return
 	}
 	h.suggestField(w, r, tenantID, req.fieldSuggestRequest)

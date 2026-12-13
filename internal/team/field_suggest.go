@@ -140,6 +140,35 @@ var FieldSpecs = map[string]FieldSpec{
 		"no phone numbers, no hashtags", MaxChars: 800},
 }
 
+// broadcastAsk is shared by the broadcast copy fields (notifications broadcasts, owner 13 December
+// 2026): written from FORM brief and FORM template, or a rewrite of FORM current when it is given.
+const broadcastAsk = ". Write it from FORM brief and FORM template (the kind of message: a product launch, an offer, a " +
+	"newsletter, an event invitation and so on), for the people in FORM audience. When FORM current is given, improve that " +
+	"text instead: keep its meaning and every fact in it, make it clearer, warmer and more persuasive, and fix spelling. " +
+	"Keep every placeholder in curly braces, such as {first_name} (the reader), {business_name} (the reader's business, only " +
+	"when the readers are businesses) or {sender_name} (who is sending), exactly as written, and add none that FORM " +
+	"placeholders does not list. Never invent prices, dates, discounts or results the form does not give, " +
+	"no fake urgency, no emojis, no hashtags"
+
+// BroadcastFields are the broadcast copy fields; notifications-api asks for them with the service key.
+var BroadcastFields = map[string]bool{"broadcast_email_subject": true, "broadcast_email_body": true,
+	"broadcast_sms": true, "broadcast_banner_title": true, "broadcast_banner_summary": true}
+
+func init() {
+	FieldSpecs["broadcast_email_subject"] = FieldSpec{Label: "Broadcast email subject",
+		Ask: "the subject line of a marketing or announcement email, under ten words, specific, no clickbait" + broadcastAsk, MaxChars: 90}
+	FieldSpecs["broadcast_email_body"] = FieldSpec{Label: "Broadcast email body",
+		Ask: "the body of the email: open with Dear {first_name}, then two to four short paragraphs separated by a blank line, " +
+			"one clear call to action, and close with the sender's name as {sender_name}. No unsubscribe line, it is added for you" + broadcastAsk,
+		MaxChars: 1500}
+	FieldSpecs["broadcast_sms"] = FieldSpec{Label: "Broadcast SMS",
+		Ask: "an SMS of at most 160 characters with one call to action, starting with the sender's name as {sender_name}:" + broadcastAsk, MaxChars: 160}
+	FieldSpecs["broadcast_banner_title"] = FieldSpec{Label: "Dashboard banner title",
+		Ask: "the title of a dashboard banner, a few words" + broadcastAsk, MaxChars: 70}
+	FieldSpecs["broadcast_banner_summary"] = FieldSpec{Label: "Dashboard banner summary",
+		Ask: "one or two sentences shown under the banner title" + broadcastAsk, MaxChars: 220}
+}
+
 // audienceForOfferAsk replaces the audience ask when the form names the offering.
 const audienceForOfferAsk = "distinct groups of people who would buy or decide on THIS offering only (THE OFFERING above), " +
 	"one short phrase each. Read its age range, place, price and topic: for a children's class name the parents, schools or " +
@@ -275,7 +304,7 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 			return ErrSuggestionBlocked
 		}
 		// Ad words carry no price, offer or deadline the facts do not give (team/offers.go).
-		if adFields[in.Field] && in.Field != "search_theme" && inventedOffer(s, facts.String()) != "" {
+		if (adFields[in.Field] && in.Field != "search_theme" || BroadcastFields[in.Field]) && inventedOffer(s, facts.String()) != "" {
 			return ErrSuggestionBlocked
 		}
 		return nil

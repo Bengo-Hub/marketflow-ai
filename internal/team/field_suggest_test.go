@@ -189,3 +189,33 @@ func TestSuggestReviewReply(t *testing.T) {
 		t.Fatalf("SYSTEM %s\nUSER %s", gotSystem, gotUser)
 	}
 }
+
+// A broadcast field rewrites the sender's own text when FORM current is given, keeps the
+// placeholders, and is refused when it invents an offer the form does not give.
+func TestSuggestBroadcastCopy(t *testing.T) {
+	var gotSystem, gotUser string
+	reply := `{"text":"Dear {first_name}, our new menu is here. Come and taste it this week. {sender_name}"}`
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(system, user string) string {
+		gotSystem, gotUser = system, user
+		return reply
+	}, nil)
+	out, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "broadcast_email_body",
+		Form: map[string]string{"current": "our new menu is here come taste it", "template": "Product launch",
+			"placeholders": "{first_name}, {business_name}, {sender_name}"}})
+	if err != nil || !strings.Contains(out.Text, "{first_name}") {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if !strings.Contains(gotSystem, "improve that text instead") || !strings.Contains(gotUser, "FORM current: our new menu") {
+		t.Fatalf("SYSTEM %s\nUSER %s", gotSystem, gotUser)
+	}
+	reply = `{"text":"{business_name}: 50% off everything today only!"}`
+	if _, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "broadcast_sms",
+		Form: map[string]string{"brief": "tell customers about the new menu"}}); err == nil {
+		t.Fatal("an SMS that invents a discount must be refused")
+	}
+	for f := range BroadcastFields {
+		if _, ok := FieldSpecs[f]; !ok {
+			t.Fatalf("broadcast field %s has no spec", f)
+		}
+	}
+}
