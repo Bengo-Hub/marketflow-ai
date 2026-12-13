@@ -104,12 +104,15 @@ func kbFallback(input ChatInput, chunks []SearchResult) string {
 		}
 		return "Here is what I can share on that:\n\n" + text + "\n\n" + contactLine(input.BusinessType)
 	}
+	if input.PublicMode && input.Sales == nil {
+		return handoffReply(input.BusinessType) // a visitor is told the team will follow up
+	}
 	return "I can't answer that right now. " + contactLine(input.BusinessType)
 }
 
 // escalateMessage hands the visitor to a person.
 func escalateMessage(businessType string) string {
-	switch businessType {
+	switch promptPersona(businessType) { // the persona, not the raw type: Codevertex is "saas"
 	case "flp":
 		return "I'd be happy to connect you with your FBO directly. You can reach them via WhatsApp for a personal conversation, or book a virtual meeting."
 	case "codevertex":
@@ -181,24 +184,29 @@ func staticStream(text string) <-chan ai.StreamDelta {
 
 // classify picks the intent: keyword rules, then the classification cache, then
 // the classifier model (cached for next time). A classifier failure is not an
-// error: the question is treated as product Q&A.
-func (p *Pipeline) classify(ctx context.Context, question string) (ai.Intent, float64, bool) {
+// error: the question is treated as product Q&A. The classifier is told what the
+// business does (businessDescription), and its answers are cached per business:
+// whether a question is off topic depends on whose assistant is asked.
+func (p *Pipeline) classify(ctx context.Context, input ChatInput) (ai.Intent, float64, bool) {
+	question := input.Question
 	if hcls, ok := ai.HeuristicClassify(question); ok {
 		return hcls.Intent, hcls.Confidence, hcls.NeedsLiveInfo
 	}
-	if cc, ok := p.cache.getClassification(ctx, question); ok {
+	business := businessDescription(input.BusinessType)
+	cacheQ := business + "\x00" + question
+	if cc, ok := p.cache.getClassification(ctx, cacheQ); ok {
 		return ai.Intent(cc.Intent), cc.Confidence, cc.NeedsLiveInfo
 	}
 	// A visitor is waiting: past a few seconds the default intent is better than
 	// a slow guess.
 	cctx, cancel := context.WithTimeout(ctx, classifyTimeout)
 	defer cancel()
-	cls, err := p.router.Classify(cctx, question)
+	cls, err := p.router.ClassifyFor(cctx, question, business)
 	if err != nil {
 		p.logger.Warn("classification failed, defaulting to product_qa")
 		return ai.IntentProductQA, 0.5, false
 	}
-	p.cache.setClassification(ctx, question, clsCache{
+	p.cache.setClassification(ctx, cacheQ, clsCache{
 		Intent: string(cls.Intent), Confidence: cls.Confidence, NeedsLiveInfo: cls.NeedsLiveInfo,
 	})
 	return cls.Intent, cls.Confidence, cls.NeedsLiveInfo

@@ -74,7 +74,11 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	// ── Classify: heuristic first, then cached, then the classifier model ─
-	intent, confidence, needsLiveInfo := p.classify(ctx, input.Question)
+	intent, confidence, needsLiveInfo := p.classify(ctx, input)
+	// A question the business's own knowledge covers is answered even if the model called it off topic.
+	if p.offTopicCovered(ctx, input, intent) {
+		intent = ai.IntentSupportRequest
+	}
 	if !input.formTurn && IntegrationForm(input.BusinessType, intent, input.Question) != nil {
 		input.formTurn = true
 		skipCache = true
@@ -260,7 +264,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + salesBrief(input.Sales) + ownerBrief(input.Owner)
+	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + salesBrief(input.Sales) + ownerBrief(input.Owner) + handoffRule(input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// Provider fallback, breakers and metering live in the model router. When

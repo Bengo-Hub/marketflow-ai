@@ -210,10 +210,28 @@ func HeuristicClassify(question string) (Classification, bool) {
 
 // Classify returns the full classification including the needs_live_info signal.
 func (r *Router) Classify(ctx context.Context, question string) (Classification, error) {
+	return r.ClassifyFor(ctx, question, "")
+}
+
+// businessScopeRule tells the classifier what the business does. Without it, on 11 Dec 2026 a
+// parent on the Codevertex site asking "How do I get to my child performance" (the Digitika parent
+// portal) was labelled off_topic as homework, and got a canned brush-off instead of help.
+func businessScopeRule(business string) string {
+	if strings.TrimSpace(business) == "" {
+		return ""
+	}
+	return "\n\nThis assistant works for: " + business + `.
+A question that could be about this business's own products, services, platforms, courses, customers or their accounts, orders, bookings, results, reports or certificates is NEVER off_topic, even when it is short, misspelt or vague. An existing customer, parent, student or user who needs help with the business's service is "support_request". Use off_topic only when the question clearly has nothing to do with this business.`
+}
+
+// ClassifyFor classifies a question for one business, described in a few words (its persona or
+// type, e.g. "Codevertex Africa: IT services, the Power Suite platform and Digitika Academy, a
+// school and learning platform"); "" classifies without a business.
+func (r *Router) ClassifyFor(ctx context.Context, question, business string) (Classification, error) {
 	resp, err := r.routerClient.Chat(ctx, ChatRequest{
 		Model: r.routerModel,
 		Messages: []Message{
-			{Role: "system", Content: classifierSystemPrompt},
+			{Role: "system", Content: classifierSystemPrompt + businessScopeRule(business)},
 			{Role: "user", Content: question},
 		},
 		Temperature: 0.1,

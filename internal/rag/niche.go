@@ -154,7 +154,7 @@ func scopeGuard(businessType, question string) bool {
 
 // offTopicMessage returns the niche-appropriate off-topic redirect message.
 func offTopicMessage(businessType string) string {
-	switch businessType {
+	switch promptPersona(businessType) { // the persona, not the raw type: Codevertex is "saas"
 	case "flp":
 		return "I'm Vera, your Forever Living Products assistant. I can help with FLP products, health & wellness tips, or the FBO business opportunity — but that question is outside my expertise. What can I help you with today?"
 	case "codevertex":
@@ -254,7 +254,7 @@ func templateReply(input ChatInput, intent ai.Intent) (string, bool) {
 
 // greetingMessage opens a new conversation.
 func greetingMessage(businessType string) string {
-	switch businessType {
+	switch promptPersona(businessType) { // the persona, not the raw type: Codevertex is "saas"
 	case "flp":
 		return "Hello! Welcome to Forever Living Products. I can help you with product info, the business opportunity, or anything else about Forever. What would you like to know?"
 	case "codevertex":

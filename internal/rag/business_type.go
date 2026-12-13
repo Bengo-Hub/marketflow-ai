@@ -34,3 +34,21 @@ func withTypeRules(persona, businessType string, chunks []SearchResult) string {
 	appendKBContext(&b, chunks)
 	return b.String()
 }
+
+// businessDescription is what the intent classifier is told the business does, so a customer's
+// question about it is never taken for an unrelated one (ai.Router.ClassifyFor).
+func businessDescription(businessType string) string {
+	switch promptPersona(businessType) {
+	case "codevertex":
+		return "Codevertex Africa, a software and IT company: IT services, the Power Suite business platform (POS, ERP, inventory, ordering, MarketFlow, ISP billing, TruLoad) and Digitika Academy, a school and learning platform with student and parent portals, courses, results and certificates"
+	case "flp":
+		return "a Forever Living Products distributor: aloe vera health and wellness products, and the Forever business opportunity"
+	case "cafe":
+		return "a cafe or restaurant: menu, food and drinks, reservations, events and opening hours"
+	}
+	t := strings.TrimSpace(strings.ReplaceAll(businessType, "_", " "))
+	if t == "" || t == "generic" {
+		return "a business: its products, services, customers and their orders or accounts"
+	}
+	return "a " + t + " business: its products, services, customers and their orders, bookings or accounts"
+}

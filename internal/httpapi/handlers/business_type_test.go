@@ -23,6 +23,7 @@ func TestChooseBusinessType(t *testing.T) {
 		{"chosen generic is final over the persona", "generic", true, "", "urban-loft", "generic"},
 		{"chosen generic stops auto-detect", "generic", true, "", "", "generic"},
 		{"unknown tenant type leaves the request", "codevertex", false, "codevertex", "", "codevertex"},
+		{"platform tenant keeps the Codevertex persona", "codevertex", true, "saas", "", "codevertex"},
 		{"nothing known: auto-detect", "", false, "", "", ""},
 		{"no tenant: request", "", false, "flp", "", "flp"},
 	}

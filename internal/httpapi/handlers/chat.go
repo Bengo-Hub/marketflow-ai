@@ -411,7 +411,7 @@ func (h *ChatHandler) Chat(w http.ResponseWriter, r *http.Request) {
 		_ = h.sessions.AppendMessages(r.Context(), tenantID, sessionID,
 			ai.Message{Role: "user", Content: req.Question},
 			ai.Message{Role: "assistant", Content: savedAssistant},
-			sessions.AnswerMeta{Route: rag.RouteOf(result.Model), Intent: result.Intent},
+			sessions.AnswerMeta{Route: rag.RouteOf(result.Model), Intent: result.Intent, Handoff: rag.IsHandoff(result.Response)},
 		)
 	}
 
@@ -693,6 +693,7 @@ func (h *ChatHandler) persistStreamTurn(ctx context.Context, input rag.ChatInput
 	if meta != nil {
 		am = sessions.AnswerMeta{Route: rag.RouteOf(meta.Model), Intent: meta.Intent}
 	}
+	am.Handoff = rag.IsHandoff(answer)
 	_ = h.sessions.AppendMessages(ctx, input.TenantID, input.SessionID,
 		ai.Message{Role: "user", Content: input.Question},
 		ai.Message{Role: "assistant", Content: answer},
@@ -740,6 +741,9 @@ func extractTenantID(r *http.Request) (uuid.UUID, error) {
 // persona header, then auto-detect (an empty result) to decide, so the cafe and Codevertex
 // widgets keep working.
 func chooseBusinessType(tenantType string, chosen bool, requested, persona string) string {
+	if tenantType == "codevertex" { // the platform tenant (WithTenantType), whatever it asks for
+		return "codevertex"
+	}
 	if compliance.Known(tenantType) && (chosen || compliance.Normalize(tenantType) != compliance.TypeGeneric) {
 		own := compliance.Normalize(tenantType)
 		if requested != "" && compliance.Normalize(requested) == own {

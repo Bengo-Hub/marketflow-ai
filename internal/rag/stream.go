@@ -34,7 +34,10 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 		return staticStream(result.Response), result, nil
 	}
 
-	intent, confidence, _ := p.classify(ctx, input.Question)
+	intent, confidence, _ := p.classify(ctx, input)
+	if p.offTopicCovered(ctx, input, intent) {
+		intent = ai.IntentSupportRequest // see Chat: covered by the knowledge base, so answered
+	}
 	if _, ok := templateReply(input, intent); ok {
 		result, err := p.Chat(ctx, input)
 		if err != nil {
@@ -75,7 +78,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 		}
 	}
 
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + ownerBrief(input.Owner)
+	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + ownerBrief(input.Owner) + handoffRule(input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// The router opens the stream on the first healthy target of the class. No

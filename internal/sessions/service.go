@@ -150,6 +150,10 @@ func (s *Service) LoadHistory(ctx context.Context, tenantID, sessionID uuid.UUID
 type AnswerMeta struct {
 	Route  string
 	Intent string
+	// Handoff marks an answer that passed the visitor's question to the business (rag.IsHandoff).
+	// The session then records handoff_at and handoff_question for marketflow-api, which alerts
+	// the business at once; the first handoff of a session is the one recorded.
+	Handoff bool
 }
 
 // AppendMessages adds user question and AI response to the session history. meta, when given,
@@ -158,7 +162,11 @@ func (s *Service) AppendMessages(ctx context.Context, tenantID, sessionID uuid.U
 	now := time.Now()
 
 	answer := map[string]any{"role": assistantMsg.Role, "content": s.clip(assistantMsg.Content), "timestamp": now.Format(time.RFC3339)}
+	handoff := len(meta) > 0 && meta[0].Handoff
 	if len(meta) > 0 {
+		if handoff {
+			answer["handoff"] = true
+		}
 		if meta[0].Route != "" {
 			answer["route"] = meta[0].Route
 		}
@@ -190,6 +198,16 @@ func (s *Service) AppendMessages(ctx context.Context, tenantID, sessionID uuid.U
 	}
 	if err != nil {
 		return fmt.Errorf("append messages: %w", err)
+	}
+	if handoff {
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE chat_sessions
+			 SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('handoff_at', $3::text, 'handoff_question', $4::text),
+			     escalations = escalations + 1
+			 WHERE id = $1 AND tenant_id = $2 AND NOT (COALESCE(metadata, '{}'::jsonb) ? 'handoff_at')`,
+			sessionID, tenantID, now.UTC().Format(time.RFC3339), s.clip(userMsg.Content)); err != nil {
+			return fmt.Errorf("record handoff: %w", err)
+		}
 	}
 	s.maybeCompact(tenantID, sessionID, stored)
 	return nil

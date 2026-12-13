@@ -427,6 +427,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// The tenant's own business type picks the chat's compliance rules (Sprint 7 #34).
 		WithTenantType(func(ctx context.Context, tenantID uuid.UUID) (string, bool) {
 			if tc, err := osContext.Load(ctx, tenantID); err == nil {
+				// The platform owner's own tenant is Codevertex: its MarketFlow type ("saas")
+				// would give the generic persona, which knows nothing of Digitika (13 Dec 2026).
+				if tc.Exempt {
+					return "codevertex", true
+				}
 				return tc.BusinessType, tc.BusinessTypeChosen
 			}
 			return "", false
