@@ -106,7 +106,7 @@ func TestClipInputsForNewRoutes(t *testing.T) {
 		t.Fatalf("seedance 2.0 5 s = %v", c)
 	}
 	// Seedance 2.5 Flash on fal: the duration as a string, never under 4 s, at 720p and silent,
-	// for the same per second price as 2.0; premium motion posters try it first, then 2.0.
+	// for the same per second price as 2.0; premium motion posters try it first, then 2.0, then H3.
 	req.Seconds = 3
 	ep, in, _ = clipInput(byKey["fal/seedance-2.5-flash"], req)
 	if ep != "bytedance/seedance-2.5/flash/image-to-video" || in["duration"] != "4" || in["resolution"] != "720p" || in["generate_audio"] != false {
@@ -115,8 +115,22 @@ func TestClipInputsForNewRoutes(t *testing.T) {
 	if byKey["fal/seedance-2.5-flash"].Cost(5) != byKey["higgsfield/seedance-2.0"].Cost(5) {
 		t.Fatal("Flash and 2.0 cost the same per second")
 	}
-	if p := DefaultRoutePolicy().Prefer[ScenarioMotion+"/"+TierPremium]; len(p) != 2 || p[0] != "fal/seedance-2.5-flash" || p[1] != "higgsfield/seedance-2.0" {
+	if p := DefaultRoutePolicy().Prefer[ScenarioMotion+"/"+TierPremium]; strings.Join(p, ",") != "fal/seedance-2.5-flash,higgsfield/seedance-2.0,fal/minimax-h3" {
 		t.Fatalf("premium motion preference = %v", p)
+	}
+}
+
+// H3 is asked for 768p by name (its default is dearer) and for at least the 5 s it can make.
+func TestH3ClipInput(t *testing.T) {
+	for key, want := range map[string]string{"fal/minimax-h3": "minimax/h3/image-to-video", "fal/minimax-h3-max-turbo": "minimax/h3-max-turbo/image-to-video"} {
+		rt, ok := clipRoute(key)
+		if !ok {
+			t.Fatalf("no route %s", key)
+		}
+		endpoint, in, err := clipInput(rt, ClipRequest{SceneURL: "https://x/f.jpg", Seconds: 4, Prompt: "steam rises"})
+		if err != nil || endpoint != want || in["resolution"] != "768P" || in["duration"] != 5 || in["prompt_expansion_mode"] != "disabled" {
+			t.Fatalf("%s: %s %v %v", key, endpoint, in, err)
+		}
 	}
 }
 
@@ -129,7 +143,7 @@ func TestClipAndPresenterTierOrder(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	std := keys(NewRouter(ClipRoutes).OrderFor(CapImageToVideo, TierStandard, 5, nil))
-	if std != "fal/hailuo-2.3-fast,higgsfield/hailuo-2.3-std,higgsfield/kling-v3-std,higgsfield/kling-v3-turbo,fal/grok-imagine-video,fal/kling-v3-pro" {
+	if std != "fal/hailuo-2.3-fast,higgsfield/hailuo-2.3-std,higgsfield/kling-v3-std,higgsfield/kling-v3-turbo,fal/minimax-h3-max-turbo,fal/minimax-h3,fal/grok-imagine-video,fal/kling-v3-pro" {
 		t.Fatalf("standard clips = %s", std)
 	}
 	if long := keys(NewRouter(ClipRoutes).OrderFor(CapImageToVideo, TierStandard, 12, nil)); strings.Contains(long, "hailuo") {

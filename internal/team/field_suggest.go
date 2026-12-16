@@ -123,6 +123,15 @@ var FieldSpecs = map[string]FieldSpec{
 	"presence_bio_long": {Label: "Long bio", Ask: "a description of the business for its Google Business Profile, YouTube channel and " +
 		"Facebook Page, two or three short paragraphs: what it offers, for whom, where it serves, and true reasons to choose it from " +
 		"the facts; no links, no prices or numbers the facts do not give, no urgency", MaxChars: 750},
+	// The weekly Google Business Profile update (owner, 2026-12-16). marketflow-api posts it with a
+	// Book or Learn more button, so the words carry no link. Google refuses posts with phone
+	// numbers and wants them about the business itself.
+	"gbp_update": {Label: "Google Business Profile update", Ask: "a short update for the business's Google Business Profile, two to four " +
+		"plain sentences, about 60 words, for someone searching nearby: open with what the buyer gets from FORM offer, say who it is for and where " +
+		"(FORM town), and end with one next step that a button under the post completes. Use one or two phrases from FORM search_terms only " +
+		"where they fit and describe what the business really sells, never a competitor's name. When FORM holiday is given, a warm line " +
+		"about it is welcome, but never say whether the business is open or closed. No links, no phone numbers, no hashtags, no emojis, " +
+		"no prices, discounts, numbers or deadlines the facts do not give, no urgency", MaxChars: 700},
 	"banned_claims": {Label: "Claims never to make", Ask: "claims this kind of business must never make in ads (for example health cures or guaranteed income), one per line", MaxChars: 120, MaxItems: 6},
 	// The social inbox's automatic answer (Sprint 22), written as the Content Creator would. The
 	// owner edits it and switching the automatic reply on with it is the approval.

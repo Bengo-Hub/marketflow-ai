@@ -1,6 +1,6 @@
 # Media route models
 
-Last updated 2026-12-06.
+Last updated 2026-12-16.
 
 I keep the model behind each media tier in platform settings, not in code. The owner sets them on Platform > Providers, on the fal.ai and ElevenLabs cards. They live in the platform ProviderSetting `media/routes`, one key per tier, and marketflow-api merges each save into that row (`PATCH /api/v1/admin/providers/media-routes`).
 
@@ -13,7 +13,7 @@ A key that is not set runs the default, so the defaults are the routes as they w
 | Key | Route it sets | Default |
 |---|---|---|
 | `media.route.poster_premium` | `fal/nano-banana-pro` | `fal-ai/nano-banana-pro` (its `/edit` sibling with photos) |
-| `media.route.poster_standard` | `fal/seedream-v5-lite` | `bytedance/seedream/v5/lite/text-to-image` (its `/edit` sibling with photos) |
+| `media.route.poster_standard` | `fal/seedream-v5-lite` | `bytedance/seedream/v5.5/text-to-image`, and `bytedance/seedream/v5/lite/edit` with photos |
 | `media.route.video_premium` | `fal/kling-v3-pro` | `fal-ai/kling-video/v3/pro/image-to-video` |
 | `media.route.video_standard` | `fal/hailuo-2.3-fast` | `fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video` |
 | `media.route.presenter` | `fal/creatify-boreal` | `creatify/boreal` |
@@ -65,6 +65,24 @@ The owner first asked for a setting to prefer fal for premade voices. On 28 Nove
 - A poster costs the same in every size. `GET /api/v1/os/creative/quote` takes `tier`, `count`, `format` and `text_card`, prices the tier the poster is really made at (premium by default for the platform account), refuses a size the poster route refuses, and quotes a text card at 0.
 - An SVG logo is drawn to a PNG with `rsvg-convert`, which the Docker image installs because Alpine's ffmpeg has no SVG decoder. This covers videos, posters and end cards (`internal/media/svg_logo.go`).
 - A platform library item that two renders need at the same time is made once. The second waits up to 45 seconds for a sound or 4 minutes for a clip, then makes its own (`internal/media/library_fill.go`).
+
+### December model update (2026-12-16)
+
+I replaced a model where the new one is better and costs no more, and added the rest as fallbacks.
+
+| Use | Before | Now | Price |
+|---|---|---|---|
+| Poster or still drawn from words | Seedream v5 lite, USD 0.035 | Seedream v5.5 | USD 0.03 up to 2,601,123 pixels, so I ask for 1440x1800, 1206x2144, 2144x1206 or 1600x1600 |
+| Poster or still with photos | Seedream v5 lite, USD 0.035 | unchanged | v5.5 costs USD 0.03 plus USD 0.012 a photo |
+| Standard clip, first fallback | Hailuo 2.3 on Higgsfield | MiniMax H3 Max Turbo (`fal/minimax-h3-max-turbo`) | USD 0.04/s at 768p |
+| Premium clip, after the paid-test routes | Kling 3.0 | MiniMax H3 (`fal/minimax-h3`) | USD 0.06/s at 768p |
+
+- Kling 3.0 Pro still goes first for scenes that show screens or signs, because it takes a negative prompt and H3 does not.
+- H3 makes 5 to 15 s and its default resolution is 2K, which costs more, so the route always asks for 768P.
+- The route key `fal/seedream-v5-lite` keeps its old name, because saved policies and cost records use it. Its price stays at USD 0.035, the dearer of the two models behind it.
+- H3 becomes a default only after a paid side by side against Hailuo 2.3 Fast and Seedance 2.5 Flash.
+
+Text models follow the provider settings. The client now sends OpenAI's newer models (`gpt-5` on and the o-series) `max_completion_tokens` and no temperature, and turns reasoning off when the call carries tools, which is the only way `gpt-6-luna` takes tools on Chat Completions. `gpt-6.2-sol` takes no tools there at all, so it must not be named for a class that calls tools.
 
 ### Seedance 2.5 on fal, and Boreal gone (2026-12-11)
 

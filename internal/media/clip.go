@@ -41,6 +41,11 @@ var ClipRoutes = []Route{
 	{Key: "higgsfield/kling-v3-std", Provider: "higgsfield", Capability: CapImageToVideo, PriceUSD: 0.476, BaseSeconds: 7, Quality: 4, PAYG: true, Timeout: 6 * time.Minute},
 	// USD 0.56 for 5 s at 720p (/estimate).
 	{Key: "higgsfield/kling-v3-turbo", Provider: "higgsfield", Capability: CapImageToVideo, PriceUSD: 0.56, BaseSeconds: 5, Quality: 4, PAYG: true, Timeout: 5 * time.Minute},
+	// MiniMax H3 (Hailuo's successor) on fal, 2026-12-16: 768p, USD 0.04/s for Max Turbo and
+	// USD 0.06/s for H3, from 5 s. Voters on Artificial Analysis' image to video board put H3 well
+	// above Kling 3.0 Pro at under half the price. They back up the routes paid tests chose.
+	{Key: "fal/minimax-h3-max-turbo", Provider: "fal", Capability: CapImageToVideo, PriceUSD: 0.04, PerSecond: true, MaxSeconds: 15, Quality: 3.9, PAYG: true, Timeout: 6 * time.Minute, Fallback: true},
+	{Key: "fal/minimax-h3", Provider: "fal", Capability: CapImageToVideo, PriceUSD: 0.06, PerSecond: true, MaxSeconds: 15, Quality: 4.4, PAYG: true, Timeout: 8 * time.Minute, Fallback: true},
 	{Key: "fal/grok-imagine-video", Provider: "fal", Capability: CapImageToVideo, PriceUSD: 0.05, PerSecond: true, Quality: 3, PAYG: true, Timeout: 6 * time.Minute, Fallback: true},
 	{Key: "fal/kling-v3-pro", Provider: "fal", Capability: CapImageToVideo, PriceUSD: 0.14, PerSecond: true, Quality: 4, PAYG: true, Timeout: 6 * time.Minute, Fallback: true, NegativePrompt: true},
 	// Token metered: 1280x720 x 24 fps / 1024 tokens a second at USD 0.014 per 1,000, about USD 0.30/s.
@@ -292,6 +297,10 @@ func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
 		// fal takes the duration as a string, from "4".
 		return "bytedance/seedance-2.5/flash/image-to-video", map[string]any{"image_url": req.SceneURL, "prompt": prompt,
 			"duration": strconv.Itoa(max(req.Seconds, MinClipSeconds)), "resolution": "720p", "generate_audio": false}, nil
+	case "fal/minimax-h3-max-turbo":
+		return "minimax/h3-max-turbo/image-to-video", h3Input(req, prompt), nil
+	case "fal/minimax-h3":
+		return "minimax/h3/image-to-video", h3Input(req, prompt), nil
 	case "fal/grok-imagine-video":
 		return "xai/grok-imagine-video/image-to-video", map[string]any{"image_url": req.SceneURL, "prompt": prompt, "duration": req.Seconds, "resolution": "720p"}, nil
 	case "fal/kling-v3-pro":
@@ -299,6 +308,16 @@ func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
 			"generate_audio": false, "negative_prompt": clipNegativePrompt}, nil
 	}
 	return "", nil, fmt.Errorf("media: no builder for route %s", rt.Key)
+}
+
+// minH3Seconds is the shortest clip H3 makes; the overlay step cuts it to the asked length.
+const minH3Seconds = 5
+
+// h3Input is both MiniMax H3 routes' body. The resolution is always named, because H3's own
+// default (2K) costs more, and our prompt is sent as written.
+func h3Input(req ClipRequest, prompt string) map[string]any {
+	return map[string]any{"image_url": req.SceneURL, "prompt": prompt, "duration": max(req.Seconds, minH3Seconds),
+		"resolution": "768P", "prompt_expansion_mode": "disabled"}
 }
 
 // quoteImage stands in for the scene in an estimate request; /estimate prices the shape

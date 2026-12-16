@@ -175,19 +175,21 @@ type Price struct {
 	Out float64 `json:"output_usd_per_m"`
 }
 
-// DefaultPrices is the documented fallback price list (Groq's gpt-oss checked 2026-10-24, the
-// rest 2026-10-22). An unlisted model takes its provider's "*" price, set at the dearest known
+// DefaultPrices is the documented fallback price list (checked 2026-12-16). An unlisted model takes its provider's "*" price, set at the dearest known
 // model so a new model is never estimated as cheaper than it is.
 func DefaultPrices() map[string]map[string]Price {
 	return map[string]map[string]Price{
 		"groq": {
-			`gpt-oss-120b`: {0.15, 0.60},
-			`gpt-oss-20b`:  {0.075, 0.30},
-			"*":            {0.15, 0.60},
+			`gpt-oss-120b`: {0.33, 0.71},
+			`gpt-oss-20b`:  {0.17, 0.36},
+			"*":            {0.33, 0.71},
 		},
 		"openai": {
-			`^gpt-4o-mini`: {0.15, 0.60},
-			"*":            {2.50, 10.00},
+			`^gpt-4o-mini`:   {0.15, 0.60},
+			`^gpt-5\.4-mini`: {0.75, 4.50},
+			`^gpt-6-luna`:    {0.10, 0.50},
+			`^gpt-6\.2-sol`:  {2.00, 10.00},
+			"*":              {5.00, 30.00},
 		},
 		"anthropic": {
 			`haiku`:  {0.10, 0.50},

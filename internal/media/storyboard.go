@@ -445,7 +445,7 @@ func (s *Storyboards) generate(ctx context.Context, rt Route, format, prompt str
 		job, input = higgsfieldJob(key, s.endpoints.SoulStill), map[string]any{"prompt": prompt, "aspect_ratio": soulAspect(format)}
 	case "fal/seedream-v5-lite":
 		job = falJob(key, s.endpoints.SeedreamText)
-		input = map[string]any{"prompt": prompt, "image_size": seedreamSize(format), "num_images": 1}
+		input = map[string]any{"prompt": prompt, "image_size": seedreamSize(s.endpoints.SeedreamText, format), "num_images": 1}
 	case "fal/nano-banana-pro":
 		job = falJob(key, s.endpoints.NanoBananaPro)
 		input = map[string]any{"prompt": prompt, "aspect_ratio": aspectFor(format), "resolution": "2K", "output_format": "jpeg", "num_images": 1}

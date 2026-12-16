@@ -5,7 +5,7 @@ import "testing"
 // Seedream v5 Lite has no "fal-ai/" prefix on fal (checked 2026-11-18); the prefixed id did not exist.
 func TestImageEndpointDefaultsAndEnv(t *testing.T) {
 	d := DefaultImageEndpoints()
-	if d.SeedreamText != "bytedance/seedream/v5/lite/text-to-image" || d.SeedreamEdit != "bytedance/seedream/v5/lite/edit" {
+	if d.SeedreamText != "bytedance/seedream/v5.5/text-to-image" || d.SeedreamEdit != "bytedance/seedream/v5/lite/edit" {
 		t.Fatalf("seedream defaults: %+v", d)
 	}
 	env := map[string]string{

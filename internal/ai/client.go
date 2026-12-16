@@ -112,7 +112,11 @@ type ChatRequest struct {
 	Messages    []Message `json:"messages"`
 	Temperature float64   `json:"temperature,omitempty"`
 	MaxTokens   int       `json:"max_tokens,omitempty"`
-	Stream      bool      `json:"stream,omitempty"`
+	// MaxCompletionTokens replaces MaxTokens for OpenAI's reasoning models; callers set
+	// MaxTokens and the client moves it (openai_params.go).
+	MaxCompletionTokens int `json:"max_completion_tokens,omitempty"`
+
+	Stream     bool      `json:"stream,omitempty"`
 	Tools       []ToolDef `json:"tools,omitempty"`
 	ToolChoice  string    `json:"tool_choice,omitempty"` // "auto", "required", "none"
 	// ResponseFormat requests a JSON object reply where the provider supports it.
@@ -176,6 +180,7 @@ func NewClient(baseURL, apiKey string, logger *zap.Logger) *Client {
 // typically succeeds on the second try.
 func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, error) {
 	req.Stream = false
+	req = c.forEndpoint(req)
 
 	for attempt := 0; attempt < 3; attempt++ {
 		body, err := json.Marshal(req)
@@ -246,7 +251,7 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, erro
 // ChatStream sends a streaming chat completion request and returns a channel of deltas.
 func (c *Client) ChatStream(ctx context.Context, req ChatRequest) (<-chan StreamDelta, error) {
 	req.Stream = true
-	body, err := json.Marshal(req)
+	body, err := json.Marshal(c.forEndpoint(req))
 	if err != nil {
 		return nil, fmt.Errorf("marshal request: %w", err)
 	}

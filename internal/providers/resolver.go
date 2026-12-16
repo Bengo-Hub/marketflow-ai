@@ -325,7 +325,7 @@ func (r *Resolver) ResolveOpenAIClient(ctx context.Context) (*ai.Client, string,
 		return nil, "", fmt.Errorf("OpenAI not configured in DB: %w", err)
 	}
 	baseURL := firstNonEmpty(settings.BaseURL, "https://api.openai.com/v1")
-	model := firstNonEmpty(settings.MainModel, "gpt-4o-mini")
+	model := firstNonEmpty(settings.MainModel, "gpt-6-luna")
 	return ai.NewClient(baseURL, settings.APIKey, r.logger), model, nil
 }
 

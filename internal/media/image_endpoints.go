@@ -20,13 +20,15 @@ type ImageEndpoints struct {
 	SoulStill         string // Higgsfield, storyboard stills
 }
 
-// DefaultImageEndpoints are the ids the providers list. Seedream v5 Lite is
-// "bytedance/seedream/v5/lite/..." on fal, without the "fal-ai/" prefix the other fal models carry
-// (checked against fal's model list 2026-11-18); the prefixed id did not exist, so the first poster
-// route failed and every poster fell back to the next one.
+// DefaultImageEndpoints are the ids the providers list. Seedream is "bytedance/seedream/..." on
+// fal, without the "fal-ai/" prefix the other fal models carry (checked against fal's model list
+// 2026-11-18); the prefixed id did not exist, so the first poster route failed and every poster
+// fell back to the next one. Since 2026-12-16 a picture drawn from words alone uses Seedream v5.5
+// (USD 0.03 at seedreamSize, and better liked than v5 lite at USD 0.035). With photos v5 lite
+// stays: v5.5 adds USD 0.012 for every photo sent.
 func DefaultImageEndpoints() ImageEndpoints {
 	return ImageEndpoints{
-		SeedreamText:      "bytedance/seedream/v5/lite/text-to-image",
+		SeedreamText:      "bytedance/seedream/v5.5/text-to-image",
 		SeedreamEdit:      "bytedance/seedream/v5/lite/edit",
 		NanoBanana2:       "fal-ai/nano-banana-2",
 		NanoBanana2Edit:   "fal-ai/nano-banana-2/edit",

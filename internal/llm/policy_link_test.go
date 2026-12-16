@@ -50,7 +50,10 @@ func TestStoredPolicyAndPricesOverride(t *testing.T) {
 	if got := p.PriceFor("openai", "gpt-4o-mini-2024-07-18"); got.In != 0.15 {
 		t.Fatalf("default price kept = %+v", got)
 	}
-	if got := p.PriceFor("openai", "gpt-5.1"); got.In != 2.5 {
+	if got := p.PriceFor("openai", "gpt-6-luna"); got.In != 0.1 || got.Out != 0.5 {
+		t.Fatalf("luna = %+v", got)
+	}
+	if got := p.PriceFor("openai", "gpt-5.1"); got.In != 5 {
 		t.Fatalf("unlisted model = %+v", got)
 	}
 	if got := p.PriceFor("ollama", "llama3.1:8b"); got.In != 0 || got.Out != 0 {

@@ -281,13 +281,14 @@ func (p *Posters) scene(ctx context.Context, rt Route, req PosterRequest) (strin
 	)
 	switch rt.Key {
 	case "fal/seedream-v5-lite":
-		// Seedream needs 2560x1440 to 4096x4096 pixels in total; the compositor scales down.
-		input = map[string]any{"prompt": prompt, "image_size": seedreamSize(req.Format), "num_images": 1}
 		// The standard poster model follows media/routes (route_models.go) over the endpoints.
 		text, edit := posterEndpoints(currentRouteModels(ctx).PosterStandard, p.endpoints.SeedreamText, p.endpoints.SeedreamEdit)
 		endpoint := text
 		if len(req.PhotoURLs) > 0 {
 			endpoint = edit
+		}
+		input = map[string]any{"prompt": prompt, "image_size": seedreamSize(endpoint, req.Format), "num_images": 1}
+		if len(req.PhotoURLs) > 0 {
 			input["image_urls"] = firstN(req.PhotoURLs, 10)
 		}
 		job = falJob(key, endpoint)
@@ -329,7 +330,23 @@ func (p *Posters) scene(ctx context.Context, rt Route, req PosterRequest) (strin
 	return out.Images[0].URL, nil
 }
 
-func seedreamSize(format string) map[string]int {
+// seedreamSize is the picture size asked of a Seedream endpoint; the compositor scales it to the
+// poster. v5 lite needs at least 2560x1440 pixels in total and costs the same at any size. v5.5
+// costs USD 0.03 up to 2,601,123 pixels and USD 0.0525 or more above (fal, 2026-12-16), so it is
+// asked for the largest size inside the first band.
+func seedreamSize(endpoint, format string) map[string]int {
+	if strings.Contains(endpoint, "/v5.5/") {
+		switch format {
+		case "1080x1350":
+			return map[string]int{"width": 1440, "height": 1800}
+		case "1080x1920":
+			return map[string]int{"width": 1206, "height": 2144}
+		case "1920x1080":
+			return map[string]int{"width": 2144, "height": 1206}
+		default:
+			return map[string]int{"width": 1600, "height": 1600}
+		}
+	}
 	switch format {
 	case "1080x1350":
 		return map[string]int{"width": 2160, "height": 2700}

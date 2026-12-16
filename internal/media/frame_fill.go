@@ -69,8 +69,9 @@ func (p *Posters) extend(ctx context.Context, link, format string) (string, floa
 		k := p.keys(ctx, rt.Provider)
 		switch key {
 		case "fal/seedream-v5-lite":
-			job = falJob(k, p.endpoints.orDefault().SeedreamEdit)
-			input = map[string]any{"prompt": prompt, "image_size": seedreamSize(format), "num_images": 1, "image_urls": []string{link}}
+			edit := p.endpoints.orDefault().SeedreamEdit
+			job = falJob(k, edit)
+			input = map[string]any{"prompt": prompt, "image_size": seedreamSize(edit, format), "num_images": 1, "image_urls": []string{link}}
 		case "fal/nano-banana-2":
 			job = falJob(k, p.endpoints.orDefault().NanoBanana2Edit)
 			input = map[string]any{"prompt": prompt, "aspect_ratio": aspectFor(format), "resolution": "2K", "output_format": "jpeg", "num_images": 1, "image_urls": []string{link}}

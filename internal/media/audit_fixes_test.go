@@ -82,8 +82,18 @@ func TestLandscapeSizesEverywhere(t *testing.T) {
 		soulAspect("1080x1350") != "3:4" || soulAspect("1080x1920") != "9:16" || soulAspect("1080x1080") != "1:1" {
 		t.Fatal("aspect ratios")
 	}
-	if sz := seedreamSize("1920x1080"); sz["width"] != 3840 || sz["height"] != 2160 {
+	d := DefaultImageEndpoints()
+	if sz := seedreamSize(d.SeedreamEdit, "1920x1080"); sz["width"] != 3840 || sz["height"] != 2160 {
 		t.Fatalf("seedream size: %v", sz)
+	}
+	// v5.5 stays inside its first price band and above its smallest size, at every shape.
+	for f, want := range Formats {
+		sz := seedreamSize(d.SeedreamText, f)
+		px := sz["width"] * sz["height"]
+		ratio := float64(sz["width"]) / float64(sz["height"]) * float64(want.Y) / float64(want.X)
+		if px < 921600 || px > 2601123 || ratio < 0.99 || ratio > 1.01 {
+			t.Fatalf("seedream v5.5 size for %s: %v", f, sz)
+		}
 	}
 	// Type is sized from the short side: a landscape caption is no bigger than a portrait one.
 	if layoutUnit(1920, 1080) != 1080 || layoutUnit(1080, 1920) != 1080 {

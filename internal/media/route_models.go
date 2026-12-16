@@ -249,11 +249,11 @@ func routeEndpoint(ctx context.Context, routeKey, fallback string) string {
 
 // imagePair is the text to image and edit endpoints for a configured poster model. The setting
 // names one of the pair; the other is its sibling (".../text-to-image" and ".../edit", or "x"
-// and "x/edit"). With nothing configured the route's own pair stays.
+// and "x/edit"). With nothing configured, or one of the route's own pair, that pair stays.
 func imagePair(configured, text, edit string) (string, string) {
 	c := strings.TrimSpace(configured)
 	switch {
-	case c == "":
+	case c == "", c == text, c == edit:
 		return text, edit
 	case strings.HasSuffix(c, "/edit"):
 		base := strings.TrimSuffix(c, "/edit")

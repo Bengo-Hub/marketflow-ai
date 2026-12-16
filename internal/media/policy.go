@@ -71,22 +71,25 @@ const DefaultStillTimeoutSeconds = 180
 const DefaultMaxVideoBudgetUSD = 2.0
 
 // DefaultRoutePolicy is the bake-off evidence as code defaults:
-//   - presenter: Creatify Boreal (owner's pick after the 2026-11-11 paid test: good lip-sync and
-//     picture at USD 0.01/s); premium Seedance 2.5 at 720p (2026-11-03 tier map);
-//   - ad clips: fal Hailuo 2.3 Fast (owner's pick, USD 0.19 per 6 s); premium Kling 3.0 std, the
-//     premium presenter's b-roll in the 2026-11-03 tier map;
-//   - motion posters: Hailuo 2.3 Fast; premium Seedance 2.5 Flash on fal, then Seedance 2.0 (2026-12-11 side by side);
-//   - storyboard stills: Soul v2 (USD 0.003); premium Seedream v5 lite;
-//   - posters: Seedream v5 lite with our compositor; premium Nano Banana Pro.
+//   - presenter: VEED Fabric; premium Seedance 2.5 at 720p (2026-11-03 tier map);
+//   - ad clips: fal Hailuo 2.3 Fast (owner's pick, USD 0.19 per 6 s), then MiniMax H3 Max Turbo;
+//     premium Kling 3.0 std, the premium presenter's b-roll in the 2026-11-03 tier map, then H3;
+//   - motion posters: Hailuo 2.3 Fast, then H3 Max Turbo; premium Seedance 2.5 Flash on fal, then
+//     Seedance 2.0 (2026-12-11 side by side), then H3;
+//   - storyboard stills: Soul v2 (USD 0.003); premium Seedream;
+//   - posters: Seedream with our compositor; premium Nano Banana Pro.
+//
+// The route key fal/seedream-v5-lite is kept from its first model: it now draws from words with
+// v5.5 and edits photos with v5 lite (DefaultImageEndpoints).
 func DefaultRoutePolicy() RoutePolicy {
 	return RoutePolicy{
 		Prefer: map[string][]string{
 			ScenarioPresenter + "/" + TierStandard: {"fal/veed-fabric"}, // Boreal is gone from fal (404, 2026-12-05)
 			ScenarioPresenter + "/" + TierPremium:  {"higgsfield/seedance-2.5-720p"},
-			ScenarioAdClip + "/" + TierStandard:    {"fal/hailuo-2.3-fast"},
-			ScenarioAdClip + "/" + TierPremium:     {"higgsfield/kling-v3-std"},
-			ScenarioMotion + "/" + TierStandard:    {"fal/hailuo-2.3-fast"},
-			ScenarioMotion + "/" + TierPremium:     {"fal/seedance-2.5-flash", "higgsfield/seedance-2.0"},
+			ScenarioAdClip + "/" + TierStandard:    {"fal/hailuo-2.3-fast", "fal/minimax-h3-max-turbo"},
+			ScenarioAdClip + "/" + TierPremium:     {"higgsfield/kling-v3-std", "fal/minimax-h3"},
+			ScenarioMotion + "/" + TierStandard:    {"fal/hailuo-2.3-fast", "fal/minimax-h3-max-turbo"},
+			ScenarioMotion + "/" + TierPremium:     {"fal/seedance-2.5-flash", "higgsfield/seedance-2.0", "fal/minimax-h3"},
 			ScenarioStill + "/" + TierStandard:     {"higgsfield/soul-v2"},
 			ScenarioStill + "/" + TierPremium:      {"fal/seedream-v5-lite"},
 			ScenarioPoster + "/" + TierStandard:    {"fal/seedream-v5-lite"},

@@ -334,7 +334,7 @@ func (s *Storyboards) generateFrom(ctx context.Context, rt Route, format, prompt
 	switch rt.Key {
 	case "fal/seedream-v5-lite":
 		job = falJob(key, s.endpoints.SeedreamEdit)
-		input = map[string]any{"prompt": prompt, "image_size": seedreamSize(format), "num_images": 1, "image_urls": []string{ref}}
+		input = map[string]any{"prompt": prompt, "image_size": seedreamSize(s.endpoints.SeedreamEdit, format), "num_images": 1, "image_urls": []string{ref}}
 	case "fal/nano-banana-pro":
 		job = falJob(key, s.endpoints.NanoBananaProEdit)
 		input = map[string]any{"prompt": prompt, "aspect_ratio": aspectFor(format), "resolution": "2K", "output_format": "jpeg", "num_images": 1, "image_urls": []string{ref}}

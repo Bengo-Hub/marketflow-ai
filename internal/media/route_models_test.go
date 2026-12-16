@@ -86,6 +86,9 @@ func TestPosterEndpoints(t *testing.T) {
 		{"bytedance/seedream/v5.5/edit", "bytedance/seedream/v5/lite/text-to-image", "bytedance/seedream/v5/lite/edit",
 			"bytedance/seedream/v5.5/text-to-image", "bytedance/seedream/v5.5/edit"},
 		{"bytedance/seedream/v5.5/text-to-image", "x/text-to-image", "x/edit", "bytedance/seedream/v5.5/text-to-image", "bytedance/seedream/v5.5/edit"},
+		// The default named in the setting keeps its own edit model.
+		{"bytedance/seedream/v5.5/text-to-image", "bytedance/seedream/v5.5/text-to-image", "bytedance/seedream/v5/lite/edit",
+			"bytedance/seedream/v5.5/text-to-image", "bytedance/seedream/v5/lite/edit"},
 		{"fal-ai/nano-banana-pro", "fal-ai/old", "fal-ai/old/edit", "fal-ai/nano-banana-pro", "fal-ai/nano-banana-pro/edit"},
 		// nano-banana-pro-2 has no /edit sibling listed: photos keep the route's edit endpoint.
 		{"fal-ai/nano-banana-pro-2", "fal-ai/nano-banana-pro", "fal-ai/nano-banana-pro/edit", "fal-ai/nano-banana-pro-2", "fal-ai/nano-banana-pro/edit"},
