@@ -80,7 +80,7 @@ I replaced a model where the new one is better and costs no more, and added the 
 - Kling 3.0 Pro still goes first for scenes that show screens or signs, because it takes a negative prompt and H3 does not.
 - H3 makes 5 to 15 s and its default resolution is 2K, which costs more, so the route always asks for 768P.
 - The route key `fal/seedream-v5-lite` keeps its old name, because saved policies and cost records use it. Its price stays at USD 0.035, the dearer of the two models behind it.
-- H3 becomes a default only after a paid side by side against Hailuo 2.3 Fast and Seedance 2.5 Flash.
+- H3 Max Turbo won the paid side by side against Hailuo 2.3 Fast (see the next section). Seedance 2.5 Flash costs USD 1.51 for 5 seconds, above the limit of one comparison, so it was not in it.
 
 Text models follow the provider settings. The client now sends OpenAI's newer models (`gpt-5` on and the o-series) `max_completion_tokens` and no temperature, and turns reasoning off when the call carries tools, which is the only way `gpt-6-luna` takes tools on Chat Completions. `gpt-6.2-sol` takes no tools there at all, so it must not be named for a class that calls tools.
 
@@ -97,6 +97,18 @@ A platform owner can make the same 5 second clip on two to four clip models unde
 - `MF_MEDIA_TRIAL_MAX_USD` caps one comparison (default 1). A dearer choice is refused before anything is paid.
 - The cost goes to the cost ledger of the organisation the caller signed in with.
 - A tier saved with H3 or H3 Max Turbo sends that model's own input (768P, its own lengths) and is costed at its own price.
+
+First comparison, 16 December 2026: a data centre aisle without people, a slow push in, 5 seconds, USD 0.69 in all.
+
+| Model | Cost | Time | Result |
+|---|---|---|---|
+| Hailuo 2.3 Fast | USD 0.19 | 56 s | Added three people and a bottle with garbled text |
+| MiniMax H3 Max Turbo | USD 0.20 | 11 s | True to the photo |
+| MiniMax H3 | USD 0.30 | 96 s | True to the photo |
+
+- The standard clip tier (`media.route.video_standard`) runs MiniMax H3 Max Turbo in production since that day. The built-in default stays Hailuo 2.3 Fast.
+- Our standing prompt lines speak of people and "the product" in every clip. Hailuo drew both into a scene that had neither; H3 did not.
+- The scene had no people. A scene with people has not been compared yet.
 
 Code: `internal/media/clip_trials.go`, `internal/llm/price_lookup.go`, `internal/httpapi/handlers/clip_trials.go`, `internal/httpapi/handlers/model_prices.go`.
 
