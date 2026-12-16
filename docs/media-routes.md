@@ -84,6 +84,22 @@ I replaced a model where the new one is better and costs no more, and added the 
 
 Text models follow the provider settings. The client now sends OpenAI's newer models (`gpt-5` on and the o-series) `max_completion_tokens` and no temperature, and turns reasoning off when the call carries tools, which is the only way `gpt-6-luna` takes tools on Chat Completions. `gpt-6.2-sol` takes no tools there at all, so it must not be named for a class that calls tools.
 
+### Comparing clip models before a switch (2026-12-16)
+
+A platform owner can make the same 5 second clip on two to four clip models under Platform > Providers > fal.ai and then switch a tier to the better one. Service key routes:
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/internal/creative/clip-trials` | The models a comparison can run with their cost, the cost limit, and the last comparisons (20 kept, for 90 days, in Redis). |
+| `POST /api/v1/internal/creative/clip-trials` | Starts a comparison and answers 202. Each model runs once on its own, with no fallback, so every clip is the work of the model named beside it. |
+| `GET /api/v1/internal/models/prices?provider=&models=` | The list price per million tokens this service costs each text model at. |
+
+- `MF_MEDIA_TRIAL_MAX_USD` caps one comparison (default 1). A dearer choice is refused before anything is paid.
+- The cost goes to the cost ledger of the organisation the caller signed in with.
+- A tier saved with H3 or H3 Max Turbo sends that model's own input (768P, its own lengths) and is costed at its own price.
+
+Code: `internal/media/clip_trials.go`, `internal/llm/price_lookup.go`, `internal/httpapi/handlers/clip_trials.go`, `internal/httpapi/handlers/model_prices.go`.
+
 ### Seedance 2.5 on fal, and Boreal gone (2026-12-11)
 
 The new-models notice listed fal's `bytedance/seedance-2.5/reference-to-video` and `bytedance/seedance-2.5/image-to-video`, and ElevenLabs' `eleven_voice_changer_v2`. What I found and did:

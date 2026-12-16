@@ -227,11 +227,11 @@ func (c *Clips) Animate(ctx context.Context, req ClipRequest, path string) (stri
 			if refused, why := inputRefused(err); refused {
 				rememberRefusal(ctx, rt.Key, why)
 			}
-			c.router.Failed(rt.Key, err, ctx.Err() != nil)
+			c.router.Failed(rt.healthKey(), err, ctx.Err() != nil)
 			c.logger.Warn("clip route failed, trying the next", zap.String("route", rt.Key), zap.Error(err))
 			continue
 		}
-		c.router.Succeeded(rt.Key)
+		c.router.Succeeded(rt.healthKey())
 		return src, rt, i + 1, nil
 	}
 	if lastErr == nil {
@@ -361,6 +361,7 @@ func (c *Clips) order(ctx context.Context, scenario, tier string, secs float64, 
 		// No premium clip route can take it (offline, unpaid or low): the standard ones do.
 		routes = c.router.OrderPreferred(CapImageToVideo, TierStandard, secs, ok, prefer(ctx, scenario, TierStandard))
 	}
+	routes = configuredClipRoutes(ctx, routes)
 	if !avoidText {
 		return routes
 	}

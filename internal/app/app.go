@@ -619,6 +619,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			// A running render's steps go the same way, once per step (J6).
 			WithProgressPush(media.NewJobProgressPush(cfg.AI.MarketFlowAPIURL, cfg.App.InternalServiceKey, logger))
 		osHandler.SetVideo(mediaJobs, clips, ads, storyboards)
+		osHandler.SetClipTrials(media.NewClipTrials(clips, mediaJobs, redisClient, cfg.Redis.Namespace, media.ClipTrialMaxUSD(os.Getenv), logger))
 	}
 	// Higgsfield pushes finished jobs to this service (signed); polling is the fallback.
 	hfSecrets := higgsfieldWebhookSecrets(resolver)
@@ -823,6 +824,10 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// Pictures made with AI for the Studio's picture picker (plan item 35).
 		r.Post("/creative/pictures", osHandler.Pictures)
 		r.Post("/creative/clip", osHandler.Clip)
+		// One picture animated on several fal models, compared on Platform > Providers.
+		r.Get("/creative/clip-trials", osHandler.ClipTrials)
+		r.Get("/models/prices", osHandler.ModelPrices)
+		r.Post("/creative/clip-trials", osHandler.StartClipTrial)
 		r.Post("/creative/script", osHandler.Script)
 		r.Post("/creative/script/settings", osHandler.ScriptSettings)
 		r.Post("/creative/script/scene-change", osHandler.SceneChange)

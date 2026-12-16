@@ -55,6 +55,7 @@ type OSHandler struct {
 	posters     *media.Posters
 	jobs        *media.Jobs // motion posters and video ads (video.go)
 	clips       *media.Clips
+	trials      *media.ClipTrials // clip model comparisons (clip_trials.go)
 	ads         *media.Ads
 	storyboards *media.Storyboards
 	gate        *assistgate.Gate  // the WhatsApp assistant gate (whatsapp_ask.go)

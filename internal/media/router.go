@@ -51,6 +51,17 @@ type Route struct {
 	// NegativePrompt marks a route whose provider schema takes a negative_prompt; scenes that
 	// show screens or signs prefer it, because a negative prompt keeps invented writing out.
 	NegativePrompt bool
+	// slot is the built-in route whose place this one took in a configured clip tier
+	// (configuredClipRoutes); "" for a route that runs as itself.
+	slot string
+}
+
+// healthKey is the key the router keeps this route's outcomes under.
+func (rt Route) healthKey() string {
+	if rt.slot != "" {
+		return rt.slot
+	}
+	return rt.Key
 }
 
 // weights from docs/integrations/video-generation-providers.md: quality, cost,
