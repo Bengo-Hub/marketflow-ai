@@ -39,7 +39,7 @@ const (
 
 // Comparison errors the caller can fix.
 var (
-	ErrTrialModels = errors.New("media: pick two to four different clip models from the list")
+	ErrTrialModels = errors.New("media: pick one to four different clip models from the list")
 	ErrTrialCost   = errors.New("media: this comparison costs more than the limit")
 	ErrTrialFunds  = errors.New("media: the fal.ai balance does not cover this comparison")
 )
@@ -158,7 +158,8 @@ func (t *ClipTrials) MaxUSD() float64 { return t.maxUSD }
 
 // plan checks a request and returns its routes and their cost. Nothing is paid before it passes.
 func (t *ClipTrials) plan(endpoints []string) ([]Route, float64, error) {
-	if len(endpoints) < 2 || len(endpoints) > maxTrialModels {
+	// One model is allowed: it tries a motion, or a single model, without paying for a second clip.
+	if len(endpoints) == 0 || len(endpoints) > maxTrialModels {
 		return nil, 0, ErrTrialModels
 	}
 	seen := map[string]bool{}

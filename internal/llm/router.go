@@ -94,6 +94,16 @@ type Router struct {
 	nowFn    func() time.Time
 	// onCall receives every finished call (the per-tenant cost ledger); nil records nothing.
 	onCall func(ctx context.Context, c Call)
+	// onNoCredits is told which provider refused a call for lack of credits (SetNoCredits).
+	onNoCredits func(provider string)
+}
+
+// SetNoCredits sets what runs when a provider refuses a call because its account has no credits
+// left. It runs on its own goroutine, so a call never waits for the alert.
+func (r *Router) SetNoCredits(f func(provider string)) {
+	r.mu.Lock()
+	r.onNoCredits = f
+	r.mu.Unlock()
 }
 
 // Config configures a Router.
@@ -485,6 +495,15 @@ func (r *Router) order(targets []Target) []Target {
 // failed records a failed attempt; internal/breaker decides what counts.
 func (r *Router) failed(parent context.Context, k string, err error) {
 	r.br.Failed(k, err, parent.Err() != nil)
+	if !ai.NoCredits(err) {
+		return
+	}
+	r.mu.Lock()
+	notify := r.onNoCredits
+	r.mu.Unlock()
+	if provider, _, ok := strings.Cut(k, "|"); ok && notify != nil {
+		go notify(provider)
+	}
 }
 
 func (r *Router) succeed(k string) { r.br.Succeeded(k) }

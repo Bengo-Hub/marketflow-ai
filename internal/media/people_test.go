@@ -16,7 +16,7 @@ func TestPeopleLineReachesEveryPrompt(t *testing.T) {
 	if p := StillPrompt("1080x1920", DeliveryUGC, withStillCues("a cashier at the till", nil, who)); !strings.Contains(p, want) || strings.Contains(p, "East African") {
 		t.Fatalf("ugc still: %s", p)
 	}
-	if p := clipPrompt(withBrandCues("slow push in", nil, who)); !strings.Contains(p, want) {
+	if p := clipPrompt(withBrandCues("slow push in on the cashier", nil, who)); !strings.Contains(p, want) {
 		t.Fatalf("clip: %s", p)
 	}
 	if p := posterScenePrompt(PosterRequest{Prompt: "a busy shop", People: "Black Kenyan"}); !strings.Contains(p, want) {

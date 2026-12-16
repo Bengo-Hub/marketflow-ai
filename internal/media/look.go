@@ -14,7 +14,7 @@ package media
 const adLook = "Warm natural light from one side (window light indoors, low golden sun outdoors) with soft shadows; " +
 	"one clear subject in sharp focus over a softly blurred background; eye-level camera; rich but true colours."
 
-// productHandling is added to every generated clip: a product in the frame is used, not displayed.
+// productHandling is added to every generated clip that shows a product: it is used, not displayed.
 const productHandling = "If a product is in the frame it stays upright with its label towards the camera and is used naturally by hands " +
 	"(poured, squeezed, applied, opened or held), never floating, melting or changing shape."
 

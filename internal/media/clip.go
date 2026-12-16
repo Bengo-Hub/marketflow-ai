@@ -399,15 +399,7 @@ var writingWords = []string{"screen", "monitor", "laptop", "computer", "tablet",
 
 // showsWriting reports whether a scene's visual names something that carries writing.
 func showsWriting(visual string) bool {
-	words := " " + strings.Join(strings.FieldsFunc(strings.ToLower(visual), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z')
-	}), " ") + " "
-	for _, w := range writingWords {
-		if strings.Contains(words, " "+w+" ") || strings.Contains(words, " "+w+"s ") {
-			return true
-		}
-	}
-	return false
+	return namesAny(visual, writingWords)
 }
 
 // silentPeople is the rule for people in every picture and clip that is not a lip-synced presenter.
@@ -420,6 +412,41 @@ const reactingPeople = "The main person reacts visibly to the moment the voice-o
 	"(raised eyebrows, a tired sigh, a surprised laugh) and a natural gesture with their hands, lips together or only " +
 	"slightly parted, never speaking or mouthing words, not looking at the camera."
 
+// noNewPeople replaces silentPeople in a clip whose scene names nobody. A clip model draws what the
+// prompt speaks of: on 2026-12-16 Hailuo added three people and a bottle to an empty data centre
+// because every clip prompt spoke of people and a product. People already in the picture are still
+// kept from talking.
+const noNewPeople = "Nobody new comes into view and no object is added; anyone already there keeps their mouth closed and does not look at the camera."
+
+// keepShape ends the prompt of a clip whose scene names no product.
+const keepShape = "Everything in the picture keeps its shape, colour and place."
+
+// peopleWords are words of a scene that say a person is in it.
+var peopleWords = []string{"person", "people", "man", "men", "woman", "women", "boy", "girl", "child", "children", "kid", "baby",
+	"family", "families", "mother", "mum", "mom", "father", "dad", "parent", "friend", "couple", "bride", "groom", "guest",
+	"customer", "client", "shopper", "buyer", "shopkeeper", "owner", "cashier", "attendant", "assistant", "seller", "vendor",
+	"trader", "hawker", "waiter", "waitress", "chef", "cook", "barista", "barber", "hairdresser", "tailor", "student", "pupil",
+	"teacher", "lecturer", "nurse", "doctor", "patient", "pharmacist", "farmer", "driver", "rider", "passenger", "pedestrian",
+	"worker", "staff", "team", "crew", "technician", "engineer", "manager", "founder", "director", "employee", "colleague",
+	"presenter", "crowd", "audience", "queue", "hand", "finger", "face", "he", "she", "him", "her", "they", "someone", "everyone"}
+
+// productWords are words of a scene that say a product is shown.
+var productWords = []string{"product", "pack", "packet", "package", "packaging", "bottle", "jar", "tube", "sachet", "carton", "tin",
+	"label", "pouch", "box", "boxes", "bag"}
+
+// namesAny reports whether text has one of the words, alone or with a plural s.
+func namesAny(text string, words []string) bool {
+	padded := " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z')
+	}), " ") + " "
+	for _, w := range words {
+		if strings.Contains(padded, " "+w+" ") || strings.Contains(padded, " "+w+"s ") {
+			return true
+		}
+	}
+	return false
+}
+
 // hookPeople turns an opening scene's silent people into a visible reaction in both its picture
 // and its clip prompt.
 func hookPeople(sp *ScenePlan) {
@@ -431,11 +458,17 @@ func hookPeople(sp *ScenePlan) {
 const defaultMotion = "Slow, smooth camera push-in; subtle natural motion in the scene"
 
 // withBrandCues adds the brand colours and the people the offering is for to a clip's motion, as
-// the poster scene prompt does (decisions log 164); with neither it returns p unchanged.
+// the poster scene prompt does (decisions log 164); with neither it returns p unchanged. The people
+// are named only for a scene that has people: the clip starts from a finished picture, so whoever is
+// in it is already drawn, and naming people for an empty scene makes the model add them.
 func withBrandCues(p string, palette [][3]int, who Who) string {
-	names := paletteNames(palette)
-	audience := strings.TrimRight(strings.TrimSpace(who.Audience), ". ")
-	people := peopleLine(who.People)
+	names, where := paletteNames(palette), "set and props"
+	audience, people := "", ""
+	if namesAny(p, peopleWords) {
+		where = "set, props and clothing"
+		audience = strings.TrimRight(strings.TrimSpace(who.Audience), ". ")
+		people = peopleLine(who.People)
+	}
 	if names == "" && audience == "" && people == "" {
 		return p
 	}
@@ -444,7 +477,7 @@ func withBrandCues(p string, palette [][3]int, who Who) string {
 	}
 	p = strings.TrimRight(strings.TrimSpace(p), ". ")
 	if names != "" {
-		p += ". The brand's " + names + " stay in the set, props and clothing, natural and not overdone"
+		p += ". The brand's " + names + " stay in the " + where + ", natural and not overdone"
 	}
 	if audience != "" {
 		p += ". The people in view are the ones it is for: " + truncate(audience, 160)
@@ -464,7 +497,16 @@ func clipPrompt(p string) string {
 	// audit: garbled captions in Hailuo clips), so the ban names each kind of writing.
 	// A clip is never lip-synced: a face talking or smiling at the camera under the voice-over looks
 	// like a broken presenter (owner, 2026-11-24), so people in it keep to what they are doing.
-	return p + ". " + silentPeople + " " + productHandling + " No text, no letters, no subtitles, no captions, no signs, no screen writing, no logos added. Keep the product unchanged."
+	// The lines about people and a product go only to scenes that have them (noNewPeople).
+	people, product, end := noNewPeople, "", keepShape
+	if namesAny(p, peopleWords) {
+		people = silentPeople
+	}
+	if namesAny(p, productWords) {
+		product, end = productHandling+" ", "Keep the product unchanged."
+	}
+	return strings.TrimRight(p, ". ") + ". " + people + " " + product +
+		"No text, no letters, no subtitles, no captions, no signs, no screen writing, no logos added. " + end
 }
 
 // save downloads the provider's clip to path (bounded).

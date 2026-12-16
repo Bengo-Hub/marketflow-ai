@@ -11,6 +11,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-ai/internal/config"
+	"github.com/bengobox/marketflow-ai/internal/llm"
 	"github.com/bengobox/marketflow-ai/internal/media"
 	"github.com/bengobox/marketflow-ai/internal/providerbalance"
 	"github.com/bengobox/marketflow-ai/internal/providers"
@@ -18,8 +19,9 @@ import (
 
 // startBalanceWatch runs the provider balance watcher in the background and returns its stop
 // function. The alerts go out on NATS (billing.balance.low) when MF_EVENTS_NATS_URL is set;
-// without it the router gate still works and alerts are only logged.
-func startBalanceWatch(cfg *config.Config, resolver *providers.Resolver, rdb *redis.Client, logger *zap.Logger) func() {
+// without it the router gate still works and alerts are only logged. models reports the text
+// providers that refuse a call for lack of credits, which have no balance to read.
+func startBalanceWatch(cfg *config.Config, resolver *providers.Resolver, models *llm.Router, rdb *redis.Client, logger *zap.Logger) func() {
 	// ClaimOnce (the once-per-day alert claim) needs the shared lease client.
 	sharedcache.SetLeaseClient(rdb)
 	// A platform library item is filled by one replica at a time (media/library_fill.go).
@@ -62,6 +64,7 @@ func startBalanceWatch(cfg *config.Config, resolver *providers.Resolver, rdb *re
 			w.Publish = events.NewJetStreamAdapter(js, logger).Publish
 		}
 	}
+	models.SetNoCredits(w.Refused)
 	ctx, cancel := context.WithCancel(context.Background())
 	go w.Run(ctx)
 	return func() {

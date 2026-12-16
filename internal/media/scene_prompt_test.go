@@ -62,8 +62,8 @@ func TestScenePromptPlacesTheSceneInTheBusinessTown(t *testing.T) {
 }
 
 func TestClipPromptNamesBrandColoursAndAudience(t *testing.T) {
-	p := clipPrompt(withBrandCues("Slow pan over the jar", [][3]int{{0x6d, 0x28, 0xd9}}, Who{Audience: "busy mothers"}))
-	for _, want := range []string{"Slow pan over the jar", "purple", "busy mothers", "Keep the product unchanged."} {
+	p := clipPrompt(withBrandCues("A mother opens the jar", [][3]int{{0x6d, 0x28, 0xd9}}, Who{Audience: "busy mothers"}))
+	for _, want := range []string{"A mother opens the jar", "purple", "busy mothers", "Keep the product unchanged."} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("missing %q in %q", want, p)
 		}
@@ -71,8 +71,32 @@ func TestClipPromptNamesBrandColoursAndAudience(t *testing.T) {
 	if withBrandCues("x", nil, Who{Audience: " "}) != "x" {
 		t.Fatal("no palette and no audience leave the prompt as it is")
 	}
-	if p := withBrandCues("", nil, Who{Audience: "students"}); !strings.HasPrefix(p, defaultMotion) {
+	if p := withBrandCues("", [][3]int{{0x6d, 0x28, 0xd9}}, Who{Audience: "students"}); !strings.HasPrefix(p, defaultMotion) {
 		t.Fatalf("empty motion keeps the default: %q", p)
+	}
+}
+
+// A clip prompt speaks of people and a product only when the scene has them (2026-12-16: Hailuo
+// drew three people and a bottle into an empty data centre).
+func TestClipPromptNamesOnlyWhatTheSceneHas(t *testing.T) {
+	who := Who{Audience: "shop owners", People: "Black Kenyan"}
+	p := clipPrompt(withBrandCues("Slow push in along the server racks.", [][3]int{{0x6d, 0x28, 0xd9}}, who))
+	for _, bad := range []string{"shop owners", "Black Kenyan", "product", "hands", "bottle", "clothing", ".. "} {
+		if strings.Contains(p, bad) {
+			t.Errorf("an empty scene speaks of %q: %s", bad, p)
+		}
+	}
+	for _, want := range []string{noNewPeople, keepShape, "No text", "purple"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("missing %q: %s", want, p)
+		}
+	}
+	p = clipPrompt(withBrandCues("The assistant hands the receipt to a customer", nil, who))
+	if !strings.Contains(p, silentPeople) || !strings.Contains(p, "Black Kenyan") || strings.Contains(p, productHandling) {
+		t.Errorf("a scene with people and no product: %s", p)
+	}
+	if namesAny("the theme of her1 shelf", peopleWords) != true || namesAny("a manual for the kitchen", peopleWords) {
+		t.Error("words are matched whole")
 	}
 }
 

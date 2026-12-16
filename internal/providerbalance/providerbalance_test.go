@@ -177,4 +177,13 @@ func TestWatcherGatesAndAlertsOncePerDay(t *testing.T) {
 	if l := LowMark("characters", nil); l != DefaultLowWaterCharacters {
 		t.Fatalf("character mark = %v", l)
 	}
+	// A text provider that refuses for lack of credits raises the empty alert once that day.
+	w.Refused("openai")
+	w.Refused("openai")
+	if len(published) != 3 {
+		t.Fatalf("published %d alerts, want one for OpenAI", len(published))
+	}
+	if o := published[2].Payload; o["resource"] != "openai" || o["resource_label"] != "OpenAI" || o["level"] != "empty" {
+		t.Fatalf("openai alert = %v", o)
+	}
 }

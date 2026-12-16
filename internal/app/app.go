@@ -534,7 +534,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	mediaStore, err := objectstore.New("marketflow", objectstore.FromEnv())
 	// Provider balances feed every media pipeline's route choice and the platform
 	// owner's low-balance alerts, so the watcher runs whatever the storage state.
-	stopBackground := startBalanceWatch(cfg, resolver, redisClient, logger)
+	stopBackground := startBalanceWatch(cfg, resolver, modelRouter, redisClient, logger)
 	// Each finished day of per-tenant AI cost goes to subscriptions-api (costledger.Run: bounded
 	// tries per day, backoff between failed runs). It stops with the other background work.
 	if rep, ok := creditSpender.(costledger.Reporter); ok {

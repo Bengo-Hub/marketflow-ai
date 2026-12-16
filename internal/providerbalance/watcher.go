@@ -145,8 +145,40 @@ func (w *Watcher) load(ctx context.Context) {
 	}
 }
 
+// textProviderLabels name the text providers in an alert.
+var textProviderLabels = map[string]string{"openai": "OpenAI", "anthropic": "Anthropic", "groq": "Groq", "openrouter": "OpenRouter"}
+
+// Refused raises the empty alert for a provider that refused a call for lack of credits, once a
+// day. The text providers have no call that reads a prepaid balance (checked 2026-12-16), so their
+// own refusal is the only sign: on that day OpenAI had run out and nobody was told.
+func (w *Watcher) Refused(provider string) {
+	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
+	defer cancel()
+	label := textProviderLabels[provider]
+	if label == "" {
+		label = provider
+	}
+	var s Settings
+	if w.Settings != nil {
+		s = w.Settings(ctx, provider)
+	}
+	w.alert(ctx, refusal{provider, label}, Reading{Unit: "usd", At: now().UTC()}, 0, s)
+}
+
+// refusal names a provider in an alert that no reading backs.
+type refusal struct{ provider, label string }
+
+func (r refusal) Provider() string { return r.provider }
+func (r refusal) Label() string    { return r.label }
+
+// named is what an alert needs to know of a provider.
+type named interface {
+	Provider() string
+	Label() string
+}
+
 // alert raises billing.balance.low for the platform owner, once per provider, level and day.
-func (w *Watcher) alert(ctx context.Context, rd Reader, r Reading, mark float64, s Settings) {
+func (w *Watcher) alert(ctx context.Context, rd named, r Reading, mark float64, s Settings) {
 	level, low := balancealert.LevelOf(r.Remaining, mark)
 	if !low {
 		return

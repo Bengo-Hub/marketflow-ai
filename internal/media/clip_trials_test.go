@@ -108,7 +108,7 @@ func TestClipTrialRefusals(t *testing.T) {
 		eps  []string
 		want error
 	}{
-		"one model":     {[]string{epH3}, ErrTrialModels},
+		"no model":      {nil, ErrTrialModels},
 		"same twice":    {[]string{epH3, epH3}, ErrTrialModels},
 		"unknown model": {[]string{epH3, "some/other-model"}, ErrTrialModels},
 		"over the cap":  {[]string{epH3, epFlash}, ErrTrialCost},

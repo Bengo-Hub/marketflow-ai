@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 )
 
 // StatusError is a non-200 reply from a model provider. Callers use the code to
@@ -33,7 +34,7 @@ func StatusCode(err error) int {
 // replies (bad request, unknown model) are not provider outages.
 func Retryable(err error) bool {
 	switch c := StatusCode(err); {
-	case c == 0:
+	case c == 0, NoCredits(err):
 		return true
 	case c == http.StatusTooManyRequests, c == http.StatusRequestTimeout, c >= 500:
 		return true
@@ -48,7 +49,32 @@ func Retryable(err error) bool {
 // cannot help.
 func AuthFailure(err error) bool {
 	c := StatusCode(err)
-	return c == http.StatusUnauthorized || c == http.StatusForbidden || c == http.StatusPaymentRequired
+	return c == http.StatusUnauthorized || c == http.StatusForbidden || NoCredits(err)
+}
+
+// noCreditsWords are how the text providers say the account's prepaid credits are used up. OpenAI
+// answers 429 like a rate limit and Anthropic 400 like a bad request, so the code alone is not enough.
+var noCreditsWords = []string{"insufficient_quota", "no credits remaining", "exceeded your current quota", "credit balance is too low"}
+
+// NoCredits reports a refusal because the provider account has no credits left.
+func NoCredits(err error) bool {
+	var se *StatusError
+	if !errors.As(err, &se) {
+		return false
+	}
+	if se.Code == http.StatusPaymentRequired {
+		return true
+	}
+	if se.Code < 400 || se.Code >= 500 {
+		return false
+	}
+	body := strings.ToLower(se.Body)
+	for _, w := range noCreditsWords {
+		if strings.Contains(body, w) {
+			return true
+		}
+	}
+	return false
 }
 
 type failFastKey struct{}

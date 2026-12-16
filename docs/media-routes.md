@@ -84,9 +84,11 @@ I replaced a model where the new one is better and costs no more, and added the 
 
 Text models follow the provider settings. The client now sends OpenAI's newer models (`gpt-5` on and the o-series) `max_completion_tokens` and no temperature, and turns reasoning off when the call carries tools, which is the only way `gpt-6-luna` takes tools on Chat Completions. `gpt-6.2-sol` takes no tools there at all, so it must not be named for a class that calls tools.
 
+The text providers have no call that reads a prepaid balance, so the balance watcher cannot warn before they run out. When one refuses a call because its account has no credits, the model router reports it, the platform owner gets the same "balance empty" alert as for fal and ElevenLabs (once a day, with the provider's billing page), and that model rests for 10 minutes while the next target answers (`ai.NoCredits`, `Router.SetNoCredits`, `providerbalance.Watcher.Refused`).
+
 ### Comparing clip models before a switch (2026-12-16)
 
-A platform owner can make the same 5 second clip on two to four clip models under Platform > Providers > fal.ai and then switch a tier to the better one. Service key routes:
+A platform owner can make the same 5 second clip on up to four clip models (one through the route alone, two or more on the screen) under Platform > Providers > fal.ai and then switch a tier to the better one. Service key routes:
 
 | Route | What it does |
 |---|---|
@@ -106,9 +108,15 @@ First comparison, 16 December 2026: a data centre aisle without people, a slow p
 | MiniMax H3 Max Turbo | USD 0.20 | 11 s | True to the photo |
 | MiniMax H3 | USD 0.30 | 96 s | True to the photo |
 
+Second comparison, the same day: a busy shop counter, five people, cash changing hands, 5 seconds, USD 0.39 in all.
+
+| Model | Cost | Time | Result |
+|---|---|---|---|
+| Hailuo 2.3 Fast | USD 0.19 | 81 s | The customer vanishes, the owner turns away, the money loses its shape, the camera drifts off the till |
+| MiniMax H3 Max Turbo | USD 0.20 | 9 s | Faces, uniforms, till and cash stay the same. Small flaws: a person at the back gains a bottle, the till screen lights up |
+
 - The standard clip tier (`media.route.video_standard`) runs MiniMax H3 Max Turbo in production since that day. The built-in default stays Hailuo 2.3 Fast.
-- Our standing prompt lines speak of people and "the product" in every clip. Hailuo drew both into a scene that had neither; H3 did not.
-- The scene had no people. A scene with people has not been compared yet.
+- Our standing prompt lines spoke of people and "the product" in every clip, and Hailuo drew both into a scene that had neither. A clip prompt now speaks of people only when the scene names them, and of a product only when one is shown (`clipPrompt` in `internal/media/clip.go`). Every other scene is told that nobody new comes into view.
 
 Code: `internal/media/clip_trials.go`, `internal/llm/price_lookup.go`, `internal/httpapi/handlers/clip_trials.go`, `internal/httpapi/handlers/model_prices.go`.
 
