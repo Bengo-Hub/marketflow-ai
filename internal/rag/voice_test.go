@@ -15,7 +15,7 @@ func TestVoiceRule(t *testing.T) {
 	ctx := context.Background()
 	public := ChatInput{PublicMode: true, TenantID: uuid.New()}
 	def := (&Pipeline{}).voiceRule(ctx, public)
-	for _, want := range []string{"HOW YOU TALK", "humour", "Swahili", "never reuse"} {
+	for _, want := range []string{"HOW YOU TALK", "humour", "Swahili", "never reuse", "no tables", "60 words"} {
 		if !strings.Contains(def, want) {
 			t.Errorf("default voice lacks %q", want)
 		}
