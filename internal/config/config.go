@@ -151,6 +151,11 @@ type AIConfig struct {
 	// Notifications service for the widget's support routing: the email and WhatsApp notice to a
 	// business's team when its plan has no ticketing (internal/support).
 	NotificationsURL string `env:"NOTIFICATIONS_URL" envDefault:"http://notifications-api.notifications.svc.cluster.local:4000"`
+
+	// erp-api owns recruitment: before answering someone who asks for an attachment or a job, Vera
+	// reads the business's open careers postings (public GET /api/v1/careers/{slug}/postings).
+	// Empty turns the check off, and the answer says it cannot see an intake.
+	ERPAPIURL string `env:"ERP_API_URL" envDefault:"http://erp-api.erp.svc.cluster.local:80"`
 }
 
 func Load() (*Config, error) {

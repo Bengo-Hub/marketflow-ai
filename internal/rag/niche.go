@@ -177,7 +177,22 @@ func isGreeting(q string) bool {
 		"sup", "yo", "howdy", "hi there", "hello there", "hey there":
 		return true
 	}
-	return false
+	return swahiliGreeting(q) != ""
+}
+
+// swahiliGreeting is the usual answer to a Swahili or Sheng greeting ("Mambo?" "Poa!"), or ""
+// when the turn is not one. Kenyan visitors often open this way, and an English brochure line
+// back sounds like a machine.
+func swahiliGreeting(q string) string {
+	switch trimTurn(q) {
+	case "habari", "habari yako", "habari gani", "habari za asubuhi", "habari za mchana", "habari za jioni":
+		return "Nzuri sana!"
+	case "mambo", "mambo vipi", "niaje", "sasa", "vipi", "sema", "sasa vipi":
+		return "Poa sana!"
+	case "hujambo", "hamjambo":
+		return "Sijambo!"
+	}
+	return ""
 }
 
 // isClosing reports a sign-off such as "thanks" or "bye". It is never answered with an
@@ -185,10 +200,25 @@ func isGreeting(q string) bool {
 func isClosing(q string) bool {
 	switch trimTurn(q) {
 	case "thanks", "thank you", "thank u", "thanks a lot", "ok thanks", "okay thanks", "ok thank you",
-		"bye", "goodbye", "good bye", "bye bye", "ok bye", "okay bye", "see you", "later", "asante":
+		"thanks so much", "thank you so much", "thank you very much", "many thanks",
+		// 22 December 2026: "Appreciate" went to the model and got "Have a great day!" again.
+		"appreciate", "appreciated", "appreciate it", "much appreciated", "i appreciate",
+		"bye", "goodbye", "good bye", "bye bye", "ok bye", "okay bye", "see you", "later",
+		"asante", "asante sana", "asante sana sana", "sawa asante", "shukran", "nashukuru",
+		"kwaheri", "tutaonana", "baadaye":
 		return true
 	}
 	return isAck(q)
+}
+
+// swahiliTurn reports a sign-off said in Swahili, answered in Swahili.
+func swahiliTurn(t string) bool {
+	for _, w := range []string{"asante", "shukran", "nashukuru", "kwaheri", "tutaonana", "baadaye", "sawa"} {
+		if strings.Contains(t, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // isAck reports a bare acknowledgement such as "ok". In a running conversation it usually means
@@ -202,16 +232,61 @@ func isAck(q string) bool {
 	return false
 }
 
-// closingReply is the one-line sign-off for isClosing.
-func closingReply(q string) string {
-	switch t := trimTurn(q); {
-	case strings.Contains(t, "bye") || t == "see you" || t == "later":
-		return "Bye for now, and feel free to message any time."
-	case strings.Contains(t, "thank") || t == "asante":
-		return "You're welcome! Let me know if there's anything else."
+// closingReply is the one-line sign-off for isClosing: never a line Vera already said in this
+// conversation, in Swahili when the visitor signed off in Swahili, and a playful one for a
+// second thank-you (pick).
+func closingReply(input ChatInput) string {
+	t := trimTurn(input.Question)
+	sw := swahiliTurn(t)
+	bye := strings.Contains(t, "bye") || t == "see you" || t == "later" || t == "kwaheri" || t == "tutaonana" || t == "baadaye"
+	thanks := strings.Contains(t, "thank") || strings.Contains(t, "apprecia") || strings.Contains(t, "asante") ||
+		t == "shukran" || t == "nashukuru" || t == "many thanks"
+	switch {
+	case bye && sw:
+		return pick(input, byeSwahili...)
+	case bye:
+		return pick(input, byeLines...)
+	case thanks && thankedBefore(input.History):
+		if sw {
+			return pick(input, thanksAgainSwahili...)
+		}
+		return pick(input, thanksAgainLines...)
+	case thanks && sw:
+		return pick(input, thanksSwahili...)
+	case thanks:
+		return pick(input, thanksLines...)
+	case sw:
+		return pick(input, ackSwahili...)
 	default:
-		return "Great. Just message me if anything else comes up."
+		return pick(input, ackLines...)
 	}
+}
+
+// The sign-off lines closingReply picks from.
+var (
+	byeLines           = []string{"Bye for now! Pop back any time.", "Bye, take care! I'm here whenever you need me.", "Bye! Catch you later."}
+	byeSwahili         = []string{"Kwaheri! Karibu tena wakati wowote.", "Sawa, tutaonana! Niko hapa ukihitaji kitu.", "Haya, kwaheri ya kuonana!"}
+	thanksLines        = []string{"You're welcome! Shout if anything else comes up.", "You're welcome, anytime! I'm right here if you need me.", "My pleasure. Enjoy the rest of your day!"}
+	thanksSwahili      = []string{"Karibu sana! Ukiwa na swali lingine, niko hapa.", "Hakuna shida! Ukihitaji kitu kingine, nishtue tu.", "Karibu! Siku njema."}
+	thanksAgainLines   = []string{"Twice in one chat? You're spoiling me now 😄 Anytime!", "Haha, the thank-yous are piling up! Anytime, really.", "Okay, now I'm blushing 😄 Happy to help."}
+	thanksAgainSwahili = []string{"Asante tena? Wewe ni mkarimu sana 😄 Karibu!", "Haha, shukrani zimezidi leo! Karibu sana."}
+	ackLines           = []string{"Great. Just message me if anything else comes up.", "Cool, I'm here if you need anything.", "Alright! Give me a shout any time."}
+	ackSwahili         = []string{"Sawa! Ukihitaji kitu, niko hapa.", "Poa! Nishtue tu ukiwa na swali."}
+	againLines         = []string{"Hi again! What else can I help you with?", "Hey again! What's next?", "Hello again! What else can I do for you?"}
+)
+
+// thankedBefore reports a visitor who already thanked Vera earlier in this conversation.
+func thankedBefore(history []ai.Message) bool {
+	for _, m := range history {
+		if m.Role != "user" {
+			continue
+		}
+		t := trimTurn(m.Content)
+		if isClosing(t) && !isAck(t) && (strings.Contains(t, "thank") || strings.Contains(t, "apprecia") || strings.Contains(t, "asante")) {
+			return true
+		}
+	}
+	return false
 }
 
 // templateReply is the canned answer for a turn that needs no model, or false when the model
@@ -230,7 +305,7 @@ func templateReply(input ChatInput, intent ai.Intent) (string, bool) {
 		return "", false
 	}
 	if isClosing(q) {
-		return closingReply(q), true
+		return closingReply(input), true
 	}
 	switch intent {
 	case ai.IntentOffTopic:
@@ -244,8 +319,16 @@ func templateReply(input ChatInput, intent ai.Intent) (string, bool) {
 		if !isGreeting(q) {
 			return "", false
 		}
+		sw := swahiliGreeting(q)
 		if ongoing {
-			return "Hi again! What else can I help you with?", true
+			if sw != "" {
+				return pick(input, sw+" Niambie, nikusaidie na nini tena?", sw+" Uko na swali lingine?"), true
+			}
+			return pick(input, againLines...), true
+		}
+		if sw != "" {
+			// "Poa sana! I'm Vera from Codevertex Africa..." keeps the introduction after their greeting.
+			return sw + " " + strings.TrimPrefix(greetingMessage(input.BusinessType), "Hello! "), true
 		}
 		return greetingMessage(input.BusinessType), true
 	}

@@ -79,6 +79,15 @@ type TenantContext struct {
 	// marketing.payment_methods and marketing.glossary): guardrail.TermsBlock and FixTerms.
 	PaymentMethods []string         `json:"payment_methods,omitempty"`
 	Glossary       []guardrail.Term `json:"glossary,omitempty"`
+	// VeraVoice is how Vera talks to the business's visitors (marketflow-api svcconfig
+	// vera.voice); nil from an older marketflow-api means the default voice.
+	VeraVoice *VeraVoice `json:"vera_voice,omitempty"`
+}
+
+// VeraVoice mirrors marketflow-api svcconfig.Voice.
+type VeraVoice struct {
+	Humour         string `json:"humour"`
+	MirrorLanguage bool   `json:"mirror_language"`
 }
 
 // termsBlock is the tenant's glossary section for a prompt.

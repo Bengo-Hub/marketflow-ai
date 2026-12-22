@@ -91,6 +91,9 @@ func (p *Pipeline) kbDirect(ctx context.Context, input ChatInput, emb []float32,
 // entry when it is relevant enough, else the business's contact options.
 // It never returns an empty string.
 func kbFallback(input ChatInput, chunks []SearchResult) string {
+	if input.applicant != "" {
+		return applicantFallback(input)
+	}
 	for _, c := range chunks {
 		if c.Similarity < fallbackSim {
 			break // results are ordered by similarity
@@ -105,7 +108,7 @@ func kbFallback(input ChatInput, chunks []SearchResult) string {
 		return "Here is what I can share on that:\n\n" + text + "\n\n" + contactLine(input.BusinessType)
 	}
 	if input.PublicMode && input.Sales == nil {
-		return handoffReply(input.BusinessType) // a visitor is told the team will follow up
+		return handoffReply(input) // a visitor is told the team will follow up
 	}
 	return "I can't answer that right now. " + contactLine(input.BusinessType)
 }

@@ -25,6 +25,7 @@ const (
 	IntentSupportRequest      Intent = "support_request"      // explicit support/help ticket request
 	IntentDataQuery           Intent = "data_query"           // query live service data
 	IntentIntegrationInterest Intent = "integration_interest" // wants to connect/integrate a platform integration (eTIMS, TruLoad, cameras, PLCs, Arduino/IoT)
+	IntentApplicant           Intent = "applicant"            // asks for an attachment, internship or job: never a lead (applicant.go)
 )
 
 // Router classifies user questions and routes them to the appropriate model.
@@ -64,6 +65,7 @@ Categories:
 - "support_request": User needs technical help, reports a bug, asks for support, wants to open a ticket, or is an existing customer who cannot access or find their account, registry, order or booking
 - "data_query": User asks for live data: "what are my orders", "show my invoices", "check inventory", "what is my subscription status"
 - "integration_interest": User wants to CONNECT or INTEGRATE something with the Codevertex platform: KRA eTIMS/tax fiscalization, M-Pesa/Airtel Money/card payments (PayHero, Paystack), sending SMS/WhatsApp/email from their system, sign-in with Codevertex accounts (SSO), their own app or website using our POS/stock/order APIs or webhooks, moving data from another system, barcode/label/receipt printers, TruLoad weighing hardware/software, camera systems, PLCs, sensors, Arduino, or other hardware automation. A question about how a feature works that names none of these as something to connect is not integration_interest. This is a Codevertex integration topic, NOT general programming — e.g. "how do I integrate eTIMS", "can you connect to our weighbridge", "we want to hook up our PLC/Arduino/cameras to your system" are integration_interest, not off_topic
+- "applicant": The user asks the business for an industrial attachment (in Kenya, a student's work placement), an internship or a job, wants to send a CV, or follows up on such a request (dates, duration, their course). They are not buying anything. Asking to ENROL in a course is course_inquiry, not applicant
 - "off_topic": Questions unrelated to business products, services, or the company — includes general programming tutorials, code samples unrelated to a Codevertex service, weather, sports, politics, homework, cooking, general knowledge
 - "escalate": User explicitly asks to speak to a human, requests a call, or expresses serious frustration`
 
@@ -88,13 +90,20 @@ func (r *Router) ClassifyIntent(ctx context.Context, question string) (Intent, f
 func HeuristicClassify(question string) (Classification, bool) {
 	q := strings.ToLower(strings.TrimSpace(question))
 
+	// An applicant first: "attachment" is not off topic, and "an ICT attachment" is no course.
+	if ApplicantKind(q) != "" {
+		return Classification{Intent: IntentApplicant, Confidence: 0.92}, true
+	}
+
 	// Off-topic blocklist — common chatbot abuse / irrelevant queries.
 	// These patterns are universally off-topic for any business assistant
 	// regardless of niche (FLP, Codevertex, generic SME, etc.).
+	// Whole asks only: "joke" alone caught "is this a joke?" about a price, and "what time"
+	// caught "what time do you open?" (22 Dec 2026).
 	offTopicPatterns := []string{
 		"weather", "football", "soccer", "basketball", "politics",
 		"president", "election", "cryptocurrency", "bitcoin",
-		"joke", "tell me a joke", "what day is it", "what time",
+		"tell me a joke", "what day is it", "what time is it",
 		// General programming/code requests — Vera is a business assistant,
 		// not a coding tutor. These are off-scope for all niches.
 		"python code", "python script", "javascript code", "java code",
@@ -198,6 +207,8 @@ func HeuristicClassify(question string) (Classification, bool) {
 	greetings := []string{
 		"hi", "hello", "hey", "good morning", "good afternoon",
 		"good evening", "thanks", "thank you", "bye", "goodbye",
+		// Kenyan visitors often open in Swahili or Sheng.
+		"habari", "habari yako", "mambo", "mambo vipi", "niaje", "sasa", "vipi", "hujambo", "sema",
 	}
 	for _, g := range greetings {
 		if q == g || q == g+"!" || q == g+"." {
@@ -267,7 +278,7 @@ func (r *Router) ClassifyFor(ctx context.Context, question, business string) (Cl
 	switch intent {
 	case IntentSimpleFAQ, IntentProductQA, IntentBusinessOpp, IntentRecruitment, IntentTaskExecute,
 		IntentOffTopic, IntentEscalate, IntentServiceInquiry, IntentCourseInquiry, IntentSupportRequest, IntentDataQuery,
-		IntentIntegrationInterest:
+		IntentIntegrationInterest, IntentApplicant:
 		r.logger.Debug("classified intent",
 			zap.String("intent", string(intent)),
 			zap.Float64("confidence", result.Confidence),

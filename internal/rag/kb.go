@@ -146,10 +146,12 @@ func FallbackReply(businessType string) string {
 // turn (session-specific), or when cacheable is false: an agent answer that read tools or outside
 // text is never reused for someone else.
 func (p *Pipeline) filterAndCache(ctx context.Context, input ChatInput, raw string, emb []float32, cacheable bool) string {
-	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" {
+	// An applicant's answer depends on today's intake, so it is never reused.
+	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" && input.applicant == "" {
 		aud := audienceOf(input)
 		p.cache.setExact(ctx, input.TenantID, aud, input.Question, raw)
 		p.cache.setSemantic(ctx, input.TenantID, aud, input.Question, emb, raw)
 	}
-	return p.applyFilter(raw, input.BusinessType)
+	// A closing line Vera already said in this conversation is dropped (voice.go).
+	return p.applyFilter(dropRepeated(raw, input.History), input.BusinessType)
 }

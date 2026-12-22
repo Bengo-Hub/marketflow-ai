@@ -3,6 +3,8 @@ package rag
 import (
 	"strings"
 	"testing"
+
+	"github.com/bengobox/marketflow-ai/internal/ai"
 )
 
 // The Codevertex persona's canned lines and the classifier's description of it name Codevertex
@@ -36,8 +38,42 @@ func TestUnansweredQuestionIsHandedOff(t *testing.T) {
 	if owner := kbFallback(ChatInput{BusinessType: "saas"}, nil); IsHandoff(owner) {
 		t.Errorf("owner fallback must not hand off: %q", owner)
 	}
-	if !IsHandoff(handoffReply("flp")) {
-		t.Error("the template handoff must be recognised")
+	for _, line := range handoffLines {
+		if !IsHandoff(line) {
+			t.Errorf("a template handoff must be recognised: %q", line)
+		}
+	}
+}
+
+// A handoff in the model's own words is still recognised, so the business is alerted; an answer
+// that only mentions the team is not one. The contact details are given once a conversation.
+func TestHandoffInOwnWords(t *testing.T) {
+	for _, s := range []string{
+		"Good one! I've passed this on to the team and they'll get back to you. What's your number?",
+		"I've flagged it with our team, someone will reach out shortly.",
+		"Nimeshare swali lako... I've forwarded your question to the team.",
+	} {
+		if !IsHandoff(s) {
+			t.Errorf("not recognised: %q", s)
+		}
+	}
+	for _, s := range []string{
+		"Check the form below and tap Submit; our team follows up by email.",
+		"Our team runs the CCNA class on Saturdays.",
+	} {
+		if IsHandoff(s) {
+			t.Errorf("recognised by mistake: %q", s)
+		}
+	}
+	in := ChatInput{PublicMode: true, BusinessType: "codevertex"}
+	first := handoffReply(in)
+	if !strings.Contains(first, "info@codevertexafrica.com") {
+		t.Fatalf("first handoff gives the contacts: %q", first)
+	}
+	in.History = []ai.Message{{Role: "assistant", Content: first}}
+	second := handoffReply(in)
+	if strings.Contains(second, "info@codevertexafrica.com") || second == first {
+		t.Fatalf("second handoff repeats itself: %q", second)
 	}
 }
 
@@ -51,6 +87,7 @@ func TestHandoffRuleOnlyForVisitors(t *testing.T) {
 		"dashboard":    {},
 		"owner review": {PublicMode: true, OwnerReview: true},
 		"sales reply":  {PublicMode: true, Sales: &SalesContext{}},
+		"applicant":    {PublicMode: true, applicant: "attachment"},
 	} {
 		if r := handoffRule(in); r != "" {
 			t.Errorf("%s gets the handoff rule: %q", name, r)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/bengobox/marketflow-ai/internal/agent"
 	"github.com/bengobox/marketflow-ai/internal/ai"
+	"github.com/bengobox/marketflow-ai/internal/careers"
 	"github.com/bengobox/marketflow-ai/internal/compliance"
 	"github.com/bengobox/marketflow-ai/internal/llm"
 	"github.com/bengobox/marketflow-ai/internal/sessions"
@@ -52,6 +53,8 @@ type Pipeline struct {
 	embeddingDim   int
 	redisNamespace string
 	facts          func(ctx context.Context, tenantID uuid.UUID) string
+	voice          func(ctx context.Context, tenantID uuid.UUID) Voice
+	intake         func(ctx context.Context, tenantSlug, kind string) careers.Intake
 	cache          *cacheLayer
 	logger         *zap.Logger
 }
@@ -74,6 +77,11 @@ type Config struct {
 	// Facts returns what Vera may state as true about the business (facts.go); nil gives none,
 	// and the no-guessing rule still applies.
 	Facts func(ctx context.Context, tenantID uuid.UUID) string
+	// Voice is how Vera talks to the business's visitors (voice.go); nil gives DefaultVoice.
+	Voice func(ctx context.Context, tenantID uuid.UUID) Voice
+	// Intake is what an applicant may apply for, from erp-api (applicant.go); kind is
+	// ai.ApplicantAttachment or ai.ApplicantJob. nil gives careers.Unknown.
+	Intake func(ctx context.Context, tenantSlug, kind string) careers.Intake
 }
 
 // ChatInput represents a user chat message.
@@ -100,6 +108,10 @@ type ChatInput struct {
 	// formTurn is set by the pipeline when the reply comes with a prefilled form: such a reply
 	// is written for this visitor's details, so it is neither read from nor written to the caches.
 	formTurn bool
+	// applicant is the kind of applicant the visitor is (ai.ApplicantAttachment or
+	// ai.ApplicantJob), set with the applicant intent; its answer depends on today's intake, so
+	// it skips the caches.
+	applicant string
 }
 
 // ChatResult contains the AI response and metadata.
@@ -134,6 +146,8 @@ func NewPipeline(cfg Config) *Pipeline {
 		embeddingDim:   cfg.EmbeddingDim,
 		redisNamespace: cfg.RedisNamespace,
 		facts:          cfg.Facts,
+		voice:          cfg.Voice,
+		intake:         cfg.Intake,
 		logger:         cfg.Logger.Named("rag"),
 	}
 	p.cache = newCacheLayer(cfg.Redis, cfg.RedisNamespace, p.logger)

@@ -1,0 +1,177 @@
+package rag
+
+import (
+	"context"
+	"hash/fnv"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/bengobox/marketflow-ai/internal/ai"
+)
+
+// Vera should sound like a person from the business, not a brochure (owner, 22 December 2026:
+// "You're welcome! If anything else comes up, just let me know. Have a great day!" after the same
+// "Have a great day!" one turn earlier). She follows the visitor's tone and mood, returns a joke
+// when one fits, mixes English and Swahili when the visitor does, and never repeats her own lines.
+
+// Humour settings (marketflow-api svcconfig vera.voice).
+const (
+	HumourLight = "light"
+	HumourOff   = "off"
+)
+
+// Voice is how Vera talks to one business's visitors: the business's choice, else the platform's.
+type Voice struct {
+	Humour         string
+	MirrorLanguage bool
+}
+
+// DefaultVoice is the voice when nothing is set or the setting cannot be read.
+func DefaultVoice() Voice { return Voice{Humour: HumourLight, MirrorLanguage: true} }
+
+// voiceFor reads the business's voice; a slow or failed read gives the default.
+func (p *Pipeline) voiceFor(ctx context.Context, input ChatInput) Voice {
+	if p.voice == nil {
+		return DefaultVoice()
+	}
+	vctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	return p.voice(vctx, input.TenantID)
+}
+
+// visitorFacing is a reply a visitor or lead reads: the public widget and a lead's WhatsApp reply.
+func visitorFacing(input ChatInput) bool {
+	return input.PublicMode || input.Sales != nil
+}
+
+// voiceRule is the prompt block for how Vera talks, for replies a visitor reads.
+func (p *Pipeline) voiceRule(ctx context.Context, input ChatInput) string {
+	if !visitorFacing(input) {
+		return ""
+	}
+	v := p.voiceFor(ctx, input)
+	var b strings.Builder
+	b.WriteString(`
+
+HOW YOU TALK:
+- Sound like a friendly person from the business chatting on WhatsApp, not a brochure: short sentences, everyday words, contractions.
+- Follow the visitor's lead. Match how long, how formal and how relaxed their messages are. A one-line question gets a short answer. A worried, confused or annoyed visitor gets calm, careful help.
+- Read your earlier replies in this conversation and never reuse their openings, sign-offs or stock lines ("Have a great day", "Let me know if there's anything else", "Feel free to reach out", "Great question"). Give the contact details at most once in a conversation.
+- Not every reply needs a question or a call to action. Offer one next step when the visitor is weighing a decision; when they only thank you or say ok, one short warm line is enough.
+- If asked whether you are a person, say you are Vera, the business's assistant.`)
+	if v.Humour == HumourOff {
+		b.WriteString("\n- Keep it warm and polite, without jokes.")
+	} else {
+		b.WriteString("\n- A little humour is welcome when the visitor is relaxed or joking: return their joke, or add one light, kind remark. Never joke at the visitor's expense, about money troubles, health, religion or politics, or when someone is upset or reporting a problem. Most replies need none; never more than one light touch in a reply.")
+	}
+	if v.MirrorLanguage {
+		b.WriteString(`
+- Reply in the visitor's language. When they mix English and Swahili or Sheng, mix the same way and about as much (for example "Sawa, hiyo inawezekana. The course runs for 8 weeks"). When they write only English, reply only in English. Keep names, prices, dates and links exact in any language.`)
+	}
+	return b.String()
+}
+
+// pick chooses one of the lines for this conversation: not one Vera already said in it, and not
+// the same choice for every visitor. When every line was said, the first unsaid by the last
+// reply is used.
+func pick(input ChatInput, lines ...string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	h := fnv.New32a()
+	_, _ = h.Write(input.SessionID[:])
+	start := int(h.Sum32()%uint32(len(lines))) + len(input.History)
+	said := saidBefore(input.History)
+	for i := range lines {
+		line := lines[(start+i)%len(lines)]
+		if !said(line) {
+			return line
+		}
+	}
+	return lines[start%len(lines)]
+}
+
+// saidBefore reports a line already in one of Vera's earlier replies.
+func saidBefore(history []ai.Message) func(string) bool {
+	var past []string
+	for _, m := range history {
+		if m.Role == "assistant" {
+			past = append(past, plainWords(m.Content))
+		}
+	}
+	return func(line string) bool {
+		w := plainWords(line)
+		if w == "" {
+			return false
+		}
+		for _, p := range past {
+			if strings.Contains(p, w) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// pastSentences is every whole sentence of Vera's earlier replies, as plain words: a closing line
+// is dropped only when the very same sentence was said, never a few words that happen to match.
+func pastSentences(history []ai.Message) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range history {
+		if m.Role != "assistant" {
+			continue
+		}
+		for _, s := range sentenceEnd.Split(m.Content, -1) {
+			if w := plainWords(s); w != "" {
+				out[w] = true
+			}
+		}
+	}
+	return out
+}
+
+// sentenceEnd splits a reply after ., ! or ? followed by a space or the end.
+var sentenceEnd = regexp.MustCompile(`[.!?]+(\s+|$)`)
+
+// closingWords bounds a closing line: a sign-off or a contact line, never a list or a paragraph.
+const closingWords = 30
+
+// dropRepeated removes the closing lines of a reply that Vera already said in this conversation
+// ("Have a great day!" twice in a row). Only the last two sentences are checked, each a single
+// short line, so an answer's content is never cut, and the first sentence always stays.
+func dropRepeated(answer string, history []ai.Message) string {
+	trimmed := strings.TrimSpace(answer)
+	if trimmed == "" || len(history) == 0 {
+		return answer
+	}
+	said := pastSentences(history)
+	for range 2 {
+		cut, sameLine := lastSentence(trimmed)
+		// A sentence on its own line is a list item or a paragraph: content, never cut.
+		if cut <= 0 || !sameLine {
+			break
+		}
+		tail := strings.TrimSpace(trimmed[cut:])
+		if n := len(strings.Fields(tail)); n < 3 || n > closingWords || strings.Contains(tail, "\n") || !said[plainWords(tail)] {
+			break
+		}
+		trimmed = strings.TrimSpace(trimmed[:cut])
+	}
+	if trimmed == strings.TrimSpace(answer) {
+		return answer
+	}
+	return trimmed
+}
+
+// lastSentence is where the reply's last sentence starts (-1 when it has only one), and whether
+// it carries on the line of the sentence before it.
+func lastSentence(s string) (int, bool) {
+	idx := sentenceEnd.FindAllStringIndex(strings.TrimRight(s, " \n"), -1)
+	// The last match ends the last sentence; the one before it ends the sentence before.
+	if len(idx) < 2 {
+		return -1, false
+	}
+	prev := idx[len(idx)-2]
+	return prev[1], !strings.Contains(s[prev[0]:prev[1]], "\n")
+}

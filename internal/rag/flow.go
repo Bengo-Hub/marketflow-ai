@@ -64,7 +64,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// the integration intent found by the classifier is checked again below.
 	input.formTurn = IntegrationForm(input.BusinessType, "", input.Question) != nil
 	// A sales reply is written for this lead and campaign: never read from or written to a cache.
-	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != ""
+	// An applicant's answer depends on today's intake (applicant.go).
+	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" ||
+		ai.ApplicantKind(input.Question) != ""
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, audienceOf(input), input.Question); ok {
 			p.logger.Debug("L1 exact cache hit", zap.Duration("latency", time.Since(started)))
@@ -75,9 +77,13 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 
 	// ── Classify: heuristic first, then cached, then the classifier model ─
 	intent, confidence, needsLiveInfo := p.classify(ctx, input)
+	intent = settleApplicant(&input, intent, heuristicHit(input.Question))
 	// A question the business's own knowledge covers is answered even if the model called it off topic.
 	if p.offTopicCovered(ctx, input, intent) {
 		intent = ai.IntentSupportRequest
+	}
+	if input.applicant != "" {
+		skipCache = true
 	}
 	if !input.formTurn && IntegrationForm(input.BusinessType, intent, input.Question) != nil {
 		input.formTurn = true
@@ -156,8 +162,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// book a meeting or read today's orders.
 	// The ratings can switch the direct route off for a question kind (retrieval_stats.go).
 	// A sales reply needs the model with the campaign brief, never a stored knowledge base answer.
+	// An applicant's answer needs today's intake, which no stored text has.
 	if intent != ai.IntentTaskExecute && intent != ai.IntentDataQuery && intent != ai.IntentRecruitment && !input.formTurn &&
-		input.Sales == nil && input.Owner == "" && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
+		input.applicant == "" && input.Sales == nil && input.Owner == "" && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
 			answer = withHelpLink(answer, contextChunks) // cite the help article (C4)
 			return &ChatResult{
@@ -217,7 +224,8 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	if useAgent {
-		sys := p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent)) + salesBrief(input.Sales) + ownerBrief(input.Owner)
+		sys := p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent)) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
+			p.voiceRule(ctx, input)
 		agentInput := agent.Input{
 			TenantID:     input.TenantID,
 			SystemPrompt: sys,
@@ -264,7 +272,8 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + salesBrief(input.Sales) + ownerBrief(input.Owner) + handoffRule(input)
+	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
+		handoffRule(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// Provider fallback, breakers and metering live in the model router. When

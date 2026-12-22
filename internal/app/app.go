@@ -22,6 +22,7 @@ import (
 	agenttools "github.com/bengobox/marketflow-ai/internal/agent/tools"
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/assistgate"
+	"github.com/bengobox/marketflow-ai/internal/careers"
 	"github.com/bengobox/marketflow-ai/internal/chatallowance"
 	"github.com/bengobox/marketflow-ai/internal/config"
 	"github.com/bengobox/marketflow-ai/internal/costledger"
@@ -69,7 +70,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	// Calls to other Codevertex services carry the incoming request's X-Request-ID, so logs line
 	// up across marketflow-api, marketflow-ai and the rest; third parties never get it.
 	reqid.Install(reqid.HostsFrom(cfg.AI.MarketFlowAPIURL, cfg.AI.TicketingURL, cfg.AI.AuthAPIURL,
-		cfg.Security.AuthServiceURL, cfg.Security.SubscriptionsURL, cfg.App.TreasuryURL, cfg.AI.NotificationsURL))
+		cfg.Security.AuthServiceURL, cfg.Security.SubscriptionsURL, cfg.App.TreasuryURL, cfg.AI.NotificationsURL, cfg.AI.ERPAPIURL))
 
 	// ── Database (shared with marketflow-api, for pgvector queries) ────────
 	db, err := sql.Open("pgx", cfg.Database.URL)
@@ -361,6 +362,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		BaseURL: cfg.AI.MarketFlowAPIURL, Key: cfg.App.InternalServiceKey,
 		Redis: redisClient, Namespace: cfg.Redis.Namespace,
 	}
+	// erp-api owns recruitment; Vera only reads which postings are open.
+	careersReader := &careers.Reader{BaseURL: cfg.AI.ERPAPIURL, Redis: redisClient, Namespace: cfg.Redis.Namespace}
 	pipeline := rag.NewPipeline(rag.Config{
 		DB:             db,
 		Redis:          redisClient,
@@ -377,6 +380,21 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		Logger:         logger,
 		// What Vera may state as true about the business, so she never invents a location.
 		Facts: osContext.BusinessFacts,
+		// How Vera talks to the business's visitors, from the cached tenant context.
+		Voice: func(ctx context.Context, tenantID uuid.UUID) rag.Voice {
+			tc, err := osContext.Load(ctx, tenantID)
+			if err != nil || tc.VeraVoice == nil {
+				return rag.DefaultVoice()
+			}
+			return rag.Voice{Humour: tc.VeraVoice.Humour, MirrorLanguage: tc.VeraVoice.MirrorLanguage}
+		},
+		// What an applicant may apply for, from erp-api's open careers postings.
+		Intake: func(ctx context.Context, slug, kind string) careers.Intake {
+			if kind == ai.ApplicantAttachment {
+				return careersReader.Attachment(ctx, slug)
+			}
+			return careersReader.Jobs(ctx, slug)
+		},
 	})
 
 	// ── Auth Middleware ────────────────────────────────────────────────────
