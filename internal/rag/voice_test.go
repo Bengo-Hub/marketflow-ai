@@ -123,3 +123,23 @@ func TestVoiceRuleForAnOk(t *testing.T) {
 		t.Fatal("ok rule on a question")
 	}
 }
+
+// 22 December 2026 on production: "Ok" still got "Sure thing! If you need anything else, just let
+// me know. Have a great day!". A bare "ok" never ends with a goodbye wish.
+func TestNoWishAfterAnOk(t *testing.T) {
+	ctx := context.Background()
+	p := &Pipeline{}
+	in := ChatInput{PublicMode: true, Question: "Ok", History: []ai.Message{{Role: "assistant", Content: "The CCNA class runs on Saturdays."}}}
+	got := p.filterAndCache(ctx, in, "Sure thing! If you need anything else, just let me know. Have a great day!", nil, false)
+	if strings.Contains(got, "great day") || !strings.HasPrefix(got, "Sure thing!") {
+		t.Fatalf("got %q", got)
+	}
+	// A question keeps its wish, and so does the owner's own chat.
+	in.Question = "When does the next class start?"
+	if a := "It starts on 10 January. Have a great day!"; p.filterAndCache(ctx, in, a, nil, false) != a {
+		t.Error("wish dropped from an answer")
+	}
+	if a := "Sure thing! Have a great day!"; dropWish("Have a great day!") != "Have a great day!" || dropWish(a) != "Sure thing!" {
+		t.Errorf("dropWish: %q", dropWish(a))
+	}
+}

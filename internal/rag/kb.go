@@ -152,6 +152,11 @@ func (p *Pipeline) filterAndCache(ctx context.Context, input ChatInput, raw stri
 		p.cache.setExact(ctx, input.TenantID, aud, input.Question, raw)
 		p.cache.setSemantic(ctx, input.TenantID, aud, input.Question, emb, raw)
 	}
-	// A closing line Vera already said in this conversation is dropped (voice.go).
-	return p.applyFilter(dropRepeated(raw, input.History), input.BusinessType)
+	// A closing line Vera already said in this conversation is dropped, and so is a goodbye wish
+	// after a bare "ok" (voice.go).
+	out := dropRepeated(raw, input.History)
+	if isAck(input.Question) && visitorFacing(input) {
+		out = dropWish(out)
+	}
+	return p.applyFilter(out, input.BusinessType)
 }

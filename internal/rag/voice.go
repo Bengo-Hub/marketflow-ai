@@ -160,12 +160,31 @@ const closingWords = 30
 // ("Have a great day!" twice in a row). Only the last two sentences are checked, each a single
 // short line, so an answer's content is never cut, and the first sentence always stays.
 func dropRepeated(answer string, history []ai.Message) string {
-	trimmed := strings.TrimSpace(answer)
-	if trimmed == "" || len(history) == 0 {
+	if len(history) == 0 {
 		return answer
 	}
 	said := pastSentences(history)
 	wished := wishedBefore(history)
+	// The very same sentence again, or a second good-day wish in new words.
+	return dropClosing(answer, func(tail string) bool {
+		return said[plainWords(tail)] || (wished && farewellWish.MatchString(tail))
+	})
+}
+
+// dropWish removes a good-day wish that closes the reply to a bare "ok": the visitor did not say
+// goodbye (22 December 2026: "Ok" got "Sure thing! ... Have a great day!" despite the prompt).
+func dropWish(answer string) string {
+	return dropClosing(answer, farewellWish.MatchString)
+}
+
+// dropClosing removes up to the last two sentences of a reply while drop says so. Only short
+// sentences on the line of the sentence before are checked, so an answer's content is never cut,
+// and the first sentence always stays.
+func dropClosing(answer string, drop func(tail string) bool) string {
+	trimmed := strings.TrimSpace(answer)
+	if trimmed == "" {
+		return answer
+	}
 	for range 2 {
 		cut, sameLine := lastSentence(trimmed)
 		// A sentence on its own line is a list item or a paragraph: content, never cut.
@@ -173,9 +192,7 @@ func dropRepeated(answer string, history []ai.Message) string {
 			break
 		}
 		tail := strings.TrimSpace(trimmed[cut:])
-		// The very same sentence again, or a second good-day wish in new words.
-		repeated := said[plainWords(tail)] || (wished && farewellWish.MatchString(tail))
-		if n := len(strings.Fields(tail)); n < 3 || n > closingWords || strings.Contains(tail, "\n") || !repeated {
+		if n := len(strings.Fields(tail)); n < 3 || n > closingWords || strings.Contains(tail, "\n") || !drop(tail) {
 			break
 		}
 		trimmed = strings.TrimSpace(trimmed[:cut])
