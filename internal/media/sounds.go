@@ -130,7 +130,7 @@ func (s *Sounds) Quote(ctx context.Context, cap Capability, tier string, seconds
 	if s == nil {
 		return 0, ""
 	}
-	seconds = soundSeconds(cap, seconds)
+	seconds = s.lengthFor(cap, seconds)
 	routes := s.router.OrderFor(cap, tierOr(tier), seconds, func(rt Route) bool { return s.key(ctx, rt.Provider) != "" })
 	if len(routes) == 0 {
 		return 0, ""
@@ -164,6 +164,17 @@ func soundSeconds(cap Capability, seconds float64) float64 {
 	return max(seconds, minMusicSeconds)
 }
 
+// lengthFor is the length a sound is made and priced at: within the capability's bounds and, with
+// the platform library, rounded to the library's lengths, so the quote and the render agree
+// (16 December 2026: a POS ad's music was quoted for its 18.3 s but made and charged at 20 s).
+func (s *Sounds) lengthFor(cap Capability, seconds float64) float64 {
+	seconds = soundSeconds(cap, seconds)
+	if s.library != nil {
+		seconds = soundSeconds(cap, librarySeconds(libraryKind(cap), seconds))
+	}
+	return seconds
+}
+
 func (s *Sounds) make(ctx context.Context, cap Capability, req SoundRequest) (*SoundResult, error) {
 	if s == nil || s.store == nil {
 		return nil, fmt.Errorf("media: sounds are not configured")
@@ -172,13 +183,12 @@ func (s *Sounds) make(ctx context.Context, cap Capability, req SoundRequest) (*S
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("media: a sound needs a prompt")
 	}
-	req.Seconds = soundSeconds(cap, req.Seconds)
 	// A cue or music bed is the same for every business: take it from the platform library, or
 	// make it once at the library's length and keep it there for the next ad (library.go).
+	req.Seconds = s.lengthFor(cap, req.Seconds)
 	kind := libraryKind(cap)
 	hash := ""
 	if s.library != nil {
-		req.Seconds = soundSeconds(cap, librarySeconds(kind, req.Seconds))
 		hash = libraryHash(kind, req.Prompt, req.Seconds)
 		if data, ok := s.library.LibraryRead(ctx, kind, hash); ok {
 			key, url, err := s.store.PutAudio(ctx, req.TenantID, req.VersionID, req.Name, data)

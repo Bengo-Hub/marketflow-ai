@@ -58,3 +58,24 @@ func TestLibraryLengths(t *testing.T) {
 		t.Fatal("library names")
 	}
 }
+
+// With the library, a sound is made at the library's length, so it is quoted at that length too
+// (16 December 2026: music quoted for 18.3 s was made and charged at 20 s).
+func TestQuoteUsesTheLibraryLength(t *testing.T) {
+	key := func(context.Context, string) string { return "k" }
+	lib := NewSounds(key, &memLibrary{lib: map[string][]byte{}}, nil, nil)
+	plain := NewSounds(key, nil, nil, nil)
+	if plain.library != nil {
+		t.Fatal("no store, no library")
+	}
+	got, route := lib.Quote(context.Background(), CapMusic, TierStandard, 18.3)
+	if route == "" || got < 0.199 || got > 0.201 {
+		t.Fatalf("library music quote: %v on %q, want 0.20 (20 s)", got, route)
+	}
+	if got, _ := plain.Quote(context.Background(), CapMusic, TierStandard, 18.3); got < 0.189 || got > 0.191 {
+		t.Fatalf("music without a library: %v, want 0.19 (19 s)", got)
+	}
+	if lib.lengthFor(CapMusic, 18.3) != 20 || lib.lengthFor(CapSFX, 1.26) != 1.5 {
+		t.Fatal("library lengths")
+	}
+}
