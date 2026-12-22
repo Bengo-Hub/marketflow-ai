@@ -112,6 +112,9 @@ type ChatInput struct {
 	// ai.ApplicantJob), set with the applicant intent; its answer depends on today's intake, so
 	// it skips the caches.
 	applicant string
+	// noJokes is set for a sign-off when the business turned Vera's humour off: the canned
+	// sign-off lines then leave out the playful ones (closingReply).
+	noJokes bool
 }
 
 // ChatResult contains the AI response and metadata.

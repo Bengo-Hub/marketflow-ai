@@ -93,6 +93,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// ── Template intents (0ms, no LLM) ───────────────────────────────────
 	// Greetings, sign-offs and escalations need no model; in a conversation already under way
 	// they never repeat the introduction (templateReply).
+	if visitorFacing(input) && isClosing(input.Question) {
+		input.noJokes = p.voiceFor(ctx, input).Humour == HumourOff
+	}
 	if resp, ok := templateReply(input, intent); ok {
 		return &ChatResult{Response: resp, Intent: string(intent), Confidence: confidence, Model: "template"}, nil
 	}

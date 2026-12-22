@@ -60,6 +60,10 @@ HOW YOU TALK:
 - Read your earlier replies in this conversation and never reuse their openings, sign-offs or stock lines ("Have a great day", "Let me know if there's anything else", "Feel free to reach out", "Great question"). Give the contact details at most once in a conversation.
 - Not every reply needs a question or a call to action. Offer one next step when the visitor is weighing a decision; when they only thank you or say ok, one short warm line is enough.
 - If asked whether you are a person, say you are Vera, the business's assistant.`)
+	if isAck(input.Question) {
+		// 22 December 2026: a bare "Ok" got "You're welcome! ... Have a great day!".
+		b.WriteString("\n- The visitor only said \"" + strings.TrimSpace(input.Question) + "\". They did not thank you, so never answer \"you're welcome\". If your last reply asked them something or offered a next step, carry it on in one short line; otherwise one short, easy line is enough, with no goodbye.")
+	}
 	if v.Humour == HumourOff {
 		b.WriteString("\n- Keep it warm and polite, without jokes.")
 	} else {
@@ -83,13 +87,28 @@ func pick(input ChatInput, lines ...string) string {
 	_, _ = h.Write(input.SessionID[:])
 	start := int(h.Sum32()%uint32(len(lines))) + len(input.History)
 	said := saidBefore(input.History)
+	wished := wishedBefore(input.History)
 	for i := range lines {
 		line := lines[(start+i)%len(lines)]
-		if !said(line) {
+		if !said(line) && (!wished || !farewellWish.MatchString(line)) {
 			return line
 		}
 	}
 	return lines[start%len(lines)]
+}
+
+// farewellWish is a sentence wishing the visitor a good day, evening or weekend, in English or
+// Swahili: said once in a conversation, never again in other words.
+var farewellWish = regexp.MustCompile(`(?i)\b(have|enjoy)\b[^.!?\n]{0,30}\b(day|evening|weekend|night|afternoon|morning)\b|\btake care\b|\b(siku|jioni|wikendi|usiku) njema\b`)
+
+// wishedBefore reports a conversation where Vera already wished the visitor well.
+func wishedBefore(history []ai.Message) bool {
+	for _, m := range history {
+		if m.Role == "assistant" && farewellWish.MatchString(m.Content) {
+			return true
+		}
+	}
+	return false
 }
 
 // saidBefore reports a line already in one of Vera's earlier replies.
@@ -146,6 +165,7 @@ func dropRepeated(answer string, history []ai.Message) string {
 		return answer
 	}
 	said := pastSentences(history)
+	wished := wishedBefore(history)
 	for range 2 {
 		cut, sameLine := lastSentence(trimmed)
 		// A sentence on its own line is a list item or a paragraph: content, never cut.
@@ -153,7 +173,9 @@ func dropRepeated(answer string, history []ai.Message) string {
 			break
 		}
 		tail := strings.TrimSpace(trimmed[cut:])
-		if n := len(strings.Fields(tail)); n < 3 || n > closingWords || strings.Contains(tail, "\n") || !said[plainWords(tail)] {
+		// The very same sentence again, or a second good-day wish in new words.
+		repeated := said[plainWords(tail)] || (wished && farewellWish.MatchString(tail))
+		if n := len(strings.Fields(tail)); n < 3 || n > closingWords || strings.Contains(tail, "\n") || !repeated {
 			break
 		}
 		trimmed = strings.TrimSpace(trimmed[:cut])

@@ -43,11 +43,18 @@ func TestDropRepeatedClosing(t *testing.T) {
 	if got != "You're welcome! The part-time class meets on Saturdays." {
 		t.Fatalf("got %q", got)
 	}
+	// A second good-day wish in other words goes too.
+	if got := dropRepeated("The class meets on Saturdays. Have a lovely weekend!", history); got != "The class meets on Saturdays." {
+		t.Errorf("second wish kept: %q", got)
+	}
 	// Content is never cut: a one-sentence reply, a new line, or no history stays as it is.
-	for _, a := range []string{"Have a great day!", "The class meets on Saturdays. Have a lovely weekend!"} {
+	for _, a := range []string{"Have a great day!", "The class meets on Saturdays. See you then!"} {
 		if dropRepeated(a, history) != a {
 			t.Errorf("changed %q", a)
 		}
+	}
+	if a := "The class meets on Saturdays. Have a lovely weekend!"; dropRepeated(a, []ai.Message{{Role: "assistant", Content: "Hi!"}}) != a {
+		t.Error("a first wish was dropped")
 	}
 	if a := "Hi. Have a great day!"; dropRepeated(a, nil) != a {
 		t.Error("no history, nothing dropped")
@@ -57,5 +64,62 @@ func TestDropRepeatedClosing(t *testing.T) {
 	list := "Sure, again:\n- ICDL on Fridays.\n- CCNA on Saturdays."
 	if dropRepeated(list, listed) != list {
 		t.Errorf("a list item was cut: %q", dropRepeated(list, listed))
+	}
+}
+
+// 22 December 2026: "Ok" got "...Have a great day!", then "Appreciate" got "Enjoy the rest of
+// your day!". After one wish the thank-you gets a smile, or a plain line with the humour off.
+func TestThanksAfterAWish(t *testing.T) {
+	history := []ai.Message{
+		{Role: "user", Content: "Hi...we can enroll but for part time kindly advice"},
+		{Role: "assistant", Content: "The CCNA class runs on Saturdays, so it fits part time."},
+		{Role: "user", Content: "Ok"},
+		{Role: "assistant", Content: "Sure. If anything else comes up, just let me know. Have a great day!"},
+	}
+	for range 20 {
+		in := ChatInput{Question: "Appreciate", History: history, SessionID: uuid.New(), PublicMode: true}
+		got := closingReply(in)
+		if !contains(thanksAfterWishLines, got) {
+			t.Fatalf("Appreciate after a wish: %q", got)
+		}
+		in.Question = "Asante sana"
+		if got := closingReply(in); !contains(thanksAfterWishSwahili, got) {
+			t.Fatalf("Asante sana after a wish: %q", got)
+		}
+		in.Question, in.noJokes = "Appreciate", true
+		got = closingReply(in)
+		if !contains(thanksLines, got) || farewellWish.MatchString(got) {
+			t.Fatalf("humour off, after a wish: %q", got)
+		}
+	}
+	// No wish yet: the ordinary thank-you lines.
+	in := ChatInput{Question: "Appreciate", History: history[:2], SessionID: uuid.New()}
+	if got := closingReply(in); !contains(thanksLines, got) {
+		t.Fatalf("first thank-you: %q", got)
+	}
+}
+
+func TestFarewellWish(t *testing.T) {
+	for _, s := range []string{"Have a great day!", "Enjoy the rest of your day!", "Have a lovely weekend.", "Take care!", "Karibu! Siku njema."} {
+		if !farewellWish.MatchString(s) {
+			t.Errorf("%q is a wish", s)
+		}
+	}
+	for _, s := range []string{"We could keep thanking each other all day 😄", "The class runs every day.", "Have you got a CV?", "Classes are on Saturday morning."} {
+		if farewellWish.MatchString(s) {
+			t.Errorf("%q is not a wish", s)
+		}
+	}
+}
+
+// A bare "ok" is not a thank-you: the model is told so.
+func TestVoiceRuleForAnOk(t *testing.T) {
+	ctx := context.Background()
+	ok := (&Pipeline{}).voiceRule(ctx, ChatInput{PublicMode: true, Question: "Ok"})
+	if !strings.Contains(ok, `only said "Ok"`) || !strings.Contains(ok, "you're welcome") {
+		t.Fatalf("no ok rule: %s", ok)
+	}
+	if strings.Contains((&Pipeline{}).voiceRule(ctx, ChatInput{PublicMode: true, Question: "What does CCNA cost?"}), "only said") {
+		t.Fatal("ok rule on a question")
 	}
 }

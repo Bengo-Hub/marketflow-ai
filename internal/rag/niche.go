@@ -241,16 +241,25 @@ func closingReply(input ChatInput) string {
 	bye := strings.Contains(t, "bye") || t == "see you" || t == "later" || t == "kwaheri" || t == "tutaonana" || t == "baadaye"
 	thanks := strings.Contains(t, "thank") || strings.Contains(t, "apprecia") || strings.Contains(t, "asante") ||
 		t == "shukran" || t == "nashukuru" || t == "many thanks"
+	// A playful line only when the business left the humour on (voice.go).
+	playful := !input.noJokes
 	switch {
 	case bye && sw:
 		return pick(input, byeSwahili...)
 	case bye:
 		return pick(input, byeLines...)
-	case thanks && thankedBefore(input.History):
+	case thanks && playful && thankedBefore(input.History):
 		if sw {
 			return pick(input, thanksAgainSwahili...)
 		}
 		return pick(input, thanksAgainLines...)
+	// 22 December 2026: "Ok" got "...Have a great day!", then "Appreciate" got "Enjoy the rest of
+	// your day!". A thank-you after Vera already wished them well is answered with a smile instead.
+	case thanks && playful && wishedBefore(input.History):
+		if sw {
+			return pick(input, thanksAfterWishSwahili...)
+		}
+		return pick(input, thanksAfterWishLines...)
 	case thanks && sw:
 		return pick(input, thanksSwahili...)
 	case thanks:
@@ -270,6 +279,9 @@ var (
 	thanksSwahili      = []string{"Karibu sana! Ukiwa na swali lingine, niko hapa.", "Hakuna shida! Ukihitaji kitu kingine, nishtue tu.", "Karibu! Siku njema."}
 	thanksAgainLines   = []string{"Twice in one chat? You're spoiling me now 😄 Anytime!", "Haha, the thank-yous are piling up! Anytime, really.", "Okay, now I'm blushing 😄 Happy to help."}
 	thanksAgainSwahili = []string{"Asante tena? Wewe ni mkarimu sana 😄 Karibu!", "Haha, shukrani zimezidi leo! Karibu sana."}
+	// After Vera already wished them a good day: no second wish, a smile instead.
+	thanksAfterWishLines   = []string{"Haha, this is the politest goodbye I've had all week 😄 Anytime!", "We could keep thanking each other all day 😄 Anytime, really.", "You're making it hard to say bye 😄 Anytime!"}
+	thanksAfterWishSwahili = []string{"Haha, tunaagana mara mbili leo 😄 Karibu sana!", "Karibu sana! Bado niko hapa ukinihitaji 😄"}
 	ackLines           = []string{"Great. Just message me if anything else comes up.", "Cool, I'm here if you need anything.", "Alright! Give me a shout any time."}
 	ackSwahili         = []string{"Sawa! Ukihitaji kitu, niko hapa.", "Poa! Nishtue tu ukiwa na swali."}
 	againLines         = []string{"Hi again! What else can I help you with?", "Hey again! What's next?", "Hello again! What else can I do for you?"}
