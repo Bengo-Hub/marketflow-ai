@@ -41,8 +41,10 @@ func newCacheLayer(r *redis.Client, ns string, logger *zap.Logger) *cacheLayer {
 // the price and commitment checks; v4 (2026-12-22) Vera's voice (no stock sign-offs, no call to
 // action on every reply, the applicant rules), after cached first answers kept the old tone; v5
 // (2026-12-22) after an agent run that hit its token cap had its canned "let me summarise" line
-// cached as the answer to a visitor's question. Old keys expire on their own TTL.
-const answerCacheVersion = "v5"
+// cached as the answer to a visitor's question; v6 (2026-12-23) after public runs that called a
+// private tool were refused and cached "I don't have the current course list". Old keys expire on
+// their own TTL.
+const answerCacheVersion = "v6"
 
 // Audiences. A public visitor never receives an answer written for a signed-in person (which may
 // carry CRM or business data), and the other way round (Sprint 26, owner decision G8).

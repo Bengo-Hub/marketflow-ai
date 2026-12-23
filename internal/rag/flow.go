@@ -244,6 +244,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 		if intent == ai.IntentTaskExecute {
 			agentInput.MaxIters = 8
 		}
+		if input.PublicMode {
+			agentInput.SystemPrompt += publicToolRule(p.agentLoop.ToolNames(agentInput))
+		}
 		ares, aerr := p.agentLoop.Run(ctx, agentInput)
 		// A run that ran out of tokens or steps without an answer gets the single-shot answer
 		// below, never its canned "let me summarise" line (22 December 2026, a widget visitor).

@@ -442,3 +442,22 @@ func TestAgentLoop_TokenCapSynthesises(t *testing.T) {
 		t.Fatalf("placeholder: %+v", res)
 	}
 }
+
+// ToolNames is what a run is offered: a public run never sees a private tool's name.
+func TestAgentLoop_ToolNames(t *testing.T) {
+	loop := New(Config{Client: ai.NewClient("http://x", "k", zap.NewNop()), Model: "m", Logger: zap.NewNop(),
+		Tools: []Tool{&fakeTool{name: "query_service_data"}, &fakeTool{name: "kb_search"}, &fakeTool{name: "book_meeting"}, &fakeTool{name: "render_creative"}}})
+	if got := strings.Join(loop.ToolNames(Input{PublicMode: true}), ","); got != "book_meeting,kb_search" {
+		t.Fatalf("public: %s", got)
+	}
+	if got := strings.Join(loop.ToolNames(Input{}), ","); got != "book_meeting,kb_search,query_service_data" {
+		t.Fatalf("signed in (render_creative is agent-run only): %s", got)
+	}
+	if got := loop.ToolNames(Input{NoTools: true}); len(got) != 0 {
+		t.Fatalf("no tools: %v", got)
+	}
+	var none *Loop
+	if none.ToolNames(Input{}) != nil {
+		t.Fatal("nil loop")
+	}
+}

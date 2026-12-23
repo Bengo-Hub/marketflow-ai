@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -45,6 +46,22 @@ var agentRunOnly = map[string]bool{
 
 // PublicTool reports whether the public widget may call a tool.
 func PublicTool(name string) bool { return publicTools[name] }
+
+// ToolNames lists, sorted, the tools a run with this input is offered: what the system prompt
+// may name. The agent prompts are written for the signed-in owner and name private tools too; a
+// public run that called one was refused by the provider (Groq 400 "tool call validation failed",
+// 22 December 2026, query_service_data from the widget).
+func (l *Loop) ToolNames(in Input) []string {
+	if l == nil {
+		return nil
+	}
+	names := make([]string, 0, len(l.tools))
+	for name := range l.allowedFor(in) {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
 
 // allowedFor returns the tool names a run may use: the public allowlist in
 // public mode, intersected with the run's AllowedTools when given.
