@@ -388,3 +388,57 @@ func TestAgentLoop_NoClient(t *testing.T) {
 
 // Compile-time assertion the test file is registered.
 var _ = fmt.Sprintf
+// 22 December 2026: a widget visitor's run hit the token cap in the middle of tool calls and its
+// canned "let me summarise" line went out as the answer. The cap now ends with one synthesis
+// call; only when that fails is the canned line returned, and Placeholder says so.
+func TestAgentLoop_TokenCapSynthesises(t *testing.T) {
+	toolCall := func(tokens int) ai.ChatResponse {
+		r := ai.ChatResponse{
+			Choices: []struct {
+				Index   int        `json:"index"`
+				Message ai.Message `json:"message"`
+				Finish  string     `json:"finish_reason"`
+			}{{
+				Message: ai.Message{Role: "assistant", ToolCalls: []ai.ToolCall{{
+					ID: "c1", Type: "function", Function: struct {
+						Name      string `json:"name"`
+						Arguments string `json:"arguments"`
+					}{Name: "kb_search", Arguments: "{}"},
+				}}},
+				Finish: "tool_calls",
+			}},
+		}
+		r.Usage.TotalTokens = tokens
+		return r
+	}
+	final := ai.ChatResponse{
+		Choices: []struct {
+			Index   int        `json:"index"`
+			Message ai.Message `json:"message"`
+			Finish  string     `json:"finish_reason"`
+		}{{Message: ai.Message{Role: "assistant", Content: "Two part-time options fit: Code-Starter in the evenings, or CCNA online."}, Finish: "stop"}},
+	}
+	run := func(script []ai.ChatResponse) *Result {
+		t.Helper()
+		srv := mockGroqServer(t, script)
+		defer srv.Close()
+		loop := New(Config{
+			Client: ai.NewClient(srv.URL, "test-key", zap.NewNop()), Model: "m",
+			Tools: []Tool{&fakeTool{name: "kb_search", response: "{}"}}, MaxIters: 4, TokenCap: 100, Logger: zap.NewNop(),
+		})
+		res, err := loop.Run(context.Background(), Input{TenantID: uuid.New(), Question: "part time?"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	res := run([]ai.ChatResponse{toolCall(500), final})
+	if !res.StoppedEarly || res.StopReason != "token_cap_synthesised" || !strings.Contains(res.Answer, "Code-Starter") || res.Placeholder() {
+		t.Fatalf("synthesised: %+v", res)
+	}
+	// The synthesis call fails (script exhausted): the canned line, flagged as a placeholder.
+	res = run([]ai.ChatResponse{toolCall(500)})
+	if res.StopReason != "token_cap_reached" || !res.Placeholder() {
+		t.Fatalf("placeholder: %+v", res)
+	}
+}

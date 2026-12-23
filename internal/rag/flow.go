@@ -245,7 +245,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 			agentInput.MaxIters = 8
 		}
 		ares, aerr := p.agentLoop.Run(ctx, agentInput)
-		if aerr == nil && ares != nil && ares.Answer != "" {
+		// A run that ran out of tokens or steps without an answer gets the single-shot answer
+		// below, never its canned "let me summarise" line (22 December 2026, a widget visitor).
+		if aerr == nil && ares != nil && ares.Answer != "" && !ares.Placeholder() {
 			tools := ares.ToolResults()
 			ares.Answer = guardrail.ScreenOutput(ares.Answer)
 			// A blocked answer, or one with a price or commitment the business never gave, gets one
@@ -256,8 +258,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 			ares.Answer = guardrail.SafeMarkdown(ares.Answer, tools)
 			ares.Answer = withHelpLink(ares.Answer, contextChunks) // cite the help article (C4)
 			// Only a public answer that read no outside text may be reused; a signed-in answer can
-			// carry the business's own records (owner decision G8).
-			filtered := p.filterAndCache(ctx, input, ares.Answer, embedding, input.PublicMode && !ares.Tainted)
+			// carry the business's own records (owner decision G8). A run that stopped early wrote
+			// its answer from partial results, so it is never reused either.
+			filtered := p.filterAndCache(ctx, input, ares.Answer, embedding, input.PublicMode && !ares.Tainted && !ares.StoppedEarly)
 			p.logger.Info("agentic chat completed",
 				zap.Int("iterations", ares.Iterations),
 				zap.Int("tool_calls", ares.ToolCallsN),
@@ -271,7 +274,11 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 				ReviewNotes: reviewNotes(input, answerMsgs, ares.Answer),
 			}, nil
 		}
-		p.logger.Warn("agent loop failed, falling back to single-shot", zap.Error(aerr))
+		stop := ""
+		if ares != nil {
+			stop = ares.StopReason
+		}
+		p.logger.Warn("agent loop failed, falling back to single-shot", zap.String("stop_reason", stop), zap.Error(aerr))
 	}
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────

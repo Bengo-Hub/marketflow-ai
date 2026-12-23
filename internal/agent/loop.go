@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
@@ -299,8 +300,14 @@ func (l *Loop) Run(ctx context.Context, in Input) (*Result, error) {
 			result.Iterations = iter
 			result.Answer = choice.Message.Content
 			if result.Answer == "" {
-				result.Answer = "I've gathered enough information; let me summarise. " +
-					"If you need more detail, please ask a follow-up."
+				// The cap came in the middle of tool calls: one last call without tools writes the
+				// answer from what the tools returned (22 December 2026: a widget visitor got the
+				// canned line below as her answer).
+				if text, ok := l.synthesise(ctx, messages); ok {
+					result.Answer, result.StopReason = text, "token_cap_synthesised"
+				} else {
+					result.Answer = tokenCapAnswer
+				}
 			}
 			l.logger.Warn("agent token cap reached", zap.Int("tokens", result.TotalTokens))
 			return result, nil
@@ -308,24 +315,35 @@ func (l *Loop) Run(ctx context.Context, in Input) (*Result, error) {
 	}
 
 	// Max iterations reached: one last call without tools to force a synthesis.
+	result.StoppedEarly = true
+	result.Iterations = maxIters
+	if text, ok := l.synthesise(ctx, messages); ok {
+		result.Answer, result.StopReason = text, "max_iterations_synthesised"
+		return result, nil
+	}
+	result.StopReason = "max_iterations"
+	result.Answer = maxItersAnswer
+	return result, nil
+}
+
+// The canned answers of a run that ended without an answer of its own (Result.Placeholder).
+const (
+	tokenCapAnswer = "I've gathered enough information; let me summarise. If you need more detail, please ask a follow-up."
+	maxItersAnswer = "I gathered partial information but ran out of reasoning steps. Please try rephrasing your question."
+)
+
+// synthesise is one last call without tools that answers from what the run gathered.
+func (l *Loop) synthesise(ctx context.Context, messages []ai.Message) (string, bool) {
 	final, err := l.client.Chat(ctx, ai.ChatRequest{
-		Model:    l.model,
-		Messages: append(messages, ai.Message{Role: "user", Content: "Please provide your final answer now based on the information gathered."}),
+		Model:       l.model,
+		Messages:    append(messages, ai.Message{Role: "user", Content: "Please provide your final answer now based on the information gathered."}),
 		Temperature: 0.3,
 		MaxTokens:   1024,
 	})
-	if err != nil || len(final.Choices) == 0 {
-		result.StoppedEarly = true
-		result.StopReason = "max_iterations"
-		result.Iterations = maxIters
-		result.Answer = "I gathered partial information but ran out of reasoning steps. Please try rephrasing your question."
-		return result, nil
+	if err != nil || len(final.Choices) == 0 || strings.TrimSpace(final.Choices[0].Message.Content) == "" {
+		return "", false
 	}
-	result.Answer = final.Choices[0].Message.Content
-	result.StoppedEarly = true
-	result.StopReason = "max_iterations_synthesised"
-	result.Iterations = maxIters
-	return result, nil
+	return final.Choices[0].Message.Content, true
 }
 
 // TraceJSON serialises the trace slice for storage on ChatMessage.metadata.

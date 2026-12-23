@@ -57,6 +57,12 @@ type Result struct {
 	Tainted bool `json:"tainted,omitempty"`
 }
 
+// Placeholder reports a run that ended without an answer of its own: the canned line a custom
+// agent run shows. A visitor's chat answers another way instead (rag falls back to single-shot).
+func (r *Result) Placeholder() bool {
+	return r.Answer == tokenCapAnswer || r.Answer == maxItersAnswer
+}
+
 // ToolResults returns every tool output of the run, for the output checks that compare an
 // answer's prices and images with what the tools actually returned.
 func (r *Result) ToolResults() []string {
