@@ -295,8 +295,10 @@ func (a *Ads) reviewVideo(ctx context.Context, req AdRequest, res *MediaResult, 
 }
 
 // reviewAndRedo reviews a finished ad and redoes what fails, in place: the end card's layout, and
-// clip scenes whose new clip keeps the ad under the per-video ceiling. scenes is updated with any
-// new clip; cost gains what the new clips cost. It returns the report (nil when no review ran).
+// clip scenes whose new clip keeps the ad under the per-video ceiling. A clip that cannot be made
+// again (over the ceiling, or the new clip failed) is shown as its still when the motion caused
+// the problem (asStill). scenes is updated with any new clip or still; cost gains what the new
+// clips cost. It returns the report (nil when no review ran).
 func (a *Ads) reviewAndRedo(ctx context.Context, req AdRequest, plan AdPlan, outs []sceneOut, scenes []AdScene,
 	card *Overlay, cost *float64, extra float64, dir string, res *MediaResult) *ReviewReport {
 	issues, rep, retry := a.reviewVideo(ctx, req, res, outs)
@@ -321,7 +323,12 @@ func (a *Ads) reviewAndRedo(ctx context.Context, req AdRequest, plan AdPlan, out
 			continue
 		}
 		price := redoPrice(plan.Scenes[i].CostUSD, outs[i].cache.CostUSD)
+		still := plan.Scenes[i].source
 		if why := redoRefused(*cost+extra, ceiling, redoSpent, redoBudget, price); why != "" {
+			if asStill(&scenes[i], still, list) {
+				rep.Fixed = append(rep.Fixed, "scene "+s.ID+" shown as its still, because a new clip would cost too much")
+				continue
+			}
 			rep.Skipped = why
 			continue
 		}
@@ -333,6 +340,9 @@ func (a *Ads) reviewAndRedo(ctx context.Context, req AdRequest, plan AdPlan, out
 		if err := a.visualScene(ctx, req, plan.Scenes[i], s, dir, &outs[i]); err != nil {
 			outs[i].cache = before
 			a.logger.Info("clip not made again after the review", zap.String("scene", s.ID), zap.Error(err))
+			if asStill(&scenes[i], still, list) {
+				rep.Fixed = append(rep.Fixed, "scene "+s.ID+" shown as its still, because its new clip failed")
+			}
 			continue
 		}
 		*cost += outs[i].cache.CostUSD - before.CostUSD
@@ -341,6 +351,39 @@ func (a *Ads) reviewAndRedo(ctx context.Context, req AdRequest, plan AdPlan, out
 		rep.Fixed = append(rep.Fixed, "clip "+s.ID+" made again")
 	}
 	return rep
+}
+
+// stillFixes reports whether showing a clip scene as the still it was made from fixes what the
+// review found in the clip: writing the motion garbled, an AI tell, or a face that started talking.
+// The still passed its own review (reviewStills) or is the business's own photo, so these came
+// from the motion. What the picture itself shows (another brand, the wrong place, a scene that
+// does not fit) would still be wrong, and so would a wrong name. The logo and legibility ride
+// along: the still keeps the same overlays.
+func stillFixes(issues []ReviewIssue) bool {
+	motion := false
+	for _, is := range issues {
+		switch is.Kind {
+		case IssueTextArtefact, IssueAITell, IssueTalkingFace:
+			motion = true
+		case IssueLogo, IssueLegibility:
+		default:
+			return false
+		}
+	}
+	return motion
+}
+
+// asStill shows a clip scene as its still, with the push-in every still scene gets (normalize),
+// when stillFixes says that fixes it and the still is a link the assembler can fetch. It costs
+// nothing: the 16 December POS ad kept a clip with high issues because a new clip was over the
+// ceiling. It reports whether it did.
+func asStill(scene *AdScene, still string, issues []ReviewIssue) bool {
+	if !stillFixes(issues) || (!strings.HasPrefix(still, "https://") && !strings.HasPrefix(still, "http://")) {
+		return false
+	}
+	scene.VideoURL, scene.ImageURL = "", still
+	scene.StartAt, scene.RampAt, scene.RampSpeed = 0, 0, 0
+	return true
 }
 
 // redoPrice is what a clip redo is expected to cost: the planned route's price, or what the clip

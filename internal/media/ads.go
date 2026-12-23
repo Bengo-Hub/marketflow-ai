@@ -1263,7 +1263,8 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (res *MediaResult, err er
 	stepDone(ctx, StepAssemble)
 	// The self-review looks at a frame of every scene and at the end card. A badly laid out end
 	// card is laid out again for free; a clip with garbled writing or an unfitting scene is made
-	// once more while the ad stays under the per-video ceiling; then the ad is assembled again.
+	// once more while the ad stays under the per-video ceiling, else shown as its still when the
+	// motion made the problem; then the ad is assembled again.
 	stepStart(ctx, StepReview, 0)
 	review := a.reviewAndRedo(ctx, req, plan, outs, scenes, &card, &cost, extra, dir, res)
 	stepDone(ctx, StepReview)

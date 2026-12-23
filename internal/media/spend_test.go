@@ -79,3 +79,42 @@ func TestReviewRedoPriceAndShare(t *testing.T) {
 		}
 	}
 }
+
+// A clip the review cannot pay to make again is shown as its still when the motion made the
+// problem (16 December POS ad: high issues kept because a new clip was over the ceiling).
+func TestRefusedClipRedoShowsTheStill(t *testing.T) {
+	issue := func(kinds ...string) []ReviewIssue {
+		var out []ReviewIssue
+		for _, k := range kinds {
+			out = append(out, ReviewIssue{Kind: k, Severity: "high"})
+		}
+		return out
+	}
+	for _, c := range []struct {
+		kinds []string
+		want  bool
+	}{
+		{[]string{IssueTextArtefact}, true},
+		{[]string{IssueAITell, IssueLogo}, true},
+		{[]string{IssueTalkingFace}, true},
+		{[]string{IssueLogo, IssueLegibility}, false}, // layout only: the end card's fix, not this one
+		{[]string{IssueTextArtefact, IssueWrongBrand}, false},
+		{[]string{IssueIrrelevant}, false},
+		{nil, false},
+	} {
+		if got := stillFixes(issue(c.kinds...)); got != c.want {
+			t.Errorf("stillFixes(%v) = %v, want %v", c.kinds, got, c.want)
+		}
+	}
+	sc := AdScene{VideoURL: "https://cdn.example/clip.mp4", Seconds: 3.2, AudioURL: "https://cdn.example/v.mp3", StartAt: 1}
+	if !asStill(&sc, "https://cdn.example/still.png", issue(IssueTextArtefact)) {
+		t.Fatal("not shown as its still")
+	}
+	if sc.VideoURL != "" || sc.ImageURL != "https://cdn.example/still.png" || sc.StartAt != 0 || sc.Seconds != 3.2 || sc.AudioURL == "" {
+		t.Fatalf("scene: %+v", sc)
+	}
+	kept := AdScene{VideoURL: "https://cdn.example/clip.mp4"}
+	if asStill(&kept, "", issue(IssueTextArtefact)) || asStill(&kept, "https://cdn.example/s.png", issue(IssueOffLocation)) || kept.VideoURL == "" {
+		t.Fatalf("changed without a still or for a picture problem: %+v", kept)
+	}
+}
