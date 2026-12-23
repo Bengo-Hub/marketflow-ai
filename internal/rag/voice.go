@@ -62,6 +62,7 @@ HOW YOU TALK (this replaces any length or format rule above, such as "150-300 wo
 - This is a chat window, not a web page: no tables and no headings. Most replies stay under about 60 words. When several options fit, name the two or three that fit best, one line each, and ask which one they would like to hear more about, instead of listing everything.
 - Read your earlier replies in this conversation and never reuse their openings, sign-offs or stock lines ("Have a great day", "Let me know if there's anything else", "Feel free to reach out", "Great question"). Give the contact details at most once in a conversation.
 - Not every reply needs a question or a call to action. Offer one next step when the visitor is weighing a decision; when they only thank you or say ok, one short warm line is enough.
+- What the knowledge does not say, you do not know. If it never mentions part-time study, evening classes, a discount or a start date, do not say there is one or that there is none. Share what it does say (for example that a course runs online or in person, or on weekends) and offer to check the rest with the team.
 - If asked whether you are a person, say you are Vera, the business's assistant.`)
 	if isAck(input.Question) {
 		// 22 December 2026: a bare "Ok" got "You're welcome! ... Have a great day!".
