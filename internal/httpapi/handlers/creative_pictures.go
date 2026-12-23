@@ -1,13 +1,16 @@
 package handlers
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -174,4 +177,48 @@ func (h *OSHandler) Pictures(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"pictures": made, "asked": len(req.Prompts),
 		"not_covered": len(req.Prompts) - len(keys), "credits_charged": charged})
+}
+
+// PictureRefund handles POST /api/v1/internal/creative/pictures/{job_id}/{index}/refund (service
+// key, body {"tenant_id"}): marketflow-api was charged for a picture it could not keep, because
+// the library filled while the pictures were made or the save failed. The picture's charge goes
+// back, and its top-up to the real provider cost when one was taken. Only a picture's own key can
+// be refunded here, and a refund is idempotent by key, so a repeat returns nothing more.
+func (h *OSHandler) PictureRefund(w http.ResponseWriter, r *http.Request) {
+	job, index := chi.URLParam(r, "job_id"), chi.URLParam(r, "index")
+	n, nerr := strconv.Atoi(index)
+	if _, err := uuid.Parse(job); err != nil || nerr != nil || n < 0 || n >= maxPictures {
+		writeError(w, http.StatusBadRequest, "job_id must be a UUID and index a picture number")
+		return
+	}
+	var body struct {
+		TenantID string `json:"tenant_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "tenant_id is required")
+		return
+	}
+	tenantID, err := uuid.Parse(body.TenantID)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "tenant_id must be a UUID")
+		return
+	}
+	if h.credits == nil {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "refunded"})
+		return
+	}
+	key := "picture:" + job + ":" + strconv.Itoa(n)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+	defer cancel()
+	if err := h.credits.Refund(ctx, tenantID, key); err != nil {
+		h.logger.Error("picture not kept, refund did not go through", zap.String("key", key), zap.Error(err))
+		writeError(w, http.StatusServiceUnavailable, "the refund did not go through; try again")
+		return
+	}
+	// Usually no top-up was taken under this key, so a failure here is only logged.
+	if err := h.credits.Refund(ctx, tenantID, media.CostChargeKey(key)); err != nil {
+		h.logger.Info("no provider cost top-up to refund", zap.String("key", key), zap.Error(err))
+	}
+	h.logger.Info("picture not kept, refunded", zap.String("key", key), zap.String("tenant_id", tenantID.String()))
+	writeJSON(w, http.StatusOK, map[string]string{"status": "refunded"})
 }

@@ -841,6 +841,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/creative/poster", osHandler.Poster)
 		// Pictures made with AI for the Studio's picture picker (plan item 35).
 		r.Post("/creative/pictures", osHandler.Pictures)
+		// A picture marketflow-api could not keep (its library filled meanwhile) gets its charge back.
+		r.Post("/creative/pictures/{job_id}/{index}/refund", osHandler.PictureRefund)
 		r.Post("/creative/clip", osHandler.Clip)
 		// One picture animated on several fal models, compared on Platform > Providers.
 		r.Get("/creative/clip-trials", osHandler.ClipTrials)

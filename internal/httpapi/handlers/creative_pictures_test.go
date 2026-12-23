@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
@@ -67,5 +68,41 @@ func TestPicturePromptKeepsWordsOut(t *testing.T) {
 		Marks: map[string]string{"lipa na m-pesa": "mobile money"}, Realism: "Real photo look."})
 	if strings.Contains(strings.ToLower(p), "m-pesa") || !strings.Contains(p, "Real photo look") {
 		t.Fatalf("neutral prompt = %q", p)
+	}
+}
+
+// A picture marketflow-api could not keep gets its charge and its cost top-up back, by the
+// picture's own key only (Sprint 28: the library filled while the pictures were made).
+func TestPictureRefundReturnsOnlyThatPicture(t *testing.T) {
+	paid := &fakeSpender{decision: CreditDecision{Allowed: true}}
+	h := &OSHandler{logger: zap.NewNop(), credits: paid}
+	r := chi.NewRouter()
+	r.Post("/pictures/{job_id}/{index}/refund", h.PictureRefund)
+	call := func(path, body string) int {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		return rec.Code
+	}
+	job, tenant := uuid.NewString(), `{"tenant_id":"`+uuid.NewString()+`"}`
+	if code := call("/pictures/"+job+"/1/refund", tenant); code != http.StatusOK {
+		t.Fatalf("refund = %d", code)
+	}
+	want := "picture:" + job + ":1"
+	if len(paid.refunded) != 2 || paid.refunded[0] != want || paid.refunded[1] != media.CostChargeKey(want) {
+		t.Fatalf("refunded %v, want %s and its cost key", paid.refunded, want)
+	}
+	for _, bad := range []struct{ path, body string }{
+		{"/pictures/not-a-job/1/refund", tenant},
+		{"/pictures/" + job + "/-1/refund", tenant},
+		{"/pictures/" + job + "/8/refund", tenant},
+		{"/pictures/" + job + "/x/refund", tenant},
+		{"/pictures/" + job + "/1/refund", `{"tenant_id":"nope"}`},
+	} {
+		if code := call(bad.path, bad.body); code != http.StatusBadRequest {
+			t.Errorf("%s %s = %d, want 400", bad.path, bad.body, code)
+		}
+	}
+	if len(paid.refunded) != 2 {
+		t.Fatalf("a bad call refunded: %v", paid.refunded)
 	}
 }
