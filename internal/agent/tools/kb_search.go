@@ -75,9 +75,9 @@ func (t *KBSearcher) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON st
 	vectorStr := "[" + strings.Join(parts, ",") + "]"
 
 	// Merge tenant-private rows with platform-shared rows (scope='platform'). The search is exact
-	// over the rows this tenant may read: the table's ivfflat index scans one list (probes 1) before
-	// the tenant filter, so it returned 0 to 2 rows of 5 (24 December 2026). The same query shape
-	// as rag.kbSearchSQL.
+	// over the rows this tenant may read: the table's former ivfflat index scanned one list (probes
+	// 1) before the tenant filter, so it returned 0 to 2 rows of 5 (24 December 2026; marketflow-api
+	// drops that index at startup). The same query shape as rag.kbSearchSQL.
 	query := `
 		WITH near AS MATERIALIZED (
 			SELECT e.chunk_text, e.category, e.title, e.embedding <=> $1::vector AS distance

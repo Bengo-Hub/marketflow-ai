@@ -52,10 +52,10 @@ func kbSearchSQL(public bool) string {
 	// Tenant rows remain isolated.
 	// The entry's own text comes back only when it is short enough to be a direct
 	// answer (see kbanswer.go), so long documents never ride along.
-	// The search is exact over the rows this tenant may read. The table's ivfflat index (lists
-	// 100, probes 1) scans one list before the tenant filter, so a question often got 0 to 2 rows
-	// of 5 and an entry ranked first by exact distance was missed (24 December 2026: the part-time
-	// entry, 0.78, behind nothing). The materialised set is one tenant's rows plus the platform's,
+	// The search is exact over the rows this tenant may read. The table's former ivfflat index
+	// (lists 100, probes 1) scanned one list before the tenant filter, so a question often got 0 to
+	// 2 rows of 5 and an entry ranked first by exact distance was missed (24 December 2026: the
+	// part-time entry, 0.78, behind nothing). marketflow-api drops that index at startup. The materialised set is one tenant's rows plus the platform's,
 	// a few thousand at most, about 3 ms.
 	return `
 		WITH near AS MATERIALIZED (
