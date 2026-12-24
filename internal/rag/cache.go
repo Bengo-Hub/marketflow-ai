@@ -43,9 +43,11 @@ func newCacheLayer(r *redis.Client, ns string, logger *zap.Logger) *cacheLayer {
 // (2026-12-22) after an agent run that hit its token cap had its canned "let me summarise" line
 // cached as the answer to a visitor's question; v6 (2026-12-23) after public runs that called a
 // private tool were refused and cached "I don't have the current course list"; v7 (2026-12-23)
-// after "the courses are full-time", read into a knowledge base that never says so, was cached.
+// after "the courses are full-time", read into a knowledge base that never says so, was cached;
+// v8 (2026-12-24) after the agent, never given the knowledge found for the visitor's own words,
+// answered "no part-time options" while an entry had the answer.
 // Old keys expire on their own TTL.
-const answerCacheVersion = "v7"
+const answerCacheVersion = "v8"
 
 // Audiences. A public visitor never receives an answer written for a signed-in person (which may
 // carry CRM or business data), and the other way round (Sprint 26, owner decision G8).

@@ -151,7 +151,7 @@ RULES:
 		b.WriteString(`
 The user is asking about Digitika Academy courses. Follow this chain:
 1. FIRST call query_service_data(service="codevertex", resource="courses") to get the live course catalog.
-2. Then call kb_search("digitika academy courses") for supplementary context (prices, schedule, certificates).
+2. Then call kb_search with the visitor's own ask in a few words (for example "part-time study", "weekend classes", "certificate"), and kb_search("digitika academy courses") only when you need the course list.
 3. Answer with real course names, durations, prices from the live data — do NOT make up courses.
 4. Always mention: payment via M-Pesa or card at books.codevertexafrica.com, and provide the enrollment URL.
 `)

@@ -218,6 +218,32 @@ PERSONA RULES:
 	return b.String()
 }
 
+// questionKnowledgeMin and questionKnowledgeMax bound the knowledge the agent is given for the
+// visitor's own words: only chunks close enough to the ask, and only a few.
+const (
+	questionKnowledgeMin = 0.4
+	questionKnowledgeMax = 3
+)
+
+// questionKnowledge is the knowledge the flow already found for the visitor's own words, as a
+// block for the agent's prompt. The agent's course chain searched fixed words ("digitika academy
+// courses"), so an entry that answers the exact ask never reached it (24 December 2026: "we can
+// enroll but for part time" got "no part-time options" while the knowledge base had the answer).
+func questionKnowledge(chunks []SearchResult) string {
+	var near []SearchResult
+	for _, c := range chunks {
+		if c.Similarity >= questionKnowledgeMin && len(near) < questionKnowledgeMax {
+			near = append(near, c)
+		}
+	}
+	if len(near) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	appendKBContext(&b, near)
+	return b.String()
+}
+
 // appendKBContext appends the knowledge base context block to the prompt builder
 // when chunks are available.
 func appendKBContext(b *strings.Builder, chunks []SearchResult) {

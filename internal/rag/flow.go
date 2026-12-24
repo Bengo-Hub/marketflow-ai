@@ -227,8 +227,8 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	if useAgent {
-		sys := p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent)) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
-			p.voiceRule(ctx, input)
+		sys := p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent)) + questionKnowledge(contextChunks) +
+			salesBrief(input.Sales) + ownerBrief(input.Owner) + p.voiceRule(ctx, input)
 		agentInput := agent.Input{
 			TenantID:     input.TenantID,
 			SystemPrompt: sys,
