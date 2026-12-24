@@ -56,6 +56,7 @@ type Pipeline struct {
 	voice          func(ctx context.Context, tenantID uuid.UUID) Voice
 	intake         func(ctx context.Context, tenantSlug, kind string) careers.Intake
 	cache          *cacheLayer
+	kbRevs         *kbRevisions // the tenant's knowledge revision, part of every cache key
 	logger         *zap.Logger
 }
 
@@ -154,5 +155,6 @@ func NewPipeline(cfg Config) *Pipeline {
 		logger:         cfg.Logger.Named("rag"),
 	}
 	p.cache = newCacheLayer(cfg.Redis, cfg.RedisNamespace, p.logger)
+	p.kbRevs = newKBRevisions(cfg.DB, p.logger)
 	return p
 }

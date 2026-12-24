@@ -68,7 +68,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" ||
 		ai.ApplicantKind(input.Question) != ""
 	if !skipCache {
-		if resp, ok := p.cache.getExact(ctx, input.TenantID, audienceOf(input), input.Question); ok {
+		if resp, ok := p.cache.getExact(ctx, input.TenantID, p.cacheAudience(ctx, input), input.Question); ok {
 			p.logger.Debug("L1 exact cache hit", zap.Duration("latency", time.Since(started)))
 			filtered := p.applyFilter(resp, input.BusinessType)
 			return &ChatResult{Response: filtered, RawResponse: resp, Cached: true, Intent: "cached"}, nil
@@ -138,7 +138,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 
 	// ── L2: semantic cache (check before KB search) ──────────────────────
 	if !skipCache && embedding != nil {
-		if resp, ok := p.cache.getSemantic(ctx, input.TenantID, audienceOf(input), embedding); ok {
+		if resp, ok := p.cache.getSemantic(ctx, input.TenantID, p.cacheAudience(ctx, input), embedding); ok {
 			// Semantic hit — apply per-request filter (raw responses are cached).
 			p.logger.Debug("L2 semantic cache hit", zap.Duration("latency", time.Since(started)))
 			filtered := p.applyFilter(resp, input.BusinessType)

@@ -32,7 +32,7 @@ func (p *Pipeline) cachedEmbed(ctx context.Context, question string) []float32 {
 // /p, /f, the widget or a lead reply) never sees the internal entries (kbaudience.InternalSources),
 // and its results are cached apart from the owner's.
 func (p *Pipeline) cachedKBSearch(ctx context.Context, input ChatInput, emb []float32, topK int) ([]SearchResult, error) {
-	aud := audienceOf(input)
+	aud := p.cacheAudience(ctx, input)
 	if results, ok := p.cache.getKBResults(ctx, input.TenantID, aud, emb); ok {
 		return results, nil
 	}
@@ -148,7 +148,7 @@ func FallbackReply(businessType string) string {
 func (p *Pipeline) filterAndCache(ctx context.Context, input ChatInput, raw string, emb []float32, cacheable bool) string {
 	// An applicant's answer depends on today's intake, so it is never reused.
 	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" && input.applicant == "" {
-		aud := audienceOf(input)
+		aud := p.cacheAudience(ctx, input)
 		p.cache.setExact(ctx, input.TenantID, aud, input.Question, raw)
 		p.cache.setSemantic(ctx, input.TenantID, aud, input.Question, emb, raw)
 	}

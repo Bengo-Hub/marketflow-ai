@@ -50,7 +50,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	input.formTurn = IntegrationForm(input.BusinessType, intent, input.Question) != nil
 	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" || input.applicant != ""
 	if !skipCache {
-		if resp, ok := p.cache.getExact(ctx, input.TenantID, audienceOf(input), input.Question); ok {
+		if resp, ok := p.cache.getExact(ctx, input.TenantID, p.cacheAudience(ctx, input), input.Question); ok {
 			return staticStream(p.applyFilter(resp, input.BusinessType)),
 				&ChatResult{Intent: "cached", Cached: true, Model: "cache"}, nil
 		}
@@ -58,7 +58,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 
 	embedding := p.cachedEmbed(ctx, input.Question)
 	if !skipCache && embedding != nil {
-		if resp, ok := p.cache.getSemantic(ctx, input.TenantID, audienceOf(input), embedding); ok {
+		if resp, ok := p.cache.getSemantic(ctx, input.TenantID, p.cacheAudience(ctx, input), embedding); ok {
 			return staticStream(p.applyFilter(resp, input.BusinessType)),
 				&ChatResult{Intent: string(intent), Confidence: confidence, Cached: true, Model: "semantic_cache"}, nil
 		}
