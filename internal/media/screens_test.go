@@ -155,6 +155,7 @@ func TestScreenPhotoStaysStill(t *testing.T) {
 		"visual names a screen":  {"the cashier taps the POS screen", FrameChoice{Source: FramePhoto, Photo: 2}, true},
 		"caption names a screen": {"close on the product", photo, true},
 		"plain product photo":    {"the jar on a kitchen counter", FrameChoice{Source: FramePhoto, Photo: 2}, false},
+		"a device named alone":   {"a phone in a hand", FrameChoice{Source: FramePhoto, Photo: 2}, false},
 		"generated still":        {"a laptop on a desk", FrameChoice{Source: FrameGenerated}, false},
 		"photo out of range":     {"close on the product", FrameChoice{Source: FramePhoto, Photo: 9}, false},
 	} {

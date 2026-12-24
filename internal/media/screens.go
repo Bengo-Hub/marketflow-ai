@@ -81,9 +81,11 @@ var deviceWords = []struct {
 	{DevicePhone, regexp.MustCompile(`(?i)\b(phones?|smartphones?)\b`)},
 }
 
-// screenWords say a picture shows a screen: a product screen, an app, a dashboard or a device.
+// screenWords say a picture shows what is on a screen: a product screen, an app, a dashboard or a
+// website. A device named alone is not enough: "a phone in a hand" is a person, and its clip
+// keeps moving.
 var screenWords = regexp.MustCompile(`(?i)\b(screens?|screenshots?|dashboards?|apps?|software|interfaces?|websites?|web ?pages?|` +
-	`pos|point[- ]of[- ]sale|tablets?|ipads?|laptops?|computers?|desktops?|monitors?|phones?|smartphones?)\b`)
+	`pos|point[- ]of[- ]sale)\b`)
 
 // screenPhoto reports whether a scene shown from a photo shows a screen, by the scene's visual
 // line or the picture's own caption and tags. Such a scene stays the photo with a slow push-in,
