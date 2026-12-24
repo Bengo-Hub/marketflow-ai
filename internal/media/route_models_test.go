@@ -303,3 +303,29 @@ func TestScribeCostIsPerStartedMinute(t *testing.T) {
 		}
 	}
 }
+
+// The Fabric route costs what the Fabric model it is set to costs at 720p; another route, or a model
+// without a known price, keeps its own price, and the router's routes are not changed in place.
+func TestFabricRoutePricedByItsModel(t *testing.T) {
+	routes := []Route{
+		{Key: "fal/veed-fabric", PriceUSD: 0.15, PerSecond: true},
+		{Key: "fal/creatify-aurora-480p", PriceUSD: 0.07, PerSecond: true},
+	}
+	for _, c := range []struct {
+		model string
+		want  float64
+	}{{"", 0.15}, {"veed/fabric-1.0", 0.15}, {"veed/fabric-2.0", 0.10}, {"veed/fabric-9.0", 0.15}} {
+		withRouteModels(t, RouteModels{PresenterFabric: c.model}, nil)
+		got := configuredPresenterRoutes(context.Background(), routes)
+		if got[0].PriceUSD != c.want || got[0].Key != "fal/veed-fabric" || got[1].PriceUSD != 0.07 {
+			t.Errorf("model %q: %+v, want the Fabric route at %v", c.model, got, c.want)
+		}
+		if routes[0].PriceUSD != 0.15 {
+			t.Fatalf("model %q changed the router's route: %+v", c.model, routes[0])
+		}
+	}
+	withRouteModels(t, RouteModels{PresenterFabric: "veed/fabric-2.0"}, nil)
+	if got := presenterCost(configuredPresenterRoutes(context.Background(), routes)[0], 4.28); math.Abs(got-0.50) > 1e-9 {
+		t.Errorf("4.28 s on Fabric 2.0 = %v, want 0.50 (5 billed seconds)", got)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -373,6 +374,25 @@ func TestPresenterShapesAndFallback(t *testing.T) {
 	}
 	if _, err := p.Make(context.Background(), PresenterRequest{ImageURL: "file:///x", AudioURL: req.AudioURL, Seconds: 3}); err == nil {
 		t.Fatal("a non-http image must be refused")
+	}
+}
+
+// The owner's switch (2026-12-24): with media.route.presenter_fabric set to Fabric 2.0 the route calls
+// it at 720p and both the render and the quote cost USD 0.10 a whole second.
+func TestPresenterFabric2Setting(t *testing.T) {
+	f := newFakeProviders(t)
+	withRouteModels(t, RouteModels{PresenterFabric: "veed/fabric-2.0"}, nil)
+	p := NewPresenters(keysFor("fal"), nil)
+	req := PresenterRequest{TenantID: uuid.New(), VersionID: "v1", ImageURL: "https://cdn.example/avatar.png", AudioURL: "https://cdn.example/voice.mp3", Seconds: 7.2}
+	res, err := p.Make(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in := f.inputs["veed/fabric-2.0"]; res.Route != "fal/veed-fabric" || in["resolution"] != "720p" || f.inputs["veed/fabric-1.0"] != nil || math.Abs(res.CostUSD-0.80) > 1e-9 {
+		t.Fatalf("fabric 2.0: %+v %v", res, in)
+	}
+	if usd, route, _ := p.Quote(context.Background(), TierStandard, 7.2); route != "fal/veed-fabric" || math.Abs(usd-0.80) > 1e-9 {
+		t.Fatalf("quote: %v on %s, want 0.80 on fal/veed-fabric", usd, route)
 	}
 }
 

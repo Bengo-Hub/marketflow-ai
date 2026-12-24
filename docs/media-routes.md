@@ -17,7 +17,7 @@ A key that is not set runs the default, so the defaults are the routes as they w
 | `media.route.video_premium` | `fal/kling-v3-pro` | `fal-ai/kling-video/v3/pro/image-to-video` |
 | `media.route.video_standard` | `fal/hailuo-2.3-fast` | `fal-ai/minimax/hailuo-2.3-fast/standard/image-to-video` |
 | `media.route.presenter` | `fal/creatify-boreal` | `creatify/boreal` |
-| `media.route.presenter_fabric` | `fal/veed-fabric` | `veed/fabric-1.0` |
+| `media.route.presenter_fabric` | `fal/veed-fabric` | `veed/fabric-1.0` (USD 0.15 a second at 720p); set to `veed/fabric-2.0` (USD 0.10 a second, 720p only) since 2026-12-24 |
 | `media.route.voice_premium` | `elevenlabs/eleven-v4` (direct) | `eleven_v4` |
 | `media.route.voice_standard` | `elevenlabs/eleven-v4-turbo` (direct) | `eleven_v4_turbo` |
 | `media.route.voice_fal_premium` | `fal/elevenlabs-v4` | `elevenlabs/tts/eleven-v4` (USD 0.08 per 1,000 characters) |
@@ -28,7 +28,7 @@ A key that is not set runs the default, so the defaults are the routes as they w
 
 The MF_MEDIA_ENDPOINT_* variables still set the poster endpoints; a platform setting wins over them. The ElevenLabs card's older `voice_model` and `voice_premium_model` stay as the fallback for the two direct voice keys.
 
-A configured model changes the endpoint only. Each route keeps its own request shape, price and timeout, so a new model must take the same input as the one it replaces. That is why the console asks for a short test render before a switch.
+A configured model changes the endpoint only. Each route keeps its own request shape, price and timeout, so a new model must take the same input as the one it replaces. Two routes also take the configured model's price: a clip tier set to another known clip model runs as that model (`configuredClipRoutes`), and the Fabric presenter is priced by its Fabric version (`fabricPrices`; a version not listed keeps USD 0.15). That is why the console asks for a short test render before a switch.
 
 ## Checks, and why nothing stalls
 

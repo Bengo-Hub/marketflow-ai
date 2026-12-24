@@ -26,7 +26,8 @@ const CapPresenter Capability = "presenter"
 // Owner, 2026-11-11 (paid bake-off, .claude/plans/marketflow-media-provider-review-2026-11-11.md):
 // Creatify Boreal on fal is the standard default (USD 0.01/s at 720p, our own ElevenLabs audio
 // kept, up to 20 s a scene; lip-sync and picture judged good). Fabric is priced at its real
-// 720p rate (USD 0.15/s); it was priced at the 480p rate while asking for 720p.
+// 720p rate (USD 0.15/s); it was priced at the 480p rate while asking for 720p. Since 2026-12-24
+// the route's price follows the Fabric model it is set to (configuredPresenterRoutes, fabricPrices).
 //
 // 2026-12-05: fal answers 404 "Application boreal not found" for creatify/boreal (hadia's render
 // fell through to Fabric on every presenter scene), so Boreal is out of the default routes; its
@@ -108,6 +109,7 @@ func (p *Presenters) Make(ctx context.Context, req PresenterRequest) (*Presenter
 		req.Tier = TierStandard
 	}
 	routes := p.router.OrderPreferred(CapPresenter, req.Tier, req.Seconds, func(rt Route) bool { return usable(ctx, p.keys, rt, presenterCost(rt, req.Seconds)) }, prefer(ctx, ScenarioPresenter, req.Tier))
+	routes = configuredPresenterRoutes(ctx, routes)
 	var lastErr error
 	for i, rt := range routes {
 		if ctx.Err() != nil {
@@ -141,6 +143,7 @@ func (p *Presenters) Quote(ctx context.Context, tier string, seconds float64) (u
 		tier = TierStandard
 	}
 	routes := p.router.OrderPreferred(CapPresenter, tier, seconds, func(rt Route) bool { return usable(ctx, p.keys, rt, presenterCost(rt, seconds)) }, prefer(ctx, ScenarioPresenter, tier))
+	routes = configuredPresenterRoutes(ctx, routes)
 	if len(routes) == 0 {
 		return 0, "", false
 	}
@@ -168,6 +171,33 @@ func presenterCost(rt Route, seconds float64) float64 {
 	return rt.Cost(seconds)
 }
 
+// fabricDefaultEndpoint is the model the fal/veed-fabric route calls when none is configured.
+const fabricDefaultEndpoint = "veed/fabric-1.0"
+
+// fabricPrices are fal's 720p prices per second for the VEED Fabric models the fal/veed-fabric route
+// can be set to (it always asks for 720p). Fabric 2.0 (fal, 23 Dec 2026) makes only 720p and costs
+// less than 1.0 does at 720p; after a Swahili lip-sync bake-off on 24 Dec the owner chose it as the
+// standard presenter through the media.route.presenter_fabric setting.
+var fabricPrices = map[string]float64{
+	"veed/fabric-1.0": 0.15,
+	"veed/fabric-2.0": 0.10,
+}
+
+// configuredPresenterRoutes prices the Fabric route at the model it is set to call. The route keeps
+// its key, place and health record; a model without a known price keeps the route's own price.
+func configuredPresenterRoutes(ctx context.Context, routes []Route) []Route {
+	out := make([]Route, len(routes))
+	for i, rt := range routes {
+		if rt.Key == "fal/veed-fabric" {
+			if price, ok := fabricPrices[routeEndpoint(ctx, rt.Key, fabricDefaultEndpoint)]; ok {
+				rt.PriceUSD = price
+			}
+		}
+		out[i] = rt
+	}
+	return out
+}
+
 func (p *Presenters) run(ctx context.Context, rt Route, req PresenterRequest) (string, error) {
 	key := p.keys(ctx, rt.Provider)
 	var (
@@ -185,7 +215,7 @@ func (p *Presenters) run(ctx context.Context, rt Route, req PresenterRequest) (s
 			"negative_prompt": presenterNegativePrompt,
 		}
 	case "fal/veed-fabric":
-		job = falJob(key, routeEndpoint(ctx, rt.Key, "veed/fabric-1.0"))
+		job = falJob(key, routeEndpoint(ctx, rt.Key, fabricDefaultEndpoint))
 		input = map[string]any{"image_url": req.ImageURL, "audio_url": req.AudioURL, "resolution": "720p"}
 	case "fal/creatify-aurora-480p", "fal/creatify-aurora-720p":
 		res := "480p"
