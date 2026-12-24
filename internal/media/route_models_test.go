@@ -181,7 +181,8 @@ func TestVoiceFalTimings(t *testing.T) {
 	}
 	withRouteModels(t, RouteModels{TimingsViaScribe: true}, nil)
 	res, err = v.Make(context.Background(), req)
-	if err != nil || !res.Exact || res.Timings != "scribe" || len(res.Words) != 2 || f.inputs[scribeEndpoint]["audio_url"] == nil || res.CostUSD <= 0.04*9/1000 {
+	// A short line still pays Scribe's whole first minute on top of the voice.
+	if err != nil || !res.Exact || res.Timings != "scribe" || len(res.Words) != 2 || f.inputs[scribeEndpoint]["audio_url"] == nil || res.CostUSD < 0.04*9/1000+scribePricePerMinute-1e-9 {
 		t.Fatalf("scribe timings: %v %+v", err, res)
 	}
 
@@ -288,5 +289,17 @@ func TestFalCatalog(t *testing.T) {
 	bad.mu.Unlock()
 	if wait < falCatalogRetryMin-time.Second {
 		t.Fatalf("backoff too short: %v", wait)
+	}
+}
+
+// fal bills Scribe by the started minute, with a whole minute for any call (2026-12-24 usage: four
+// 4 to 8 s calls cost four minutes).
+func TestScribeCostIsPerStartedMinute(t *testing.T) {
+	for _, c := range []struct{ seconds, want float64 }{
+		{0, 0.008}, {6, 0.008}, {60, 0.008}, {60.5, 0.016}, {125, 0.024},
+	} {
+		if got := scribeCostUSD(c.seconds); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("scribeCostUSD(%v) = %v, want %v", c.seconds, got, c.want)
+		}
 	}
 }

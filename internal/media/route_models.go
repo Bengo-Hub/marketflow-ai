@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"math"
 	"regexp"
 	"strings"
 	"sync"
@@ -54,6 +55,13 @@ const (
 	// scribePricePerMinute is its price in USD (fal pricing API 2026-11-28).
 	scribePricePerMinute = 0.008
 )
+
+// scribeCostUSD is what one Scribe call costs. fal bills it by the started minute, so a 6 s voice
+// line costs a whole minute (fal usage, 2026-12-24: four calls of 4 to 8 s were billed 4 minutes,
+// USD 0.032, where the per-second share would have been USD 0.003).
+func scribeCostUSD(seconds float64) float64 {
+	return scribePricePerMinute * math.Max(1, math.Ceil(seconds/60-1e-9))
+}
 
 // RouteModels are the configured model ids, already checked; "" means the route's default.
 type RouteModels struct {

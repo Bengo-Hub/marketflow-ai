@@ -520,7 +520,7 @@ func (v *Voices) speak(ctx context.Context, rt Route, req VoiceRequest, collecti
 			cancel()
 			if err == nil && len(words) > 0 {
 				sp.words, sp.exact, sp.timings = words, true, "scribe"
-				sp.extraUSD = scribePricePerMinute * mp3Seconds(audio) / 60
+				sp.extraUSD = scribeCostUSD(mp3Seconds(audio))
 				return sp, nil
 			}
 			v.logger.Warn("scribe timings failed; the captions use estimated timings", zap.Error(err))

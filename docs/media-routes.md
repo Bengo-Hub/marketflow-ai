@@ -45,7 +45,7 @@ A configured model changes the endpoint only. Each route keeps its own request s
 
 ElevenLabs direct is always tried first. Only it reads library and cloned voices and returns exact word timings. fal's ElevenLabs routes are fallbacks, matched by tier: `fal/elevenlabs-v4` for premium, and `fal/elevenlabs-v4-turbo` for standard and as the last premium fallback. They run when ElevenLabs is down, out of credit, on the free plan, without a valid key or with its breaker open. fal reads premade voices only, so a library voice is replaced by the nearest premade one and the result records `substituted_for`.
 
-On fal I ask for timestamps. When fal returns usable timings the captions use them. When it does not and `media.route.voice_timings_via_scribe` is on, `fal-ai/elevenlabs/speech-to-text/scribe-v2` (USD 0.008 a minute) times the audio within 30 seconds and its cost is added to the voice-over. Otherwise, or when Scribe fails, the timings are estimated and the assembler's re-alignment places them on the speech. The result says where the timings came from (`timings`: provider, scribe or estimated).
+On fal I ask for timestamps. When fal returns usable timings the captions use them. When it does not and `media.route.voice_timings_via_scribe` is on, `fal-ai/elevenlabs/speech-to-text/scribe-v2` (USD 0.008 per started minute, so a short line pays a whole minute) times the audio within 30 seconds and its cost is added to the voice-over. Otherwise, or when Scribe fails, the timings are estimated and the assembler's re-alignment places them on the speech. The result says where the timings came from (`timings`: provider, scribe or estimated).
 
 ### Seed Audio 1.5, the last fallback (2026-12-05)
 
