@@ -82,8 +82,49 @@ func (a *Ads) shared(ctx context.Context, req AdRequest, starts []float64, own [
 	}
 	wg.Add(3)
 	go get("transition-sfx", whoosh, minSFXSeconds, &out.whoosh)
-	go get("reveal-sfx", reveal, 1.5, &out.reveal)
-	go get("intro-sfx", intro, 1.5, &out.intro)
+	go get("reveal-sfx", reveal, revealSFXSeconds, &out.reveal)
+	go get("intro-sfx", intro, introSFXSeconds, &out.intro)
 	wg.Wait()
 	return out
+}
+
+// The end card chime's and the opening sting's lengths.
+const (
+	revealSFXSeconds = 1.5
+	introSFXSeconds  = 1.5
+)
+
+// SoundSamples are the shared transition sounds the Sound panel plays (owner, 2026-12-24): the
+// whoosh on cuts, the end card chime and the opening sting, as links to their library files. A
+// sound the library does not hold yet is left out: a preview never pays to make one.
+type SoundSamples struct {
+	Transition string `json:"transition,omitempty"`
+	Reveal     string `json:"reveal,omitempty"`
+	Intro      string `json:"intro,omitempty"`
+}
+
+// SoundSamples finds the platform's shared transition sounds in the library.
+func (a *Ads) SoundSamples(ctx context.Context) SoundSamples {
+	if a == nil || a.sounds == nil {
+		return SoundSamples{}
+	}
+	return SoundSamples{
+		Transition: a.sounds.librarySample(ctx, a.audio.TransitionSFX, minSFXSeconds),
+		Reveal:     a.sounds.librarySample(ctx, a.audio.RevealSFX, revealSFXSeconds),
+		Intro:      a.sounds.librarySample(ctx, a.audio.IntroSFX, introSFXSeconds),
+	}
+}
+
+// librarySample is the library link of a shared cue as Effect would find it, or "" when the
+// library does not hold it (or cannot give links).
+func (s *Sounds) librarySample(ctx context.Context, prompt string, seconds float64) string {
+	if s == nil || prompt == "" {
+		return ""
+	}
+	l, ok := s.library.(libraryLinker)
+	if !ok {
+		return ""
+	}
+	u, _ := l.LibraryURL(ctx, LibrarySFX, libraryHash(LibrarySFX, prompt, s.lengthFor(CapSFX, seconds)))
+	return u
 }

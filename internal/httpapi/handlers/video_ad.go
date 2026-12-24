@@ -61,7 +61,7 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 		Voice: req.Voice, Delivery: req.Delivery, Prefs: media.VoicePrefs{Gender: req.VoiceGender, Accent: req.VoiceAccent},
 		Language: req.Language, Scenes: req.Scenes, Photos: req.PhotoURLs, PhotoInfo: req.PhotoInfo, Footage: req.FootageURLs,
 		ActorURL: req.ActorURL, Seed: req.Seed, Stills: req.Stills, PlainStills: req.PlainStills, StaticScenes: req.StaticScenes, CueWords: req.CueWords, Cache: cache, Music: req.MusicCache, LogoURL: req.LogoURL, MusicURL: req.MusicURL,
-		Audio: h.audioLevel(r.Context(), tenantID), Mood: req.Mood, NoTransitionSounds: strings.EqualFold(strings.TrimSpace(req.TransitionSounds), "off"), NoAILabel: req.noAILabel(), Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People,
+		Audio: h.audioLevel(r.Context(), tenantID), Mood: req.Mood, NoTransitionSounds: strings.EqualFold(strings.TrimSpace(req.TransitionSounds), "off"), NoFoley: strings.EqualFold(strings.TrimSpace(req.Foley), "off"), NoAILabel: req.noAILabel(), Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People,
 		EndCard: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate}}
 	areq.AutoPremium, areq.PremiumBudgetUSD = h.premiumDefault(r.Context(), tenantID)
 	// The platform's per-video cap no longer blocks a tenant's ad (owner, 2026-12-05): the ad keeps full
@@ -167,7 +167,7 @@ func adCredits(reg registry.Registry, plan media.AdPlan) (int, error) {
 		credits := c * blocks
 		// The template price already holds the render's surcharge; the extras and the scenes made
 		// from the owner's photos (owner_media.go) add their cost only.
-		credits += reg.CostCredits(plan.SFXUSD + plan.MusicUSD)
+		credits += reg.CostCredits(plan.AudioExtrasUSD())
 		credits += reg.CostCredits(plan.ClipUSD)
 		return credits, err
 	}
@@ -225,7 +225,7 @@ func (h *OSHandler) chargeExtras(tenantID uuid.UUID, versionID, renderKey, label
 // cover the full quote (render plus cues and music), so paid audio is never made unpaid. An
 // unknown or unlimited balance keeps the level; the render charge still guards the rest.
 func (h *OSHandler) affordableAudio(ctx context.Context, tenantID uuid.UUID, reg registry.Registry, plan media.AdPlan) (string, bool) {
-	if plan.SFXUSD+plan.MusicUSD <= 0 {
+	if plan.AudioExtrasUSD() <= 0 {
 		return plan.Audio, false
 	}
 	full, err := adCredits(reg, plan)
@@ -342,7 +342,7 @@ func (h *OSHandler) Ad(w http.ResponseWriter, r *http.Request) {
 			res, err := h.ads.Make(ctx, areq)
 			if err == nil && res != nil && req.Charge {
 				res.AudioCredits = h.chargeAudioExtras(tenantID, req.VersionID, renderKey,
-					madeExtraCredits(extras, plan.SFXUSD+plan.MusicUSD, res.AudioUSD))
+					madeExtraCredits(extras, plan.AudioExtrasUSD(), res.AudioUSD))
 			}
 			return res, err
 		})
@@ -360,6 +360,25 @@ type adQuote struct {
 	// the full-quality ad charges. The owner raises it or keeps the cap (owner, 2026-12-05).
 	RaiseBudgetUSD     float64 `json:"raise_budget_usd,omitempty"`
 	FullQualityCredits int     `json:"full_quality_credits,omitempty"`
+	// FoleyCredits is the part of the price that pays for the clips' foley (foley.go), shown by
+	// the Sound panel's Foley switch; charged after the render, for what was made.
+	FoleyCredits int `json:"foley_credits,omitempty"`
+}
+
+// foleyCredits is the part of an ad's price that pays for its foley.
+func foleyCredits(reg registry.Registry, plan media.AdPlan) int {
+	if plan.FoleyUSD <= 0 {
+		return 0
+	}
+	without := plan
+	without.CostUSD -= plan.FoleyUSD
+	without.FoleyUSD = 0
+	full, err1 := adCredits(reg, plan)
+	base, err2 := adCredits(reg, without)
+	if err1 != nil || err2 != nil {
+		return 0
+	}
+	return max(0, full-base)
 }
 
 // AdQuote handles POST /api/v1/internal/creative/ad/quote (service key) with the render's
@@ -384,7 +403,8 @@ func (h *OSHandler) AdQuote(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "video price is not configured")
 		return
 	}
-	q := adQuote{creativeQuote: creativeQuote{Tier: areq.Tier, Count: 1, CreditsEach: credits, CreditsNeeded: credits, Balance: -1, MaxVideoUSD: areq.MaxVideoUSD}, Plan: plan}
+	q := adQuote{creativeQuote: creativeQuote{Tier: areq.Tier, Count: 1, CreditsEach: credits, CreditsNeeded: credits, Balance: -1, MaxVideoUSD: areq.MaxVideoUSD}, Plan: plan,
+		FoleyCredits: foleyCredits(reg, plan)}
 	if plan.Enhanced && plan.ClipUSD > 0 {
 		// What the same ad costs with the owner's photos and clips shown as they are: the render
 		// falls back to it when the balance does not cover the scenes made from them.

@@ -37,6 +37,10 @@ const (
 	// ElevenLabs route; RouteKeySFXSeed is the sound cue fallback after fal's ElevenLabs effects.
 	RouteKeyVoiceSeed = "media.route.voice_fal_seed"
 	RouteKeySFXSeed   = "media.route.sfx_fal_seed"
+	// RouteKeyFoley and RouteKeyFoleySonilo are a clip scene's foley (foley.go): route
+	// fal/mirelo-foley first, then fal/sonilo-foley. Each takes its own family's video to audio id.
+	RouteKeyFoley       = "media.route.foley"
+	RouteKeyFoleySonilo = "media.route.foley_sonilo"
 	// RouteKeyTimingsViaScribe ("true" or "false") times fal voice-overs that come back without
 	// timings with fal's Scribe v2 speech to text (USD 0.008 a minute) instead of an estimate.
 	RouteKeyTimingsViaScribe = "media.route.voice_timings_via_scribe"
@@ -77,6 +81,8 @@ type RouteModels struct {
 	VoiceFalStandard string // fal text to speech (elevenlabs/tts/eleven-v4-turbo)
 	VoiceSeed        string // fal text to audio, the last voice fallback (bytedance/seed-audio-1.5/text-to-audio)
 	SFXSeed          string // fal text to audio, the sound cue fallback (the same default)
+	Foley            string // fal video to audio, Mirelo family (mirelo-ai/sfx2.1/video-to-audio/mono)
+	FoleySonilo      string // fal video to audio, Sonilo family (sonilo/v1.1/video-to-sound-effects)
 	TimingsViaScribe bool
 	// Tuning is each route key's configured time cap and fallback flag (route_tuning.go).
 	Tuning map[string]RouteTuning
@@ -111,6 +117,8 @@ var routeSlots = []routeSlot{
 	{RouteKeyVoiceFalStandard, slotFal, []string{"text-to-speech"}, func(m *RouteModels) *string { return &m.VoiceFalStandard }},
 	{RouteKeyVoiceSeed, slotFal, []string{"text-to-audio", "text-to-speech"}, func(m *RouteModels) *string { return &m.VoiceSeed }},
 	{RouteKeySFXSeed, slotFal, []string{"text-to-audio"}, func(m *RouteModels) *string { return &m.SFXSeed }},
+	{RouteKeyFoley, slotFal, []string{"video-to-audio"}, func(m *RouteModels) *string { return &m.Foley }},
+	{RouteKeyFoleySonilo, slotFal, []string{"video-to-audio"}, func(m *RouteModels) *string { return &m.FoleySonilo }},
 }
 
 // elevenModelRe is an ElevenLabs model id (eleven_v4, eleven_v4_turbo, eleven_multilingual_v2).

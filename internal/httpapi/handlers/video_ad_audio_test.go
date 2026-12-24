@@ -102,6 +102,31 @@ func TestAffordableAudioLowersTheLevel(t *testing.T) {
 	}
 }
 
+// Foley rides with the other sound extras (2026-12-24): its cost is in the price, the quote
+// names its part for the Sound panel, and a balance short of it lowers the level like cues do.
+func TestFoleyCreditsRideWithTheExtras(t *testing.T) {
+	reg := registry.Defaults()
+	base := media.AdPlan{Kind: media.AdTemplate, Audio: media.AudioSFX, VoiceChars: 300}
+	withFoley := base
+	withFoley.FoleyUSD = 0.075
+	b, _ := adCredits(reg, base)
+	f, _ := adCredits(reg, withFoley)
+	if f-b != reg.CostCredits(0.075) || foleyCredits(reg, withFoley) != f-b || foleyCredits(reg, base) != 0 {
+		t.Fatalf("foley added %d credits, quote names %d", f-b, foleyCredits(reg, withFoley))
+	}
+	presenter := media.AdPlan{Kind: media.AdPresenter, Audio: media.AudioSFX, VoiceChars: 300, CostUSD: 1.2, FoleyUSD: 0.075}
+	if foleyCredits(reg, presenter) <= 0 {
+		t.Fatalf("presenter foley credits = %d", foleyCredits(reg, presenter))
+	}
+	h := &OSHandler{credits: &balanceCredits{n: int64(f - 1)}}
+	if level, lowered := h.affordableAudio(context.Background(), uuid.New(), reg, withFoley); !lowered || level != media.AudioVoice {
+		t.Fatalf("a balance short of the foley keeps %s (%v)", level, lowered)
+	}
+	if got := madeExtraCredits(f-b, withFoley.AudioExtrasUSD(), 0.036); got <= 0 || got > f-b {
+		t.Fatalf("cheaper foley charged %d of %d", got, f-b)
+	}
+}
+
 // Review fix: a template ad's cues and music add their cost only, not a second render
 // surcharge.
 func TestTemplateExtrasAddNoSecondSurcharge(t *testing.T) {

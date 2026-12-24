@@ -19,10 +19,11 @@ import (
 // and fal queue as the other media. A cue or a score that fails is skipped by the caller:
 // it never fails an ad and is never charged.
 
-// Sound capabilities.
+// Sound capabilities. CapFoley is sound made from a clip's own picture (foley.go).
 const (
 	CapSFX   Capability = "sound_effect"
 	CapMusic Capability = "music"
+	CapFoley Capability = "foley"
 )
 
 // SoundRoutes price per second of output (docs/integrations/video-generation-providers.md,
@@ -41,6 +42,12 @@ var SoundRoutes = []Route{
 		Quality: 4.5, Timeout: 3 * time.Minute},
 	{Key: "fal/elevenlabs-music-v2.5", Provider: "fal", Capability: CapMusic, PriceUSD: 0.01, PerSecond: true, MaxSeconds: 600,
 		Quality: 4.5, PAYG: true, Timeout: 4 * time.Minute, Fallback: true},
+	// Foley for clip scenes (owner, 2026-12-24, foley.go): Mirelo SFX 2.1 mono first (USD 0.015 a
+	// second), then Sonilo v1.1 (USD 0.009 a second), fal pricing API read 2026-12-24.
+	{Key: foleyMireloRoute, Provider: "fal", Capability: CapFoley, PriceUSD: 0.015, PerSecond: true, MaxSeconds: MaxClipSeconds,
+		Quality: 4.5, PAYG: true, Timeout: 2 * time.Minute},
+	{Key: foleySoniloRoute, Provider: "fal", Capability: CapFoley, PriceUSD: 0.009, PerSecond: true, MaxSeconds: MaxClipSeconds,
+		Quality: 4, PAYG: true, Timeout: 2 * time.Minute, Fallback: true},
 }
 
 // fal endpoints (input schemas read from fal's OpenAPI on 2026-11-12).

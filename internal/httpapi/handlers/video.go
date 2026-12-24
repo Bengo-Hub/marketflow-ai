@@ -310,10 +310,12 @@ type adRequest struct {
 	// TransitionSounds is the owner's choice on the new ad form: "off" leaves out the cut
 	// whoosh, the reveal chime and the opening sting; anything else keeps them.
 	TransitionSounds string `json:"transition_sounds"`
-	Headline         string `json:"headline"`
-	Subline          string `json:"subline"`
-	Price            string `json:"price"`
-	CTA              string `json:"cta"`
+	// Foley is the owner's choice in the Sound panel: "off" makes no sound from the clips (foley.go).
+	Foley    string `json:"foley"`
+	Headline string `json:"headline"`
+	Subline  string `json:"subline"`
+	Price    string `json:"price"`
+	CTA      string `json:"cta"`
 	// Contacts are the real ways to reach the business, drawn with icons on the end card.
 	Contacts []media.Contact `json:"contacts"`
 	reviewFacts
@@ -377,7 +379,9 @@ func (h *OSHandler) CreativeVoices(w http.ResponseWriter, r *http.Request) {
 	for _, k := range []string{media.DeliveryAd, media.DeliveryUGC, media.DeliveryKids, media.DeliveryStory, media.DeliveryInfo} {
 		deliveries = append(deliveries, h.ads.Voices().Delivery(k)) // with the configured overrides
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"voices": h.ads.Voices().List(r.Context()), "deliveries": deliveries})
+	// sound_samples are the shared transition sounds the script review's Sound panel plays.
+	writeJSON(w, http.StatusOK, map[string]any{"voices": h.ads.Voices().List(r.Context()), "deliveries": deliveries,
+		"sound_samples": h.ads.SoundSamples(r.Context())})
 }
 
 // VoiceLibrary handles GET /api/v1/creative/voices/library (platform owner only): searches

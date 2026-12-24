@@ -101,6 +101,10 @@ type AudioConfig struct {
 	RevealSFX     string
 	// IntroSFX is the short sting under the opening brand card ("" turns it off).
 	IntroSFX string
+	// FoleyGain is the gain of a clip scene's foley under the voice and music (foley.go,
+	// MF_AUDIO_FOLEY_GAIN): sound made from the clip's own picture, lower than a cue because it
+	// runs under the whole scene.
+	FoleyGain float64
 }
 
 // Audio defaults (owner, 2026-11-12).
@@ -149,6 +153,7 @@ func DefaultAudioConfig() AudioConfig {
 		TransitionSFX:      defaultTransitionSFX,
 		RevealSFX:          defaultRevealSFX,
 		IntroSFX:           defaultIntroSFX,
+		FoleyGain:          defaultFoleyGain,
 	}
 }
 
@@ -241,6 +246,7 @@ func AudioConfigFromEnv(getenv func(string) string) (AudioConfig, error) {
 	gain("MF_AUDIO_MUSIC_GAIN", &cfg.MusicGain)
 	gain("MF_AUDIO_MUSIC_LIFT_GAIN", &cfg.MusicLiftGain)
 	gain("MF_AUDIO_MUSIC_ONLY_GAIN", &cfg.MusicOnlyGain)
+	gain("MF_AUDIO_FOLEY_GAIN", &cfg.FoleyGain)
 	if v := get("MF_AUDIO_LIBRARY_MUSIC_SECONDS"); v != "" {
 		if s, err := strconv.ParseFloat(v, 64); err != nil || math.IsNaN(s) || s < minMusicSeconds || s > 2*MaxAdSeconds {
 			errs = append(errs, fmt.Errorf("MF_AUDIO_LIBRARY_MUSIC_SECONDS must be %g to %d seconds", minMusicSeconds, 2*MaxAdSeconds))
@@ -341,6 +347,19 @@ func splitVoiceList(s string) []string {
 type SFXCue struct {
 	URL string  `json:"url"`
 	At  float64 `json:"at"` // seconds from the ad's start
+	// Gain is this cue's own gain (0 is the mix's SFXGain); Seconds cuts it to its scene (0 plays
+	// it whole). A clip scene's foley uses both (foley.go).
+	Gain    float64 `json:"gain,omitempty"`
+	Seconds float64 `json:"seconds,omitempty"`
+	// scene and video tie a foley cue to the clip it was made from (foleyCuesFor).
+	scene int
+	video string
+}
+
+// placedSFX is one cue in the mix graph: its start, gain (0 is the mix's SFXGain) and length
+// (0 is the whole file).
+type placedSFX struct {
+	at, gain, seconds float64
 }
 
 // AudioMix is how the assembler builds the soundtrack. The zero value is the mix as it was
@@ -374,7 +393,7 @@ func voicePieceFilter(chain, dur string) string {
 // mixInputs are the inputs of the mix, in input order: the voice, the music, then each cue.
 type mixInputs struct {
 	voice, music bool
-	sfx          []float64 // each cue's start, in seconds
+	sfx          []placedSFX // each cue's start, gain and length
 	mix          AudioMix
 	total        float64
 }
@@ -428,9 +447,19 @@ func mixGraph(in mixInputs) []string {
 			mixIn = append(mixIn, "[m]")
 		}
 	}
-	for k, at := range in.sfx {
-		graph = append(graph, fmt.Sprintf("[%d:a]aresample=48000,%s,volume=%g,adelay=%d:all=1[s%d]",
-			next, stereo48, in.mix.SFXGain, int(math.Round(math.Max(0, at)*1000)), k))
+	for k, c := range in.sfx {
+		gain := in.mix.SFXGain
+		if c.gain > 0 {
+			gain = c.gain
+		}
+		trim := ""
+		if c.seconds > 0 {
+			// Cut to its scene with a short fade, so a scene's foley never runs into the next one.
+			fade := math.Min(0.25, c.seconds/4)
+			trim = fmt.Sprintf(",atrim=0:%.3f,afade=t=out:st=%.3f:d=%.3f", c.seconds, c.seconds-fade, fade)
+		}
+		graph = append(graph, fmt.Sprintf("[%d:a]aresample=48000,%s%s,volume=%g,adelay=%d:all=1[s%d]",
+			next, stereo48, trim, gain, int(math.Round(math.Max(0, c.at)*1000)), k))
 		mixIn = append(mixIn, fmt.Sprintf("[s%d]", k))
 		next++
 	}

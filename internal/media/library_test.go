@@ -79,3 +79,38 @@ func TestQuoteUsesTheLibraryLength(t *testing.T) {
 		t.Fatal("library lengths")
 	}
 }
+
+// linkLibrary is a memLibrary that also gives links (the object store's LibraryURL).
+type linkLibrary struct{ memLibrary }
+
+func (l *linkLibrary) LibraryURL(_ context.Context, kind, hash string) (string, bool) {
+	if _, ok := l.lib[kind+"/"+hash]; !ok {
+		return "", false
+	}
+	return "https://library.test/" + kind + "/" + hash + ".mp3", true
+}
+
+// The Sound panel plays the shared transition sounds the library already holds, found under the
+// names a render takes them by; one not made yet is left out, and nothing is made for a preview.
+func TestSoundSamplesFromTheLibrary(t *testing.T) {
+	store := &linkLibrary{memLibrary{lib: map[string][]byte{}}}
+	ads := NewAds(NewVoices(keysFor(), store, nil), nil)
+	cfg := DefaultAudioConfig()
+	s := ads.sounds
+	whoosh := libraryHash(LibrarySFX, cfg.TransitionSFX, s.lengthFor(CapSFX, minSFXSeconds))
+	chime := libraryHash(LibrarySFX, cfg.RevealSFX, s.lengthFor(CapSFX, revealSFXSeconds))
+	store.lib[LibrarySFX+"/"+whoosh], store.lib[LibrarySFX+"/"+chime] = []byte("mp3"), []byte("mp3")
+
+	got := ads.SoundSamples(context.Background())
+	if got.Transition != "https://library.test/sfx/"+whoosh+".mp3" || got.Reveal != "https://library.test/sfx/"+chime+".mp3" || got.Intro != "" || store.puts != 0 {
+		t.Fatalf("samples = %+v (puts %d)", got, store.puts)
+	}
+	// The render finds the same whoosh in the library (no provider key here, so a miss would fail).
+	if r, err := s.Effect(context.Background(), SoundRequest{TenantID: uuid.New(), VersionID: "v1", Name: "transition-sfx", Prompt: cfg.TransitionSFX, Seconds: minSFXSeconds}); err != nil || r.Route != RouteLibrary {
+		t.Fatalf("render whoosh: %+v %v", r, err)
+	}
+	// A library without links gives no samples.
+	if got := NewAds(NewVoices(keysFor(), &memLibrary{lib: store.lib}, nil), nil).SoundSamples(context.Background()); got != (SoundSamples{}) {
+		t.Fatalf("no links: %+v", got)
+	}
+}

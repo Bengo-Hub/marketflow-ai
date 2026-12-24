@@ -104,7 +104,7 @@ func TestMixGraph(t *testing.T) {
 		t.Fatalf("track mix = %s", track)
 	}
 	duck := cfg.Ducking()
-	score := strings.Join(mixGraph(mixInputs{voice: true, music: true, sfx: []float64{0, 1.5}, total: 20,
+	score := strings.Join(mixGraph(mixInputs{voice: true, music: true, sfx: []placedSFX{{at: 0}, {at: 1.5}}, total: 20,
 		mix: AudioMix{SFXGain: cfg.SFXGain, Duck: &duck}}), ";")
 	for _, want := range []string{
 		"asplit=2[vo][key]", "volume=0.25", "afade=t=in:st=0:d=0.500", "afade=t=out:st=18.500:d=1.500",
@@ -116,10 +116,17 @@ func TestMixGraph(t *testing.T) {
 		}
 	}
 	// Sound cues without music: no ducking.
-	sfx := strings.Join(mixGraph(mixInputs{voice: true, sfx: []float64{2}, total: 10, mix: AudioMix{SFXGain: 0.35}}), ";")
+	sfx := strings.Join(mixGraph(mixInputs{voice: true, sfx: []placedSFX{{at: 2}}, total: 10, mix: AudioMix{SFXGain: 0.35}}), ";")
 	if strings.Contains(sfx, "sidechaincompress") || !strings.Contains(sfx, "[1:a]") || !strings.Contains(sfx, "adelay=2000:all=1") ||
-		!strings.Contains(sfx, "amix=inputs=2") {
+		!strings.Contains(sfx, "amix=inputs=2") || strings.Contains(sfx, "atrim") {
 		t.Fatalf("sfx mix = %s", sfx)
+	}
+	// A clip scene's foley keeps its own gain and is cut to its scene with a short fade.
+	foley := strings.Join(mixGraph(mixInputs{voice: true, sfx: []placedSFX{{at: 3, gain: 0.2, seconds: 5}}, total: 10, mix: AudioMix{SFXGain: 0.35}}), ";")
+	for _, want := range []string{"atrim=0:5.000,afade=t=out:st=4.750:d=0.250", "volume=0.2,", "adelay=3000:all=1"} {
+		if !strings.Contains(foley, want) {
+			t.Fatalf("foley mix lacks %q:\n%s", want, foley)
+		}
 	}
 	// Voice only stays as it was.
 	if g := mixGraph(mixInputs{voice: true, total: 10}); len(g) != 1 || g[0] != "[0:a]aresample=48000,apad[a]" {

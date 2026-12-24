@@ -1,6 +1,6 @@
 # Media route models
 
-Last updated 2026-12-16.
+Last updated 2026-12-24.
 
 I keep the model behind each media tier in platform settings, not in code. The owner sets them on Platform > Providers, on the fal.ai and ElevenLabs cards. They live in the platform ProviderSetting `media/routes`, one key per tier, and marketflow-api merges each save into that row (`PATCH /api/v1/admin/providers/media-routes`).
 
@@ -24,6 +24,8 @@ A key that is not set runs the default, so the defaults are the routes as they w
 | `media.route.voice_fal_standard` | `fal/elevenlabs-v4-turbo` | `elevenlabs/tts/eleven-v4-turbo` (USD 0.04 per 1,000 characters) |
 | `media.route.voice_fal_seed` | `fal/seed-audio-1.5` (last voice fallback) | `bytedance/seed-audio-1.5/text-to-audio` (USD 0.15 a minute of audio) |
 | `media.route.sfx_fal_seed` | `fal/seed-audio-1.5-sfx` (sound cue fallback) | `bytedance/seed-audio-1.5/text-to-audio` (USD 0.0025 a second) |
+| `media.route.foley` | `fal/mirelo-foley` (a clip scene's foley) | `mirelo-ai/sfx2.1/video-to-audio/mono` (USD 0.015 a second) |
+| `media.route.foley_sonilo` | `fal/sonilo-foley` (foley fallback) | `sonilo/v1.1/video-to-sound-effects` (USD 0.009 a second) |
 | `media.route.voice_timings_via_scribe` | timings of a fal voice-over | `false` |
 
 The MF_MEDIA_ENDPOINT_* variables still set the poster endpoints; a platform setting wins over them. The ElevenLabs card's older `voice_model` and `voice_premium_model` stay as the fallback for the two direct voice keys.
@@ -56,6 +58,23 @@ It has no voice ids. The route describes the speaker in the prompt: the chosen v
 For sound cues, `fal/seed-audio-1.5-sfx` follows fal's ElevenLabs sound effects. Seed Audio has no length field, so the prompt asks for the length and for no speech or music. Music stays on ElevenLabs.
 
 The comparison and the trial are in the marketflow docs, sprint 28, "Seed Audio 1.5 against ElevenLabs".
+
+### Foley for clip scenes (2026-12-24)
+
+A video to audio model watches each made clip and adds the sounds of what is on screen: steps, a door, a till, a street. The owner chose the routes and the scope on 24 December 2026.
+
+- Mirelo SFX 2.1 mono (`fal/mirelo-foley`) goes first and Sonilo v1.1 (`fal/sonilo-foley`) follows it. Both run on fal with the fal key and balance, cap at one clip's length and share the router's breaker.
+- Mirelo is sent one sample (fal bills each one), the scene's length, `preserve_speech` false and a negative prompt that keeps out music, singing and speech, because the ad's own voice and music are mixed in later. Sonilo is sent `keep_speech_vocal` false. Both return an MP3.
+- Foley runs on every made clip scene of an ad from the sound cue level up: every paid ad, since credit tenants get cues. A presenter scene (a talking face), a still and the owner's own footage get none.
+- It is mixed at `MF_AUDIO_FOLEY_GAIN` (default 0.3) under the voice and music, cut to its scene with a short fade so it never runs into the next scene. A gain of 0 switches foley off for the platform.
+- It is quoted with the cues and music and charged after the render for what was made, under the render's `:audio` charge key. A balance short of it lowers the sound level like cues do.
+- The owner can switch it off per video in the Sound panel (`foley: "off"` on the render and quote). The quote names its part as `foley_credits`.
+- Foley belongs to its clip. It is kept with the clip in the scene cache and reused with it, so a revision that keeps a clip pays nothing for its foley, and a remade clip gets new foley. A clip the review remakes drops the old foley from the mix.
+- A scene whose foley fails on both routes keeps its own cue and the transition sounds; the render never waits more than three minutes for foley, and three scenes are made at a time.
+
+The Sound panel on the script review plays the shared whoosh, end card chime and opening sting from the platform library: `GET /api/v1/os/creative/voices` returns their links as `sound_samples`. A sound the library has not made yet is left out, and nothing is made for a preview.
+
+Code: `internal/media/foley.go`, `SoundSamples` in `internal/media/transitions.go`.
 
 The owner first asked for a setting to prefer fal for premade voices. On 28 November 2026 the owner decided against it: ElevenLabs direct is always preferred, so that setting does not exist.
 

@@ -392,7 +392,7 @@ func (a *Assembler) Make(ctx context.Context, req AssembleRequest) (*MediaResult
 			a.logger.Warn("sound cue left out", zap.Error(err))
 			continue
 		}
-		cues = append(cues, placedCue{path: p, at: c.At})
+		cues = append(cues, placedCue{path: p, at: c.At, gain: c.Gain, seconds: c.Seconds})
 	}
 	mixPath := ""
 	if voicePath != "" || musicPath != "" || len(cues) > 0 {

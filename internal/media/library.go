@@ -92,6 +92,24 @@ func (o ObjectStore) LibraryHas(ctx context.Context, kind, hash string) bool {
 	return err == nil && ok
 }
 
+// libraryLinker is a library that gives a held file's link without reading it (the Sound
+// panel's samples, transitions.go).
+type libraryLinker interface {
+	LibraryURL(ctx context.Context, kind, hash string) (string, bool)
+}
+
+// LibraryURL implements libraryLinker: the link of a held library file (the type is public).
+func (o ObjectStore) LibraryURL(ctx context.Context, kind, hash string) (string, bool) {
+	if !o.LibraryHas(ctx, kind, hash) {
+		return "", false
+	}
+	key, err := o.libraryKey(kind, hash)
+	if err != nil {
+		return "", false
+	}
+	return o.S.URL(key), true
+}
+
 // LibraryRead implements LibraryStore.
 func (o ObjectStore) LibraryRead(ctx context.Context, kind, hash string) ([]byte, bool) {
 	if !o.LibraryHas(ctx, kind, hash) {

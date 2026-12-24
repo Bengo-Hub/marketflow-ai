@@ -95,10 +95,11 @@ func (a *Assembler) levelPiece(ctx context.Context, piece string, target float64
 	}
 }
 
-// placedCue is a downloaded sound cue and its start in the ad.
+// placedCue is a downloaded sound cue, its start in the ad and its own gain and length (0 for
+// the mix's defaults).
 type placedCue struct {
-	path string
-	at   float64
+	path              string
+	at, gain, seconds float64
 }
 
 // mix joins the voice, the music bed and the sound cues into one stereo WAV of the ad's
@@ -113,7 +114,7 @@ func (a *Assembler) mix(ctx context.Context, voice, music string, cues []placedC
 	}
 	for _, c := range cues {
 		args = append(args, "-i", c.path)
-		in.sfx = append(in.sfx, c.at)
+		in.sfx = append(in.sfx, placedSFX{at: c.at, gain: c.gain, seconds: c.seconds})
 	}
 	graph := mixGraph(in)
 	args = append(args, "-filter_complex", strings.Join(graph, ";"), "-map", "[a]", "-ac", "2",

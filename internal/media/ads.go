@@ -130,7 +130,14 @@ type SceneCache struct {
 	SFXURL     string  `json:"sfx_url,omitempty"`
 	SFXKey     string  `json:"sfx_key,omitempty"`
 	SFXCostUSD float64 `json:"sfx_cost_usd,omitempty"`
-	Reused     bool    `json:"reused,omitempty"`
+	// The clip's foley (foley.go): it goes with the picture, so it is reused with the clip and
+	// made again for a new one.
+	// FoleyFor is the VideoKey it was made from.
+	FoleyURL     string  `json:"foley_url,omitempty"`
+	FoleyKey     string  `json:"foley_key,omitempty"`
+	FoleyFor     string  `json:"foley_for,omitempty"`
+	FoleyCostUSD float64 `json:"foley_cost_usd,omitempty"`
+	Reused       bool    `json:"reused,omitempty"`
 }
 
 // AdRequest is one video ad.
@@ -168,6 +175,8 @@ type AdRequest struct {
 	// NoTransitionSounds is the owner's Sound Off: no whoosh on cuts and no end card chime
 	// (transitions.go). A scene's own cue still plays.
 	NoTransitionSounds bool
+	// NoFoley is the owner's Foley Off for this video (foley.go): no sound made from the clips.
+	NoFoley bool
 	// ActorURL is the approved actor still every presenter scene is lip-synced from, and
 	// Seed the seed recorded with it.
 	ActorURL string
@@ -484,8 +493,9 @@ type ScenePlan struct {
 	Chars     int     `json:"chars"`
 	Route     string  `json:"route,omitempty"`
 	CostUSD   float64 `json:"cost_usd"`
-	Estimated bool    `json:"estimated"`         // the price came from the provider's own estimate
-	SFXUSD    float64 `json:"sfx_usd,omitempty"` // the scene's sound cue still to make
+	Estimated bool    `json:"estimated"`           // the price came from the provider's own estimate
+	SFXUSD    float64 `json:"sfx_usd,omitempty"`   // the scene's sound cue still to make
+	FoleyUSD  float64 `json:"foley_usd,omitempty"` // the clip's foley still to make (foley.go)
 	// The generation plan the owner approves before the render (owner, 2026-11-19): where the
 	// scene's first frame comes from (Frame: actor, photo, generated or footage; FrameURL the
 	// photo or storyboard still; Photo and Origin which photo), the exact prompt and negative
@@ -524,6 +534,7 @@ type AdPlan struct {
 	VoiceUSD   float64     `json:"voice_usd"`
 	SFXUSD     float64     `json:"sfx_usd"`   // sound cues still to make
 	MusicUSD   float64     `json:"music_usd"` // generated music (score level)
+	FoleyUSD   float64     `json:"foley_usd"` // clip scenes' foley still to make (foley.go)
 	MusicRoute string      `json:"music_route,omitempty"`
 	CostUSD    float64     `json:"cost_usd"` // provider cost of everything still to make
 	Cached     int         `json:"cached_scenes"`
@@ -540,13 +551,16 @@ type AdPlan struct {
 	PlainScenes []string `json:"plain_scenes,omitempty"`
 }
 
-// WithoutAudioExtras is the plan without its sound cues and music: what is charged before the
-// render, since cues and music that fail are skipped and never charged.
+// WithoutAudioExtras is the plan without its sound cues, music and foley: what is charged before
+// the render, since sounds that fail are skipped and never charged.
 func (p AdPlan) WithoutAudioExtras() AdPlan {
-	p.CostUSD -= p.SFXUSD + p.MusicUSD
-	p.SFXUSD, p.MusicUSD = 0, 0
+	p.CostUSD -= p.AudioExtrasUSD()
+	p.SFXUSD, p.MusicUSD, p.FoleyUSD = 0, 0, 0
 	return p
 }
+
+// AudioExtrasUSD is the quoted cost of the sounds charged after the render: cues, music and foley.
+func (p AdPlan) AudioExtrasUSD() float64 { return p.SFXUSD + p.MusicUSD + p.FoleyUSD }
 
 // voiceUSDPer1000 prices the voice in a quote. The dearest voice route is USD 0.08 since
 // 2026-11-28 (fal's eleven-v3 at 0.10 was retired); 0.10 is kept so a quote also covers Scribe
@@ -693,6 +707,11 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 			sp.SFXUSD, _ = a.sounds.Quote(ctx, CapSFX, tierOf(req), a.audio.SFXSeconds)
 			plan.SFXUSD += sp.SFXUSD
 		}
+		// A clip scene's foley is made for a new clip, or for a reused one that has none (foley.go).
+		if a.foleyOn(req) && foleyScene(sp) && !(sp.VisualCached && a.cachedFoley(ctx, sp.match.visual)) {
+			sp.FoleyUSD, _ = a.sounds.QuoteFoley(ctx, tierOf(req), foleySeconds(sp.Seconds))
+			plan.FoleyUSD += sp.FoleyUSD
+		}
 		adSeconds += sp.Seconds
 		plan.Scenes = append(plan.Scenes, sp)
 	}
@@ -714,7 +733,7 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 		a.fitPremiumBudget(ctx, req, &plan)
 	}
 	plan.VoiceUSD = float64(plan.VoiceChars) * voiceUSDPer1000 / 1000
-	plan.CostUSD += plan.VoiceUSD + plan.SFXUSD + plan.MusicUSD
+	plan.CostUSD += plan.VoiceUSD + plan.AudioExtrasUSD()
 	// No video ad costs more than the platform's max_video_budget_usd at provider prices, on any
 	// tier or tenant. A plan still over it is refused with what to change, before any spend.
 	if ceiling > 0 && plan.CostUSD > ceiling+0.005 {
@@ -776,7 +795,7 @@ func (a *Ads) priceScene(ctx context.Context, req AdRequest, s ScriptScene, sp *
 // until its paid scenes, voice and cues fit the budget (or none is left to move).
 func (a *Ads) fitPremiumBudget(ctx context.Context, req AdRequest, plan *AdPlan) {
 	total := func() float64 {
-		return plan.CostUSD + float64(plan.VoiceChars)*voiceUSDPer1000/1000 + plan.SFXUSD + plan.MusicUSD
+		return plan.CostUSD + float64(plan.VoiceChars)*voiceUSDPer1000/1000 + plan.AudioExtrasUSD()
 	}
 	tried := map[int]bool{}
 	for total() > req.PremiumBudgetUSD {
@@ -1144,14 +1163,32 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (res *MediaResult, err er
 		return nil, err
 	}
 	stepDone(ctx, StepVisuals)
+	// Foley needs the clips, so it starts now, next to the cues and music still being made; it
+	// reads outs only, and nothing writes them until both are done.
+	var foley []*SoundResult
+	foleyDone := make(chan struct{})
+	go func() {
+		defer close(foleyDone)
+		foley = a.makeFoley(ctx, req, plan, outs)
+	}()
 	snd.wait()
+	<-foleyDone
 	stepDone(ctx, StepSounds)
-	extra := 0.0 // what the cues and the music made here cost
+	extra := 0.0 // what the cues, the music and the foley made here cost
 	for i, r := range snd.cues {
 		if r != nil {
 			outs[i].cache.SFXURL, outs[i].cache.SFXKey, outs[i].cache.SFXCostUSD = r.URL, r.Key, r.CostUSD
 			outs[i].cache.SFXText = sceneSFX(req, req.Scenes[i])
 			extra += r.CostUSD
+		}
+	}
+	for i, r := range foley {
+		if r != nil {
+			c := &outs[i].cache
+			c.FoleyURL, c.FoleyKey, c.FoleyFor, c.FoleyCostUSD = r.URL, r.Key, c.VideoKey, r.CostUSD
+			extra += r.CostUSD
+		} else if !hasOwnFoley(outs[i].cache) {
+			dropFoley(&outs[i].cache)
 		}
 	}
 	level := audioLevelOf(req.Audio)
@@ -1224,6 +1261,9 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (res *MediaResult, err er
 			mix.SFX = append(mix.SFX, SFXCue{URL: o.cache.SFXURL, At: t})
 			ownCue[i] = true
 		}
+		if a.foleyOn(req) && sc.VideoURL != "" && hasOwnFoley(o.cache) && o.cache.VideoURL == sc.VideoURL {
+			mix.SFX = append(mix.SFX, foleyCue(o.cache, i, t, o.seconds, a.audio.FoleyGain, sc.VideoURL))
+		}
 		if !o.cache.Reused {
 			cost += o.cache.CostUSD
 		}
@@ -1250,9 +1290,11 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (res *MediaResult, err er
 	assemble := func() (*MediaResult, error) {
 		c := card
 		sc := append([]AdScene(nil), scenes...)
+		m := mix
+		m.SFX = foleyCuesFor(mix.SFX, sc) // a clip the review remade or replaced drops its foley
 		return a.asm.Make(ctx, AssembleRequest{TenantID: req.TenantID, VersionID: req.VersionID, Format: req.Format,
 			Scenes: sc, Words: words, Captions: true, SceneCaptions: sceneCaps, EndCard: &c, LogoURL: req.LogoURL,
-			MusicURL: musicURL, Mix: mix, AINote: adAINote(req), SceneLogo: req.LogoEveryScene, SceneLogoCorner: logoCorner,
+			MusicURL: musicURL, Mix: m, AINote: adAINote(req), SceneLogo: req.LogoEveryScene, SceneLogoCorner: logoCorner,
 			Style: style, Intro: intro, Encode: req.Encode, SafeZone: req.SafeZone})
 	}
 	stepStart(ctx, StepAssemble, 0)
@@ -1278,6 +1320,11 @@ func (a *Ads) Make(ctx context.Context, req AdRequest) (res *MediaResult, err er
 		}
 	}
 	res.Review = review
+	for i := range outs {
+		if c := &outs[i].cache; c.FoleyKey != "" && !hasOwnFoley(*c) {
+			dropFoley(c) // the review remade the clip: its old foley is not kept with the new one
+		}
+	}
 	res.CostUSD += cost + extra
 	res.Voice = voice
 	res.Route = routeSummary(outs)
@@ -1563,6 +1610,7 @@ func (a *Ads) visualScene(ctx context.Context, req AdRequest, sp ScenePlan, s Sc
 // reuse copies a cached scene's files under this version's names.
 func (a *Ads) reuse(ctx context.Context, req AdRequest, c SceneCache, sp ScenePlan) (SceneCache, error) {
 	name := req.VersionID + "-" + sceneName(sp)
+	ownFoley := hasOwnFoley(c) // read before the clip is copied under a new key
 	if c.AudioKey != "" {
 		k, u, err := a.files.Copy(ctx, req.TenantID, c.AudioKey, name)
 		if err != nil {
@@ -1588,6 +1636,16 @@ func (a *Ads) reuse(ctx context.Context, req AdRequest, c SceneCache, sp ScenePl
 		} else {
 			c.SFXKey, c.SFXURL, c.SFXCostUSD = "", "", 0
 		}
+	}
+	// The clip's foley goes with the clip; one that cannot be copied is made again.
+	if ownFoley {
+		if k, u, err := a.files.Copy(ctx, req.TenantID, c.FoleyKey, name+"-foley"); err == nil {
+			c.FoleyKey, c.FoleyURL, c.FoleyFor = k, u, c.VideoKey
+		} else {
+			dropFoley(&c)
+		}
+	} else {
+		dropFoley(&c)
 	}
 	c.SceneID, c.Reused = sp.SceneID, true
 	return c, nil
@@ -1632,6 +1690,7 @@ func (a *Ads) reuseParts(ctx context.Context, req AdRequest, sp ScenePlan) (Scen
 			return out, err
 		}
 		out.VideoURL, out.VideoKey, out.Route = c.VideoURL, c.VideoKey, c.Route
+		out.FoleyURL, out.FoleyKey, out.FoleyFor, out.FoleyCostUSD = c.FoleyURL, c.FoleyKey, c.FoleyFor, c.FoleyCostUSD
 		if c.SFXKey != "" {
 			out.SFXText, out.SFXURL, out.SFXKey = c.SFXText, c.SFXURL, c.SFXKey
 		}
