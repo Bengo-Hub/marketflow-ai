@@ -38,7 +38,7 @@ func TestCleanStoryIdeas(t *testing.T) {
 		storyRaw("", "Tech Explorers", "comedy", "A bored ten year old turns the school holiday into a game he builds himself.", 12, achieng),
 		storyRaw("Blocked", "POS System", "drama", "A guaranteed cure for slow sales, told over four weeks in one shop.", 4, achieng),
 	)
-	out := cleanStoryIdeas(raw, allowed, 5, func(s string) bool { return !strings.Contains(s, "guaranteed") })
+	out := cleanStoryIdeas(raw, allowed, 5, false, func(s string) bool { return !strings.Contains(s, "guaranteed") })
 	if len(out) != 2 {
 		t.Fatalf("kept %d story ideas, want 2: %+v", len(out), out)
 	}
@@ -59,8 +59,23 @@ func TestCleanStoryIdeas(t *testing.T) {
 	if out[1].Title != "Story: Tech Explorers" || out[1].Story.Episodes != 4 || out[1].Story.Genre != "comedy" {
 		t.Errorf("second idea = %+v", out[1])
 	}
-	if got := cleanStoryIdeas("not json", allowed, 2, nil); got != nil {
+	if got := cleanStoryIdeas("not json", allowed, 2, false, nil); got != nil {
 		t.Errorf("bad json kept %+v", got)
+	}
+}
+
+// A business's own story ideas never carry the shared set's marks; the shared Forever set's do.
+func TestCleanStoryIdeasSharedMarks(t *testing.T) {
+	allowed := []string{"Aloe Vera Gel"}
+	marked := storyRaw("The gel at {{business}}", "Aloe Vera Gel", "drama",
+		"A mother in {{place}} finds the burn gel her own mother used, at {{business}}, the week her son burns his hand.", 4, achieng)
+	raw := storiesJSON(marked)
+	if got := cleanStoryIdeas(raw, allowed, 2, false, nil); len(got) != 0 {
+		t.Fatalf("a business's own set kept a marked idea: %+v", got)
+	}
+	got := cleanStoryIdeas(raw, allowed, 2, true, nil)
+	if len(got) != 1 || !strings.Contains(got[0].Story.Premise, "{{business}}") || !strings.Contains(got[0].Title, "{{business}}") {
+		t.Fatalf("the shared set lost its marked idea: %+v", got)
 	}
 }
 
@@ -92,9 +107,25 @@ func TestTodayPromptsAddsStoryIdeasWhenAsked(t *testing.T) {
 	if res, err := r.TodayPrompts(context.Background(), req); err != nil || calls != 1 || len(res.Prompts) != 1 {
 		t.Errorf("without story_count: calls %d, %+v, %v", calls, res, err)
 	}
+	// The shared Forever set gets story ideas too (owner, 2026-12-24), told to leave the
+	// distributor's name and town as marks.
 	calls = 0
+	sharedRule := false
+	r, _ = newRuntime(promptopt.TaskSpec{}, func(sys, u string) string {
+		calls++
+		if strings.Contains(sys, "STORY SERIES") {
+			sharedRule = strings.Contains(sys, "{{business}}") && strings.Contains(sys, "{{place}}")
+			return storiesJSON(storyRaw("Glow at {{business}}", "Shea Butter Body Lotion", "romance",
+				"A bride's skin flares the week of her wedding, and the lotion from {{business}} saves the day.", 3, achieng))
+		}
+		return ideasJSON(idea("Lotion gift", "video", "Shea Butter Body Lotion", "gift idea", strings.Replace(longPrompt, "Tech Explorers", "Shea Butter Body Lotion", 1)))
+	}, nil)
 	req.StoryCount, req.Shared, req.BusinessType = 2, true, "flp"
-	if _, err := r.TodayPrompts(context.Background(), req); calls != 1 {
-		t.Errorf("a shared set asked for story ideas: calls %d, %v", calls, err)
+	res, err = r.TodayPrompts(context.Background(), req)
+	if err != nil || calls != 2 || !sharedRule || len(res.Prompts) != 2 || res.Prompts[1].Format != FormatStory {
+		t.Fatalf("shared set: calls %d, shared rule %v, prompts %+v, %v", calls, sharedRule, res, err)
+	}
+	if !strings.Contains(res.Prompts[1].Story.Premise, "{{business}}") {
+		t.Errorf("the shared story idea lost its mark: %+v", res.Prompts[1].Story)
 	}
 }

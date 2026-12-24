@@ -82,6 +82,13 @@ func (r *Runtime) storyIdeas(ctx context.Context, in TodayRequest, tc TenantCont
 		manager = m.Name
 	}
 	townRule := "\n- Name a town or city only if it is PLACE; with no PLACE, name none."
+	if in.Shared {
+		// The shared Forever set (owner, 2026-12-24): one set of story ideas for every distributor on
+		// a plan with story ideas, filled in with each one's name and town by marketflow-api.
+		townRule = "\n- These story ideas are shared by many independent distributors: write " + sharedBusiness +
+			" exactly where the distributor's business name belongs, write " + sharedPlace +
+			" exactly where the distributor's town belongs, and never name a real person, town, phone number or link. The cast are made-up characters."
+	}
 	system := fmt.Sprintf(storyIdeasSystem, manager, n, townRule, languageName(in.Language)) + "\n" + compliance.PromptRules(tc.BusinessType) + tc.termsBlock()
 	var out []TodayPrompt
 	for attempt := 0; attempt < 2 && len(out) == 0; attempt++ {
@@ -98,7 +105,7 @@ func (r *Runtime) storyIdeas(ctx context.Context, in TodayRequest, tc TenantCont
 			r.logger.Warn("today's story ideas: model call failed", zap.Error(err))
 			continue
 		}
-		out = cleanStoryIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, pass)
+		out = cleanStoryIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, in.Shared, pass)
 	}
 	return out
 }
@@ -119,7 +126,8 @@ type storyIdeaRaw struct {
 
 // cleanStoryIdeas keeps the story ideas that name a real offering, have a premise and at least one
 // named character, and pass the checks; every field is fitted to the Story series form's limits.
-func cleanStoryIdeas(raw string, allowed []string, n int, pass func(string) bool) []TodayPrompt {
+// Only a shared set may carry the {{business}} and {{place}} marks.
+func cleanStoryIdeas(raw string, allowed []string, n int, shared bool, pass func(string) bool) []TodayPrompt {
 	var doc struct {
 		Stories []storyIdeaRaw `json:"stories"`
 	}
@@ -163,15 +171,17 @@ func cleanStoryIdeas(raw string, allowed []string, n int, pass func(string) bool
 		if title == "" {
 			title = clipRunes("Story: "+offering, storyIdeaMaxTitleChars)
 		}
-		if pass != nil {
-			words := []string{title, premise, story.CTA}
-			words = append(words, story.Beats...)
-			for _, c := range story.Cast {
-				words = append(words, c.Name+" "+c.Role+" "+c.Look)
-			}
-			if !pass(strings.Join(words, "\n")) {
-				continue
-			}
+		words := []string{title, premise, story.CTA}
+		words = append(words, story.Beats...)
+		for _, c := range story.Cast {
+			words = append(words, c.Name+" "+c.Role+" "+c.Look)
+		}
+		all := strings.Join(words, "\n")
+		if !shared && (strings.Contains(all, sharedBusiness) || strings.Contains(all, sharedPlace)) {
+			continue
+		}
+		if pass != nil && !pass(all) {
+			continue
 		}
 		seen[strings.ToLower(premise)] = true
 		st := story

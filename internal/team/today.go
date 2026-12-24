@@ -50,7 +50,8 @@ type TodayRequest struct {
 	Language    string
 	// Place is the business's own town (its profile's business_city), "" when unknown.
 	Place string
-	// StoryCount is how many story ideas to add (today_story.go); 0 writes none. Never for a shared set.
+	// StoryCount is how many story ideas to add (today_story.go); 0 writes none. A shared set's
+	// story ideas carry the same {{business}} and {{place}} marks as its other ideas.
 	StoryCount int
 }
 
@@ -173,9 +174,10 @@ func (r *Runtime) TodayPrompts(ctx context.Context, in TodayRequest) (*TodayResu
 		}
 		out = cleanTodayIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, in.Shared, pass)
 	}
-	// Story ideas only with the day's other ideas (the set is cached as one) and never in the
-	// shared set, which has no business of its own to tell a story about.
-	if len(out) > 0 && in.StoryCount > 0 && !in.Shared {
+	// Story ideas only with the day's other ideas (the set is cached as one). The shared Forever set
+	// gets them too (owner, 2026-12-24), with the distributor's name and town left as marks;
+	// marketflow-api shows them only to distributors whose plan has story ideas.
+	if len(out) > 0 && in.StoryCount > 0 {
 		out = append(out, r.storyIdeas(ctx, in, tc, in.StoryCount, user, class, allowed, pass)...)
 	}
 	_, usd := meter.Totals()
