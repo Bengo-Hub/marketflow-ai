@@ -74,17 +74,23 @@ func (t *KBSearcher) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON st
 	}
 	vectorStr := "[" + strings.Join(parts, ",") + "]"
 
-	// Merge tenant-private rows with platform-shared rows (scope='platform').
+	// Merge tenant-private rows with platform-shared rows (scope='platform'). The search is exact
+	// over the rows this tenant may read: the table's ivfflat index scans one list (probes 1) before
+	// the tenant filter, so it returned 0 to 2 rows of 5 (24 December 2026). The same query shape
+	// as rag.kbSearchSQL.
 	query := `
-		SELECT e.chunk_text, e.category, e.title,
-		       1 - (e.embedding <=> $1::vector) AS similarity
-		FROM knowledge_base_embeddings e
-		JOIN knowledge_base_entries kb ON kb.id = e.entry_id
-		WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
-		  AND ` + kbaudience.Clause("kb", "$2") + `
-		  AND ` + kbaudience.PublicClause("kb", kbaudience.Public(ctx)) + `
-		  AND ($3 = '' OR e.category = $3)
-		ORDER BY e.embedding <=> $1::vector
+		WITH near AS MATERIALIZED (
+			SELECT e.chunk_text, e.category, e.title, e.embedding <=> $1::vector AS distance
+			FROM knowledge_base_embeddings e
+			JOIN knowledge_base_entries kb ON kb.id = e.entry_id
+			WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
+			  AND ` + kbaudience.Clause("kb", "$2") + `
+			  AND ` + kbaudience.PublicClause("kb", kbaudience.Public(ctx)) + `
+			  AND ($3 = '' OR e.category = $3)
+		)
+		SELECT chunk_text, category, title, 1 - distance AS similarity
+		FROM near
+		ORDER BY distance
 		LIMIT $4`
 
 	rows, err := t.db.QueryContext(ctx, query, vectorStr, tenantID, args.Category, args.TopK)

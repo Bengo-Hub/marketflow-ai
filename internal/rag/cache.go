@@ -45,9 +45,11 @@ func newCacheLayer(r *redis.Client, ns string, logger *zap.Logger) *cacheLayer {
 // private tool were refused and cached "I don't have the current course list"; v7 (2026-12-23)
 // after "the courses are full-time", read into a knowledge base that never says so, was cached;
 // v8 (2026-12-24) after the agent, never given the knowledge found for the visitor's own words,
-// answered "no part-time options" while an entry had the answer.
+// answered "no part-time options" while an entry had the answer; v9 (2026-12-24) after the
+// knowledge search went exact, since the ivfflat index had returned 0 to 2 of 5 rows and those
+// short results and the answers made from them were cached.
 // Old keys expire on their own TTL.
-const answerCacheVersion = "v8"
+const answerCacheVersion = "v9"
 
 // Audiences. A public visitor never receives an answer written for a signed-in person (which may
 // carry CRM or business data), and the other way round (Sprint 26, owner decision G8).
@@ -209,9 +211,10 @@ func (c *cacheLayer) setEmbedding(ctx context.Context, q string, emb []float32) 
 
 // kbKey keeps the audiences apart: a public search leaves the internal entries out
 // (kbaudience.PublicClause), so it must never read an owner's cached results. The audience
-// segment also retires the older keys that had none.
+// segment also retires the older keys that had none, and answerCacheVersion retires results a
+// changed search would not return (v9: the short results of the ivfflat search).
 func (c *cacheLayer) kbKey(tenantID uuid.UUID, audience, embHash string) string {
-	return c.namespace + ":kb:" + audience + ":" + tenantID.String() + ":" + embHash
+	return c.namespace + ":kb:" + answerCacheVersion + ":" + audience + ":" + tenantID.String() + ":" + embHash
 }
 
 func (c *cacheLayer) getKBResults(ctx context.Context, tenantID uuid.UUID, audience string, emb []float32) ([]SearchResult, bool) {

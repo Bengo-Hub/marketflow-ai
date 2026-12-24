@@ -52,17 +52,26 @@ func kbSearchSQL(public bool) string {
 	// Tenant rows remain isolated.
 	// The entry's own text comes back only when it is short enough to be a direct
 	// answer (see kbanswer.go), so long documents never ride along.
+	// The search is exact over the rows this tenant may read. The table's ivfflat index (lists
+	// 100, probes 1) scans one list before the tenant filter, so a question often got 0 to 2 rows
+	// of 5 and an entry ranked first by exact distance was missed (24 December 2026: the part-time
+	// entry, 0.78, behind nothing). The materialised set is one tenant's rows plus the platform's,
+	// a few thousand at most, about 3 ms.
 	return `
-		SELECT e.entry_id, e.chunk_text, e.category, e.title, e.chunk_index,
-		       CASE WHEN length(kb.content) <= $4 THEN kb.content ELSE '' END,
-		       1 - (e.embedding <=> $1::vector) AS similarity,
-		       COALESCE(kb.metadata->>'help_url', '')
-		FROM knowledge_base_embeddings e
-		JOIN knowledge_base_entries kb ON kb.id = e.entry_id
-		WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
-		  AND ` + kbaudience.Clause("kb", "$2") + `
-		  AND ` + kbaudience.PublicClause("kb", public) + `
-		ORDER BY e.embedding <=> $1::vector
+		WITH near AS MATERIALIZED (
+			SELECT e.entry_id, e.chunk_text, e.category, e.title, e.chunk_index,
+			       CASE WHEN length(kb.content) <= $4 THEN kb.content ELSE '' END AS content,
+			       e.embedding <=> $1::vector AS distance,
+			       COALESCE(kb.metadata->>'help_url', '') AS help_url
+			FROM knowledge_base_embeddings e
+			JOIN knowledge_base_entries kb ON kb.id = e.entry_id
+			WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
+			  AND ` + kbaudience.Clause("kb", "$2") + `
+			  AND ` + kbaudience.PublicClause("kb", public) + `
+		)
+		SELECT entry_id, chunk_text, category, title, chunk_index, content, 1 - distance AS similarity, help_url
+		FROM near
+		ORDER BY distance
 		LIMIT $3`
 }
 
