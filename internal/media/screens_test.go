@@ -141,3 +141,34 @@ func TestStaticSceneIsNotAnimated(t *testing.T) {
 		t.Fatalf("plan %+v err %v", plan, err)
 	}
 }
+
+// A website or offering photo of a product screen stays a still with a push-in, never a clip
+// (sprint 28): known by the scene's visual line or the picture's own caption and tags.
+func TestScreenPhotoStaysStill(t *testing.T) {
+	photo := FrameChoice{Source: FramePhoto, Photo: 1, Origin: OriginOffering}
+	info := []PhotoInfo{{Caption: "Sales dashboard on the POS"}, {Caption: "A jar of shea butter", Tags: []string{"skincare"}}}
+	for name, c := range map[string]struct {
+		visual string
+		f      FrameChoice
+		want   bool
+	}{
+		"visual names a screen":  {"the cashier taps the POS screen", FrameChoice{Source: FramePhoto, Photo: 2}, true},
+		"caption names a screen": {"close on the product", photo, true},
+		"plain product photo":    {"the jar on a kitchen counter", FrameChoice{Source: FramePhoto, Photo: 2}, false},
+		"generated still":        {"a laptop on a desk", FrameChoice{Source: FrameGenerated}, false},
+		"photo out of range":     {"close on the product", FrameChoice{Source: FramePhoto, Photo: 9}, false},
+	} {
+		if got := screenPhoto(info, ScriptScene{Visual: c.visual}, c.f); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+
+	// In a plan: the presenter ad's product scene from a screen photo is not sent to a clip route.
+	a := &Ads{}
+	req := AdRequest{Kind: AdPresenter, Format: "1080x1920", Photos: []string{"https://x/pos.jpg"},
+		Scenes: []ScriptScene{{ID: "s1", Shot: ShotProduct, Asset: 1, Visual: "the POS dashboard shows the day's sales"}}}
+	plan, err := a.Plan(context.Background(), req)
+	if err != nil || plan.Scenes[0].Work != WorkStill || plan.Scenes[0].CostUSD != 0 {
+		t.Fatalf("plan %+v err %v", plan, err)
+	}
+}

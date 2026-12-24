@@ -640,7 +640,8 @@ func (a *Ads) planOnce(ctx context.Context, req AdRequest) (AdPlan, error) {
 			sp.Work, sp.source = WorkStill, f.URL
 		}
 		sp.FrameURL = sp.source
-		static := f.Source == FrameGenerated && (slices.Contains(req.StaticScenes, s.ID) || req.CueWords[s.ID] != "")
+		static := (f.Source == FrameGenerated && (slices.Contains(req.StaticScenes, s.ID) || req.CueWords[s.ID] != "")) ||
+			screenPhoto(req.PhotoInfo, s, f)
 		if isPresenterKind(req.Kind) && (s.Shot == ShotProduct || s.Shot == ShotBRoll || s.Shot == ShotProductScene) && !static {
 			sp.Work = WorkClip
 			sp.AvoidText = showsWriting(s.Visual) || s.Shot == ShotProductScene

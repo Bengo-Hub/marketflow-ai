@@ -41,6 +41,11 @@ type RoutePolicy struct {
 	// MaxVideoUSD is the ceiling on one video ad's provider cost for every tenant and tier
 	// (setting "max_video_budget_usd"; owner 2026-11-20: configurable, USD 2 by default).
 	MaxVideoUSD float64 `json:"max_video_budget_usd"`
+	// MaxRaisedBudgetUSD is the most one video may cost once the business owner raises its budget,
+	// and the hard bound on every tenant video (setting "max_raised_budget_usd", up to
+	// MaxRaisedBudgetLimitUSD, never under MaxVideoUSD; owner 2026-12-24: the owner confirms a raise
+	// for one video, up to a platform maximum set here).
+	MaxRaisedBudgetUSD float64 `json:"max_raised_budget_usd"`
 	// ReviewRedoShare caps what the self-review may spend remaking clips, as a share of the ad's
 	// planned provider cost (setting "review_redo_share", 0 to 2, default 0.5; 0 turns clip redos
 	// off). Every redo is still costed into the charge; this bounds the surprise (2026-12-07:
@@ -70,6 +75,14 @@ const DefaultStillTimeoutSeconds = 180
 // max_video_budget_usd (owner 2026-11-20); change the setting, not this.
 const DefaultMaxVideoBudgetUSD = 2.0
 
+// DefaultMaxRaisedBudgetUSD is only the fallback when the platform has not set
+// max_raised_budget_usd; MaxRaisedBudgetLimitUSD is the most the setting may be. marketflow-api
+// refuses a video budget above the limit, so the two stay in step.
+const (
+	DefaultMaxRaisedBudgetUSD = 25.0
+	MaxRaisedBudgetLimitUSD   = 100.0
+)
+
 // DefaultRoutePolicy is the bake-off evidence as code defaults:
 //   - presenter: VEED Fabric; premium Seedance 2.5 at 720p (2026-11-03 tier map);
 //   - ad clips: fal Hailuo 2.3 Fast (owner's pick, USD 0.19 per 6 s), then MiniMax H3 Max Turbo;
@@ -98,6 +111,7 @@ func DefaultRoutePolicy() RoutePolicy {
 		PremiumForExempt:    true,
 		PremiumBudgetUSD:    DefaultMaxVideoBudgetUSD,
 		MaxVideoUSD:         DefaultMaxVideoBudgetUSD,
+		MaxRaisedBudgetUSD:  DefaultMaxRaisedBudgetUSD,
 		StillTimeoutSeconds: DefaultStillTimeoutSeconds,
 		ReviewRedoShare:     DefaultReviewRedoShare,
 		// fal's page for this edit route says it keeps "resemblance and consistency for up to 5
@@ -126,8 +140,8 @@ func policyOf(ctx context.Context, src PolicySource) RoutePolicy {
 
 // PolicyFromSettings reads the platform's routing settings (ProviderSetting platform / media /
 // routing): "prefer" is JSON {"scenario/tier": ["route", ...]} and replaces the defaults it names,
-// "premium_for_exempt" is true or false, "premium_budget_usd" a number. Anything unreadable keeps
-// the default.
+// "premium_for_exempt" is true or false, "premium_budget_usd", "max_video_budget_usd" and
+// "max_raised_budget_usd" numbers. Anything unreadable keeps the default.
 func PolicyFromSettings(s map[string]string) RoutePolicy {
 	p := DefaultRoutePolicy()
 	if raw := strings.TrimSpace(s["prefer"]); raw != "" {
@@ -146,6 +160,12 @@ func PolicyFromSettings(s map[string]string) RoutePolicy {
 	}
 	if v, err := strconv.ParseFloat(strings.TrimSpace(s["max_video_budget_usd"]), 64); err == nil && v > 0 {
 		p.MaxVideoUSD = v
+	}
+	if v, err := strconv.ParseFloat(strings.TrimSpace(s["max_raised_budget_usd"]), 64); err == nil && v > 0 && v <= MaxRaisedBudgetLimitUSD {
+		p.MaxRaisedBudgetUSD = v
+	}
+	if p.MaxRaisedBudgetUSD < p.MaxVideoUSD {
+		p.MaxRaisedBudgetUSD = min(p.MaxVideoUSD, MaxRaisedBudgetLimitUSD)
 	}
 	if v, err := strconv.ParseFloat(strings.TrimSpace(s["review_redo_share"]), 64); err == nil && v >= 0 && v <= 2 {
 		p.ReviewRedoShare = v

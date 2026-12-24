@@ -81,6 +81,28 @@ var deviceWords = []struct {
 	{DevicePhone, regexp.MustCompile(`(?i)\b(phones?|smartphones?)\b`)},
 }
 
+// screenWords say a picture shows a screen: a product screen, an app, a dashboard or a device.
+var screenWords = regexp.MustCompile(`(?i)\b(screens?|screenshots?|dashboards?|apps?|software|interfaces?|websites?|web ?pages?|` +
+	`pos|point[- ]of[- ]sale|tablets?|ipads?|laptops?|computers?|desktops?|monitors?|phones?|smartphones?)\b`)
+
+// screenPhoto reports whether a scene shown from a photo shows a screen, by the scene's visual
+// line or the picture's own caption and tags. Such a scene stays the photo with a slow push-in,
+// never a clip, like a placed screenshot above: a website's product picture of software is a
+// screenshot, and a clip route smears its small writing into an invented screen (owner,
+// 2026-12-24, sprint 28). A wrong match only shows the photo as ads did before moving scenes.
+func screenPhoto(info []PhotoInfo, sc ScriptScene, f FrameChoice) bool {
+	if f.Source != FramePhoto {
+		return false
+	}
+	if screenWords.MatchString(sc.Visual) {
+		return true
+	}
+	if i := f.Photo - 1; i >= 0 && i < len(info) {
+		return screenWords.MatchString(info[i].Caption + " " + strings.Join(info[i].Tags, " "))
+	}
+	return false
+}
+
 // sceneDevice is the device a scene's visual shows, or "".
 func sceneDevice(sc ScriptScene) string {
 	for _, d := range deviceWords {

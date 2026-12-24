@@ -220,6 +220,16 @@ func TestRoutingPolicyDefaultsAndOverrides(t *testing.T) {
 	if raised := PolicyFromSettings(map[string]string{"max_video_budget_usd": "5", "premium_budget_usd": "3.5"}); raised.MaxVideoUSD != 5 || raised.PremiumBudgetUSD != 3.5 {
 		t.Fatalf("the ceiling is a setting, not code: %+v", raised)
 	}
+	// The most a raised budget may reach is a setting too: kept when in range, never under the
+	// per-video ceiling, and the default when out of range.
+	for raw, want := range map[string]float64{"": DefaultMaxRaisedBudgetUSD, "40": 40, "500": DefaultMaxRaisedBudgetUSD, "x": DefaultMaxRaisedBudgetUSD} {
+		if got := PolicyFromSettings(map[string]string{"max_raised_budget_usd": raw}).MaxRaisedBudgetUSD; got != want {
+			t.Errorf("max_raised_budget_usd %q = %v, want %v", raw, got, want)
+		}
+	}
+	if p := PolicyFromSettings(map[string]string{"max_video_budget_usd": "30", "max_raised_budget_usd": "10"}); p.MaxRaisedBudgetUSD != 30 {
+		t.Errorf("a maximum under the per-video ceiling rises to it: %+v", p)
+	}
 	if low := PolicyFromSettings(map[string]string{"premium_budget_usd": "1.25"}); low.PremiumBudgetUSD != 1.25 {
 		t.Fatalf("a budget under the ceiling is kept: %+v", low)
 	}

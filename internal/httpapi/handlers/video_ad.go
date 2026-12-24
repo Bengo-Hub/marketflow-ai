@@ -66,9 +66,10 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 	areq.AutoPremium, areq.PremiumBudgetUSD = h.premiumDefault(r.Context(), tenantID)
 	// The platform's per-video cap no longer blocks a tenant's ad (owner, 2026-12-05): the ad keeps full
 	// quality and is charged in credits from its real provider cost; only a balance that does not
-	// cover it stops the render. A hard safety bound (maxRaisedBudgetUSD) and a story episode's own cap
-	// still apply, and the owner can raise one video's budget past an episode cap.
-	areq.MaxVideoUSD = withBudget(capUSD(maxRaisedBudgetUSD, req.EpisodeCapUSD), req.BudgetUSD)
+	// cover it stops the render. The platform's maximum (max_raised_budget_usd) and a story episode's
+	// own cap still apply, and the owner can raise one video's budget past an episode cap.
+	most := media.Policy(r.Context()).MaxRaisedBudgetUSD
+	areq.MaxVideoUSD = withBudget(capUSD(most, req.EpisodeCapUSD), req.BudgetUSD, most)
 	areq.Brand, areq.Place = req.Brand, req.Place
 	areq.LogoEveryScene = req.LogoEveryScene == nil || *req.LogoEveryScene
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro
@@ -800,13 +801,10 @@ func capUSD(platform, episode float64) float64 {
 	return platform
 }
 
-// maxRaisedBudgetUSD bounds what one video's raised budget may be, whatever is sent.
-const maxRaisedBudgetUSD = 25.0
-
 // withBudget is the ceiling with the owner's raise for this video: the higher of the two, the
-// raise held to maxRaisedBudgetUSD.
-func withBudget(ceiling, budget float64) float64 {
-	budget = min(budget, maxRaisedBudgetUSD)
+// raise held to the platform's maximum (most), whatever is sent.
+func withBudget(ceiling, budget, most float64) float64 {
+	budget = min(budget, most)
 	if budget > ceiling {
 		return budget
 	}
@@ -821,7 +819,7 @@ func (h *OSHandler) fullQualityOf(r *http.Request, reg registry.Registry, areq m
 		return 0, 0, false
 	}
 	full := areq
-	full.MaxVideoUSD = maxRaisedBudgetUSD
+	full.MaxVideoUSD = media.Policy(r.Context()).MaxRaisedBudgetUSD
 	fp, err := h.ads.Plan(r.Context(), full)
 	if err != nil || len(fp.PlainScenes) > 0 || fp.EnhanceDropped || fp.CostUSD <= plan.CostUSD {
 		return 0, 0, false
