@@ -106,6 +106,10 @@ type VoiceRequest struct {
 	// settings, the direction tag and the traits the chosen voice should have.
 	Delivery string
 	Prefs    VoicePrefs
+	// Brand and BrandSay tell Seed Audio how to say the business name (the tenant's brand_say,
+	// owner 2026-12-24); either empty leaves the prompt as it is.
+	Brand    string
+	BrandSay string
 }
 
 // WordTiming places a word in the audio, for captions.
@@ -497,7 +501,7 @@ func (v *Voices) speak(ctx context.Context, rt Route, req VoiceRequest, collecti
 			"stability": d.Settings.Stability, "timestamps": true}
 		if rt.Key == seedVoiceRoute {
 			name = seedVoiceName(voice)
-			input = map[string]any{"prompt": seedVoicePrompt(voice, d, req.Language, req.Text), "output_format": "mp3"}
+			input = map[string]any{"prompt": seedVoicePrompt(voice, d, req), "output_format": "mp3"}
 		}
 		if err := v.queue.run(ctx, falJob(key, falVoiceEndpoint(ctx, rt.Key)), input, &out); err != nil {
 			return spoken{}, err
@@ -552,8 +556,9 @@ var seedAccents = map[string]string{"british": "British", "american": "American"
 // seedVoicePrompt describes the speaker for Seed Audio 1.5 and quotes the lines without direction
 // tags (it would read them aloud); the delivery's direction becomes the tone. My trial
 // (2026-12-05) followed "says in Swahili" and a requested Kenyan accent, and kept the lines word for
-// word.
-func seedVoicePrompt(voice LibraryVoice, d Delivery, language, text string) string {
+// word. A tenant's brand_say adds how the business name is said, when the lines name it.
+func seedVoicePrompt(voice LibraryVoice, d Delivery, req VoiceRequest) string {
+	language, text := req.Language, strings.TrimSpace(stripTags(req.Text))
 	accent := "Kenyan"
 	if a, ok := seedAccents[strings.ToLower(voice.Accent)]; ok && language != "sw" {
 		accent = a
@@ -566,8 +571,13 @@ func seedVoicePrompt(voice LibraryVoice, d Delivery, language, text string) stri
 	if t := strings.TrimSpace(strings.Trim(strings.TrimSpace(d.Direction), "[]")); t != "" {
 		tone = t
 	}
-	return fmt.Sprintf("A %s radio voice-over artist with a %s accent reads this ad in %s, with a %s tone, clearly and at a natural ad pace, "+
-		"with no music and no sound effects: %q", seedGender(voice), accent, lang, tone, strings.TrimSpace(stripTags(text)))
+	say := ""
+	brand, hint := strings.TrimSpace(req.Brand), strings.TrimSpace(req.BrandSay)
+	if brand != "" && hint != "" && !strings.EqualFold(brand, hint) && strings.Contains(strings.ToLower(text), strings.ToLower(brand)) {
+		say = fmt.Sprintf(", saying the name %q as %q", brand, hint)
+	}
+	return fmt.Sprintf("A %s radio voice-over artist with a %s accent reads this ad in %s, with a %s tone, clearly and at a natural ad pace%s, "+
+		"with no music and no sound effects: %q", seedGender(voice), accent, lang, tone, say, text)
 }
 
 // scribe times a stored voice-over with fal's ElevenLabs Scribe v2 speech to text.

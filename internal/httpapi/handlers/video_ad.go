@@ -70,7 +70,7 @@ func (h *OSHandler) adInput(w http.ResponseWriter, r *http.Request) (adRequest, 
 	// own cap still apply, and the owner can raise one video's budget past an episode cap.
 	most := media.Policy(r.Context()).MaxRaisedBudgetUSD
 	areq.MaxVideoUSD = withBudget(capUSD(most, req.EpisodeCapUSD), req.BudgetUSD, most)
-	areq.Brand, areq.Place = req.Brand, req.Place
+	areq.Brand, areq.Place, areq.BrandSay = req.Brand, req.Place, req.BrandSay
 	areq.LogoEveryScene = req.LogoEveryScene == nil || *req.LogoEveryScene
 	areq.NoIntro = req.VideoIntro != nil && !*req.VideoIntro
 	areq.Encode = req.Encode

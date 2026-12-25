@@ -76,9 +76,26 @@ func TestSeedAudioVoiceFallback(t *testing.T) {
 	}
 
 	// A British voice keeps its accent in English.
-	if p := seedVoicePrompt(LibraryVoice{Name: "Emily E.", Accent: "british", Gender: "female"}, Delivery{}, "en", "Hi"); !strings.Contains(p, "British accent") ||
+	emily := LibraryVoice{Name: "Emily E.", Accent: "british", Gender: "female"}
+	if p := seedVoicePrompt(emily, Delivery{}, VoiceRequest{Language: "en", Text: "Hi"}); !strings.Contains(p, "British accent") ||
 		!strings.Contains(p, "in English") || !strings.Contains(p, "female") {
 		t.Fatalf("british prompt = %q", p)
+	}
+
+	// The tenant's brand_say tells Seed Audio how to say the name, only when the lines name it.
+	named := VoiceRequest{Language: "en", Text: "Grow with Codevertex today", Brand: "Codevertex", BrandSay: "Code-ver-tex"}
+	if p := seedVoicePrompt(emily, Delivery{}, named); !strings.Contains(p, `saying the name "Codevertex" as "Code-ver-tex"`) ||
+		!strings.HasSuffix(p, `"Grow with Codevertex today"`) {
+		t.Fatalf("brand prompt = %q", p)
+	}
+	for _, r := range []VoiceRequest{
+		{Language: "en", Text: "Grow today", Brand: "Codevertex", BrandSay: "Code-ver-tex"},
+		{Language: "en", Text: "Grow with Codevertex", Brand: "Codevertex"},
+		{Language: "en", Text: "Grow with Codevertex", Brand: "Codevertex", BrandSay: " codevertex "},
+	} {
+		if p := seedVoicePrompt(emily, Delivery{}, r); strings.Contains(p, "saying the name") {
+			t.Fatalf("no hint wanted for %+v: %q", r, p)
+		}
 	}
 }
 

@@ -220,6 +220,8 @@ type AdRequest struct {
 	// Brand and Place tell the self-review whose ad it is and where the business is (review.go).
 	Brand string
 	Place string
+	// BrandSay is how the brand is said aloud (the tenant's brand_say); the Seed Audio prompt uses it.
+	BrandSay string
 	// Palette and Audience are named in the clip prompts (decisions log 164); optional.
 	Palette  [][3]int
 	Audience string
@@ -1497,25 +1499,36 @@ func (a *Ads) voiceScene(ctx context.Context, req AdRequest, sp ScenePlan, s Scr
 		voice = req.Voice
 	}
 	v, err := a.voices.Make(ctx, VoiceRequest{TenantID: req.TenantID, VersionID: req.VersionID, Name: sceneName(sp),
-		Text: s.Voiceover, Language: req.Language, Voice: voice, Tier: req.Tier, Delivery: req.Delivery, Prefs: req.Prefs})
+		Text: s.Voiceover, Language: req.Language, Voice: voice, Tier: req.Tier, Delivery: req.Delivery, Prefs: req.Prefs,
+		Brand: req.Brand, BrandSay: req.BrandSay})
 	if err != nil {
 		return fmt.Errorf("media: voice-over for scene %s: %w", sp.SceneID, err)
 	}
 	words, seconds := v.Words, v.Seconds
+	var spans []span
+	total := 0.0
 	if !v.Exact && len(v.Audio) > 0 {
-		if spans, total, err := a.asm.SpeechSpans(ctx, v.Audio); err == nil {
+		var err error
+		if spans, total, err = a.asm.SpeechSpans(ctx, v.Audio); err == nil {
 			words = realignWords(words, spans)
 			seconds = total
 			if len(spans) > 0 {
 				seconds = spans[len(spans)-1].end
 			}
+		} else {
+			spans = nil
 		}
+	}
+	url, key := v.URL, v.Key
+	// A presenter's voice is cut to its speech before lip-sync (presenter_trim.go).
+	if u, k, s, w, ok := a.trimForLipSync(ctx, req, sp, v, words, spans, total); ok {
+		url, key, seconds, words = u, k, s, w
 	}
 	// The scene's picture may already be here, reused from an earlier version: only the voice's
 	// fields change.
 	c := &out.cache
 	c.Hash, c.SceneID, c.VoiceHash, c.VisualHash = sp.Hash, sp.SceneID, sp.VoiceHash, sp.VisualHash
-	c.AudioURL, c.AudioKey, c.AudioSeconds, c.Words = v.URL, v.Key, seconds, words
+	c.AudioURL, c.AudioKey, c.AudioSeconds, c.Words = url, key, seconds, words
 	c.Voice, c.VoiceSubstitutedFor, c.Reused = v.Voice, v.SubstitutedFor, false
 	c.CostUSD += v.CostUSD
 	if c.Route == "" {

@@ -353,6 +353,9 @@ type adRequest struct {
 	// Enhance makes real scenes from the owner's photos and clips in a template ad (media/owner_media.go);
 	// it is dropped when the balance does not cover them (affordableEnhance).
 	Enhance bool `json:"enhance"`
+	// BrandSay is how the business name is said aloud (the tenant's brand_say, for example
+	// "Code-ver-tex"); the Seed Audio voice-over is told to say the brand that way.
+	BrandSay string `json:"brand_say,omitempty"`
 }
 
 // noAILabel reports whether the owner turned the AI label off; a missing value keeps it on.

@@ -105,6 +105,11 @@ type AudioConfig struct {
 	// MF_AUDIO_FOLEY_GAIN): sound made from the clip's own picture, lower than a cue because it
 	// runs under the whole scene.
 	FoleyGain float64
+	// PresenterPadSeconds is the silence kept at each end of a presenter scene's voice when it is
+	// cut to its speech before lip-sync (owner, 2026-12-24, presenter_trim.go;
+	// MF_AUDIO_PRESENTER_PAD_SECONDS, "off" keeps the voice whole). Presenter routes bill every
+	// started second of the audio they are sent, and voice files open with up to 1.3 s of silence.
+	PresenterPadSeconds float64
 }
 
 // Audio defaults (owner, 2026-11-12).
@@ -148,12 +153,13 @@ func DefaultAudioConfig() AudioConfig {
 		MusicStyle:          defaultMusicStyle,
 		MusicModel:          defaultMusicModel,
 		// Two voices for UGC only (owner, 2026-11-14).
-		TwoVoiceDeliveries: map[string]bool{DeliveryUGC: true},
-		VoiceMatchLUFS:     defaultVoiceMatchLUFS,
-		TransitionSFX:      defaultTransitionSFX,
-		RevealSFX:          defaultRevealSFX,
-		IntroSFX:           defaultIntroSFX,
-		FoleyGain:          defaultFoleyGain,
+		TwoVoiceDeliveries:  map[string]bool{DeliveryUGC: true},
+		VoiceMatchLUFS:      defaultVoiceMatchLUFS,
+		TransitionSFX:       defaultTransitionSFX,
+		RevealSFX:           defaultRevealSFX,
+		IntroSFX:            defaultIntroSFX,
+		FoleyGain:           defaultFoleyGain,
+		PresenterPadSeconds: defaultPresenterPad,
 	}
 }
 
@@ -271,6 +277,17 @@ func AudioConfigFromEnv(getenv func(string) string) (AudioConfig, error) {
 				v = string(r[:maxSFXChars])
 			}
 			*dst = v
+		}
+	}
+	switch v := get("MF_AUDIO_PRESENTER_PAD_SECONDS"); {
+	case v == "":
+	case strings.EqualFold(v, "off"):
+		cfg.PresenterPadSeconds = -1
+	default:
+		if s, err := strconv.ParseFloat(v, 64); err != nil || math.IsNaN(s) || s < 0 || s > maxPresenterPad {
+			errs = append(errs, fmt.Errorf("MF_AUDIO_PRESENTER_PAD_SECONDS must be 0 to %g seconds, or off", maxPresenterPad))
+		} else {
+			cfg.PresenterPadSeconds = s
 		}
 	}
 	if v := get("MF_ELEVENLABS_MUSIC_MODEL"); v != "" {

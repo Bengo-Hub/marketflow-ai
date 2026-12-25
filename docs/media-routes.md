@@ -55,6 +55,8 @@ ByteDance's Seed Audio 1.5 on fal (`fal/seed-audio-1.5`) runs after every Eleven
 
 It has no voice ids. The route describes the speaker in the prompt: the chosen voice's gender, a Kenyan accent (British, American or Nigerian when the chosen voice has that accent and the script is in English), the language (English or Swahili), the delivery's direction as the tone, and the script in quotes without direction tags. The result names the voice "Seed Audio female" or "Seed Audio male" and records `substituted_for`. It returns no word timings, so the captions use Scribe when `media.route.voice_timings_via_scribe` is on and estimated timings otherwise.
 
+A business name that does not read plainly can carry a pronunciation hint: the tenant's `brand_say` (profile, "How to say your business name", for example "Code-ver-tex"). marketflow-api sends it on the render as `brand_say`, and when the lines name the business, the Seed Audio prompt adds "saying the name ... as ...". The ElevenLabs routes are left as they are, since their voices read most names well and a respelled script would change the captions. The owner chose this on 24 December 2026.
+
 For sound cues, `fal/seed-audio-1.5-sfx` follows fal's ElevenLabs sound effects. Seed Audio has no length field, so the prompt asks for the length and for no speech or music. Music stays on ElevenLabs.
 
 The comparison and the trial are in the marketflow docs, sprint 28, "Seed Audio 1.5 against ElevenLabs".
@@ -75,6 +77,12 @@ A video to audio model watches each made clip and adds the sounds of what is on 
 The Sound panel on the script review plays the shared whoosh, end card chime and opening sting from the platform library: `GET /api/v1/os/creative/voices` returns their links as `sound_samples`. A sound the library has not made yet is left out, and nothing is made for a preview.
 
 Code: `internal/media/foley.go`, `SoundSamples` in `internal/media/transitions.go`.
+
+### Presenter voice trimmed before lip-sync (2026-12-24)
+
+A talking face is billed per started second, so the silence at the start and end of a presenter scene's voice-over is cut before the lip-sync run. The cut keeps a pad of `MF_AUDIO_PRESENTER_PAD_SECONDS` (default 0.15 s, at most 1 s; "off" keeps the voice whole) around the speech the assembler finds, and the word timings move with it. Less than 0.1 s to cut is left alone. A cut that fails keeps the whole voice-over and logs it. Only presenter scenes are trimmed; the owner chose this on 24 December 2026.
+
+Code: `internal/media/presenter_trim.go`.
 
 The owner first asked for a setting to prefer fal for premade voices. On 28 November 2026 the owner decided against it: ElevenLabs direct is always preferred, so that setting does not exist.
 
