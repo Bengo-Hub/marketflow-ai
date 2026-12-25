@@ -34,9 +34,14 @@ func TestTenantFromAuth(t *testing.T) {
 	if _, status, _ := tenantFromAuth(reqWith(user, other.String())); status != http.StatusForbidden {
 		t.Fatalf("another tenant's header must be 403, got %d", status)
 	}
-	service := &authclient.Claims{TenantID: own.String(), IsService: true}
-	if id, status, _ := tenantFromAuth(reqWith(service, other.String())); status != 0 || id != other {
-		t.Fatalf("service caller naming a tenant: %v %d", id, status)
+	platformApp := &authclient.Claims{TenantID: own.String(), IsService: true, IsPlatformOwner: true}
+	if id, status, _ := tenantFromAuth(reqWith(platformApp, other.String())); status != 0 || id != other {
+		t.Fatalf("platform App key naming a tenant: %v %d", id, status)
+	}
+	// A tenant's own App key is IsService too (auth-api's app_type "tenant"), and stays in its tenant.
+	tenantApp := &authclient.Claims{TenantID: own.String(), IsService: true, ServiceName: "tenant"}
+	if _, status, _ := tenantFromAuth(reqWith(tenantApp, other.String())); status != http.StatusForbidden {
+		t.Fatalf("a tenant App key naming another tenant must be 403, got %d", status)
 	}
 	if _, status, _ := tenantFromAuth(reqWith(nil, other.String())); status != http.StatusUnauthorized {
 		t.Fatalf("no claims must be 401, got %d", status)
@@ -52,8 +57,11 @@ func TestHeaderTenantAllowed(t *testing.T) {
 	if !headerTenantAllowed(reqWith(user, ""), own) || headerTenantAllowed(reqWith(user, ""), other) {
 		t.Fatal("user tenant check wrong")
 	}
-	if !headerTenantAllowed(reqWith(&authclient.Claims{IsService: true}, ""), other) {
-		t.Fatal("service callers act for any tenant")
+	if !headerTenantAllowed(reqWith(&authclient.Claims{IsService: true, IsPlatformOwner: true}, ""), other) {
+		t.Fatal("platform App keys act for any tenant")
+	}
+	if headerTenantAllowed(reqWith(&authclient.Claims{TenantID: own.String(), IsService: true}, ""), other) {
+		t.Fatal("a tenant App key acts for its own tenant only")
 	}
 	if headerTenantAllowed(reqWith(nil, ""), other) {
 		t.Fatal("requests without claims are refused (the public widget path skips this check)")
@@ -61,7 +69,7 @@ func TestHeaderTenantAllowed(t *testing.T) {
 }
 
 // Security audit 2026-11-10: "superuser" is a role inside one tenant, not platform authority.
-// Only auth-api's is_platform_owner claim (or a service key) may name another tenant.
+// Only auth-api's is_platform_owner claim (platform App keys carry it) may name another tenant.
 func TestTenantSuperuserCannotActForAnotherTenant(t *testing.T) {
 	own, other := uuid.New(), uuid.New()
 	tenantSuper := &authclient.Claims{TenantID: own.String(), Roles: []string{"superuser"}}

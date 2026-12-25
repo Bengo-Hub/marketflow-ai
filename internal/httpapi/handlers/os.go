@@ -93,9 +93,11 @@ func NewOSHandler(cfg OSConfig) *OSHandler {
 const maxAskChars = 2000
 
 // privileged callers may act for a tenant they name: platform owners (auth-api's is_platform_owner
-// claim) and service callers. A "superuser" role is tenant-scoped and grants nothing here
-// (security audit 2026-11-10).
-func privileged(c *authclient.Claims) bool { return c.IsPlatformOwner || c.IsService }
+// claim), which platform App keys are too (marketflow-api, the worker and the shared internal
+// service key carry superuser, so auth-client marks them IsPlatformOwner). IsService alone is not
+// enough: every App key is IsService, a tenant's own key included (2026-12-24). A user's
+// "superuser" role is tenant-scoped and grants nothing here (security audit 2026-11-10).
+func privileged(c *authclient.Claims) bool { return c.IsPlatformOwner }
 
 // resolveTenantSlug turns a privileged caller's X-Tenant-Slug into the tenant's UUID. It is
 // set once at start-up (SetTenantSlugResolver) and read only by tenantFromAuth.
