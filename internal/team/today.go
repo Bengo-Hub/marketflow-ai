@@ -157,9 +157,11 @@ func (r *Runtime) TodayPrompts(ctx context.Context, in TodayRequest) (*TodayResu
 		return MatchBanned(s, banned) == "" && namesNoOtherTown(s, in.Place)
 	}
 	var out []TodayPrompt
+	drops := dropTally{}
 	// One try and, when the answer was unusable and time is left, one more (never a loop).
 	for attempt := 0; attempt < 2 && len(out) == 0; attempt++ {
 		if attempt > 0 && timeLeft(ctx) < minStepTime {
+			drops.add(dropNoTime)
 			break
 		}
 		resp, _, err := r.router.Complete(ctx, class, ai.ChatRequest{
@@ -170,10 +172,12 @@ func (r *Runtime) TodayPrompts(ctx context.Context, in TodayRequest) (*TodayResu
 		})
 		if err != nil || len(resp.Choices) == 0 {
 			r.logger.Warn("today's ideas: model call failed", zap.Error(err))
+			drops.add(dropModel)
 			continue
 		}
-		out = cleanTodayIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, in.Shared, pass)
+		out = keepTodayIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, in.Shared, pass, drops)
 	}
+	r.logShort("ideas", len(out), n, in.Shared, drops)
 	// Story ideas only with the day's other ideas (the set is cached as one). The shared Forever set
 	// gets them too (owner, 2026-12-24), with the distributor's name and town left as marks;
 	// marketflow-api shows them only to distributors whose plan has story ideas.
@@ -320,10 +324,16 @@ func matchOffering(name string, allowed []string) string {
 // cleanTodayIdeas keeps the ideas that name a real offering, read as a full request and pass the
 // checks, at most n, one per offering and angle.
 func cleanTodayIdeas(raw string, allowed []string, n int, shared bool, pass func(string) bool) []TodayPrompt {
+	return keepTodayIdeas(raw, allowed, n, shared, pass, nil)
+}
+
+// keepTodayIdeas is cleanTodayIdeas counting why each left-out idea went into drops.
+func keepTodayIdeas(raw string, allowed []string, n int, shared bool, pass func(string) bool, drops dropTally) []TodayPrompt {
 	var doc struct {
 		Ideas []TodayPrompt `json:"ideas"`
 	}
 	if json.Unmarshal([]byte(extractJSON(raw)), &doc) != nil {
+		drops.add(dropNotJSON)
 		return nil
 	}
 	out := make([]TodayPrompt, 0, n)
@@ -331,13 +341,16 @@ func cleanTodayIdeas(raw string, allowed []string, n int, shared bool, pass func
 	for _, it := range doc.Ideas {
 		it.Offering = matchOffering(it.Offering, allowed)
 		if it.Offering == "" {
+			drops.add(dropOffering)
 			continue
 		}
 		it.Prompt = clipRunes(noDash(it.Prompt), MaxTodayPromptChars)
 		if len([]rune(it.Prompt)) < minTodayPromptChars {
+			drops.add(dropShort)
 			continue
 		}
 		if !shared && (strings.Contains(it.Prompt, sharedBusiness) || strings.Contains(it.Prompt, sharedPlace)) {
+			drops.add(dropMarks)
 			continue
 		}
 		if f := strings.ToLower(it.Format); strings.Contains(f, "poster") || strings.Contains(f, "image") {
@@ -354,9 +367,11 @@ func cleanTodayIdeas(raw string, allowed []string, n int, shared bool, pass func
 		it.WhyToday = clipRunes(noDash(it.WhyToday), 220)
 		key := strings.ToLower(it.Offering + "|" + it.Angle)
 		if seen[key] || seen[strings.ToLower(it.Prompt)] {
+			drops.add(dropDuplicate)
 			continue
 		}
 		if pass != nil && (!pass(it.Prompt) || !pass(it.Title)) {
+			drops.add(dropChecks)
 			continue
 		}
 		seen[key], seen[strings.ToLower(it.Prompt)] = true, true

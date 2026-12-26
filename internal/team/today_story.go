@@ -91,8 +91,11 @@ func (r *Runtime) storyIdeas(ctx context.Context, in TodayRequest, tc TenantCont
 	}
 	system := fmt.Sprintf(storyIdeasSystem, manager, n, townRule, languageName(in.Language)) + "\n" + compliance.PromptRules(tc.BusinessType) + tc.termsBlock()
 	var out []TodayPrompt
+	drops := dropTally{}
+	defer func() { r.logShort("story ideas", len(out), n, in.Shared, drops) }()
 	for attempt := 0; attempt < 2 && len(out) == 0; attempt++ {
 		if timeLeft(ctx) < minStepTime {
+			drops.add(dropNoTime)
 			break
 		}
 		resp, _, err := r.router.Complete(ctx, class, ai.ChatRequest{
@@ -103,9 +106,10 @@ func (r *Runtime) storyIdeas(ctx context.Context, in TodayRequest, tc TenantCont
 		})
 		if err != nil || len(resp.Choices) == 0 {
 			r.logger.Warn("today's story ideas: model call failed", zap.Error(err))
+			drops.add(dropModel)
 			continue
 		}
-		out = cleanStoryIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, in.Shared, pass)
+		out = keepStoryIdeas(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary), allowed, n, in.Shared, pass, drops)
 	}
 	return out
 }
@@ -128,10 +132,16 @@ type storyIdeaRaw struct {
 // named character, and pass the checks; every field is fitted to the Story series form's limits.
 // Only a shared set may carry the {{business}} and {{place}} marks.
 func cleanStoryIdeas(raw string, allowed []string, n int, shared bool, pass func(string) bool) []TodayPrompt {
+	return keepStoryIdeas(raw, allowed, n, shared, pass, nil)
+}
+
+// keepStoryIdeas is cleanStoryIdeas counting why each left-out story idea went into drops.
+func keepStoryIdeas(raw string, allowed []string, n int, shared bool, pass func(string) bool, drops dropTally) []TodayPrompt {
 	var doc struct {
 		Stories []storyIdeaRaw `json:"stories"`
 	}
 	if json.Unmarshal([]byte(extractJSON(raw)), &doc) != nil {
+		drops.add(dropNotJSON)
 		return nil
 	}
 	out := make([]TodayPrompt, 0, n)
@@ -139,7 +149,15 @@ func cleanStoryIdeas(raw string, allowed []string, n int, shared bool, pass func
 	for _, s := range doc.Stories {
 		offering := matchOffering(s.Offering, allowed)
 		premise := clipRunes(noDash(s.Premise), storyIdeaMaxPremise)
-		if offering == "" || len([]rune(premise)) < storyIdeaMinPremise || seen[strings.ToLower(premise)] {
+		switch {
+		case offering == "":
+			drops.add(dropOffering)
+			continue
+		case len([]rune(premise)) < storyIdeaMinPremise:
+			drops.add(dropShort)
+			continue
+		case seen[strings.ToLower(premise)]:
+			drops.add(dropDuplicate)
 			continue
 		}
 		story := TodayStory{Premise: premise, Genre: storyGenre(s.Genre), Episodes: s.Episodes, CTA: clipRunes(noDash(s.CTA), storyIdeaMaxText)}
@@ -159,6 +177,7 @@ func cleanStoryIdeas(raw string, allowed []string, n int, shared bool, pass func
 			story.Cast = append(story.Cast, c)
 		}
 		if len(story.Cast) == 0 {
+			drops.add(dropNoCast)
 			continue
 		}
 		for _, b := range s.Beats {
@@ -178,9 +197,11 @@ func cleanStoryIdeas(raw string, allowed []string, n int, shared bool, pass func
 		}
 		all := strings.Join(words, "\n")
 		if !shared && (strings.Contains(all, sharedBusiness) || strings.Contains(all, sharedPlace)) {
+			drops.add(dropMarks)
 			continue
 		}
 		if pass != nil && !pass(all) {
+			drops.add(dropChecks)
 			continue
 		}
 		seen[strings.ToLower(premise)] = true
