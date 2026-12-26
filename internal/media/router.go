@@ -51,6 +51,9 @@ type Route struct {
 	// NegativePrompt marks a route whose provider schema takes a negative_prompt; scenes that
 	// show screens or signs prefer it, because a negative prompt keeps invented writing out.
 	NegativePrompt bool
+	// FalCopy marks a fal route whose provider cannot fetch our media itself: it gets a
+	// short-lived copy on fal's CDN instead (fal_upload.go).
+	FalCopy bool
 	// slot is the built-in route whose place this one took in a configured clip tier
 	// (configuredClipRoutes); "" for a route that runs as itself.
 	slot string

@@ -43,11 +43,12 @@ var SoundRoutes = []Route{
 	{Key: "fal/elevenlabs-music-v2.5", Provider: "fal", Capability: CapMusic, PriceUSD: 0.01, PerSecond: true, MaxSeconds: 600,
 		Quality: 4.5, PAYG: true, Timeout: 4 * time.Minute, Fallback: true},
 	// Foley for clip scenes (owner, 2026-12-24, foley.go): Mirelo SFX 2.1 mono first (USD 0.015 a
-	// second), then Sonilo v1.1 (USD 0.009 a second), fal pricing API read 2026-12-24.
+	// second), then Sonilo v1.1 (USD 0.009 a second), fal pricing API read 2026-12-24. Our media
+	// host refuses Sonilo's fetcher, so Sonilo reads a fal-hosted copy (owner, 2026-12-26).
 	{Key: foleyMireloRoute, Provider: "fal", Capability: CapFoley, PriceUSD: 0.015, PerSecond: true, MaxSeconds: MaxClipSeconds,
 		Quality: 4.5, PAYG: true, Timeout: 2 * time.Minute},
 	{Key: foleySoniloRoute, Provider: "fal", Capability: CapFoley, PriceUSD: 0.009, PerSecond: true, MaxSeconds: MaxClipSeconds,
-		Quality: 4, PAYG: true, Timeout: 2 * time.Minute, Fallback: true},
+		Quality: 4, PAYG: true, Timeout: 2 * time.Minute, Fallback: true, FalCopy: true},
 }
 
 // fal endpoints (input schemas read from fal's OpenAPI on 2026-11-12).

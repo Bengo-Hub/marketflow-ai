@@ -52,14 +52,19 @@ func TestFoleyMireloInput(t *testing.T) {
 	if f.calls[defaultFoleySonilo] != 0 {
 		t.Fatalf("sonilo ran after mirelo worked: %v", f.calls)
 	}
+	if len(f.uploads) != 0 {
+		t.Fatal("mirelo reads our clip itself; nothing goes to fal's CDN")
+	}
 }
 
-// When Mirelo fails, Sonilo makes the foley; when both fail, the scene gets none.
+// When Mirelo fails, Sonilo makes the foley from a fal-hosted copy of the clip, because our media
+// host refuses its fetcher (26 December 2026); when both fail, the scene gets none.
 func TestFoleyFallsBackToSonilo(t *testing.T) {
 	f := newFakeProviders(t)
 	f.failFalPath = "mirelo-ai"
+	f.clip = []byte("clip bytes")
 	s := NewSounds(keysFor("fal"), &memAudio{}, nil, nil)
-	req := FoleyRequest{TenantID: uuid.New(), VersionID: "v1", Name: "scene-s2-foley", VideoURL: "https://cdn.example/clip.mp4", Seconds: 4}
+	req := FoleyRequest{TenantID: uuid.New(), VersionID: "v1", Name: "scene-s2-foley", VideoURL: f.srv.URL + "/clip.mp4", Seconds: 4}
 	res, err := s.Foley(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -68,8 +73,19 @@ func TestFoleyFallsBackToSonilo(t *testing.T) {
 	if res.Route != foleySoniloRoute || math.Abs(res.CostUSD-0.036) > 1e-9 {
 		t.Fatalf("result = %+v", res)
 	}
-	if in["video_url"] != "https://cdn.example/clip.mp4" || in["audio_format"] != "mp3" || in["keep_speech_vocal"] != false {
+	if in["video_url"] != f.srv.URL+fakeFalCopy || in["audio_format"] != "mp3" || in["keep_speech_vocal"] != false {
 		t.Fatalf("sonilo input = %v", in)
+	}
+	if len(f.uploads) != 1 || string(f.uploads[0]) != "clip bytes" || f.lifecycle != `{"expiration_duration_seconds":3600}` {
+		t.Fatalf("fal copy: %d uploads, lifecycle %q", len(f.uploads), f.lifecycle)
+	}
+
+	// The copy cannot be made (the clip is gone): Sonilo is not asked, and no signed URL leaks.
+	gone := req
+	gone.VideoURL = f.srv.URL + "/missing.mp4"
+	_, err = NewSounds(keysFor("fal"), &memAudio{}, nil, nil).Foley(context.Background(), gone)
+	if !errors.Is(err, ErrNoRoute) || f.calls[defaultFoleySonilo] != 1 || strings.Contains(err.Error(), "sig=") {
+		t.Fatalf("missing clip: %v, sonilo calls %d", err, f.calls[defaultFoleySonilo])
 	}
 
 	f.failFal = true
@@ -164,6 +180,7 @@ func TestFoleyGoesWithTheClip(t *testing.T) {
 func TestMakeFoleyOnlyNewClips(t *testing.T) {
 	f := newFakeProviders(t)
 	f.failFalPath = "mirelo-ai"
+	f.clip = []byte("clip bytes")
 	ads := NewAds(NewVoices(keysFor("fal"), &memAudio{}, nil), nil)
 	req := AdRequest{TenantID: uuid.New(), VersionID: "v1", Audio: AudioSFX}
 	plan := AdPlan{Scenes: []ScenePlan{
@@ -174,7 +191,7 @@ func TestMakeFoleyOnlyNewClips(t *testing.T) {
 	}}
 	outs := []sceneOut{
 		{cache: SceneCache{VideoURL: "https://x/talk.mp4"}, seconds: 4},
-		{cache: SceneCache{VideoURL: "https://x/clip.mp4", VideoKey: "k/clip.mp4"}, seconds: 5},
+		{cache: SceneCache{VideoURL: f.srv.URL + "/clip.mp4", VideoKey: "k/clip.mp4"}, seconds: 5},
 		{cache: SceneCache{VideoURL: "https://x/old.mp4", VideoKey: "k/old.mp4", FoleyKey: "k/old-foley.mp3", FoleyFor: "k/old.mp4"}, seconds: 5},
 		{seconds: 3},
 	}
@@ -182,7 +199,7 @@ func TestMakeFoleyOnlyNewClips(t *testing.T) {
 	if made[0] != nil || made[1] == nil || made[2] != nil || made[3] != nil || f.calls[defaultFoleySonilo] != 1 {
 		t.Fatalf("made = %v, calls %v", made, f.calls)
 	}
-	if in := f.inputs[defaultFoleySonilo]; in["video_url"] != "https://x/clip.mp4" {
+	if in := f.inputs[defaultFoleySonilo]; in["video_url"] != f.srv.URL+fakeFalCopy || string(f.uploads[0]) != "clip bytes" {
 		t.Fatalf("foley made from %v", in["video_url"])
 	}
 	req.NoFoley = true

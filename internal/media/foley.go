@@ -151,6 +151,14 @@ func (s *Sounds) Foley(ctx context.Context, req FoleyRequest) (*SoundResult, err
 func (s *Sounds) runFoley(ctx context.Context, rt Route, req FoleyRequest) ([]byte, error) {
 	key := s.key(ctx, rt.Provider)
 	models := currentRouteModels(ctx)
+	video := req.VideoURL
+	if rt.FalCopy {
+		u, err := s.falCopy(ctx, key, req.VideoURL, req.Name)
+		if err != nil {
+			return nil, fmt.Errorf("fal copy of the clip: %w", err)
+		}
+		video = u
+	}
 	var endpoint string
 	var input map[string]any
 	var url func() string
@@ -159,7 +167,7 @@ func (s *Sounds) runFoley(ctx context.Context, rt Route, req FoleyRequest) ([]by
 		// One sample (fal bills each one), sound effects only: the ad's own voice and music are
 		// mixed in later, so speech and music are kept out.
 		endpoint = firstNonEmptyModel(models.Foley, defaultFoleyMirelo)
-		input = map[string]any{"video_url": req.VideoURL, "duration": req.Seconds, "num_samples": 1,
+		input = map[string]any{"video_url": video, "duration": req.Seconds, "num_samples": 1,
 			"preserve_speech": false, "negative_prompt": foleyNegativePrompt, "upload_audio_format": foleyOutputFormatMP3}
 		var out struct {
 			Audio []struct {
@@ -177,7 +185,7 @@ func (s *Sounds) runFoley(ctx context.Context, rt Route, req FoleyRequest) ([]by
 		}
 	case foleySoniloRoute:
 		endpoint = firstNonEmptyModel(models.FoleySonilo, defaultFoleySonilo)
-		input = map[string]any{"video_url": req.VideoURL, "audio_format": foleyOutputFormatMP3, "keep_speech_vocal": false}
+		input = map[string]any{"video_url": video, "audio_format": foleyOutputFormatMP3, "keep_speech_vocal": false}
 		var out struct {
 			Audio struct {
 				URL string `json:"url"`

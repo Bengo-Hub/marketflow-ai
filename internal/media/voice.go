@@ -852,21 +852,31 @@ func mp3Seconds(audio []byte) float64 {
 
 // fetchAudio downloads a provider's audio output (voice, sound cue or music), up to 32 MB.
 func fetchAudio(ctx context.Context, client *http.Client, url, what string) ([]byte, error) {
+	data, _, err := fetchBytes(ctx, client, url, what, maxAudioBytes)
+	return data, err
+}
+
+// fetchBytes downloads a file of at most limit bytes and returns it with its content type. A
+// larger file is an error, never a cut-off copy.
+func fetchBytes(ctx context.Context, client *http.Client, url, what string, limit int64) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("download %s: %w", what, err)
+		return nil, "", fmt.Errorf("download %s: %w", what, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download %s: status %d", what, resp.StatusCode)
+		return nil, "", fmt.Errorf("download %s: status %d", what, resp.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxAudioBytes))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil || len(data) == 0 {
-		return nil, fmt.Errorf("download %s: %v", what, err)
+		return nil, "", fmt.Errorf("download %s: %v", what, err)
 	}
-	return data, nil
+	if int64(len(data)) > limit {
+		return nil, "", fmt.Errorf("download %s: larger than %d MB", what, limit>>20)
+	}
+	return data, resp.Header.Get("Content-Type"), nil
 }

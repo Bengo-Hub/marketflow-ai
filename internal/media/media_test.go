@@ -56,21 +56,50 @@ type fakeProviders struct {
 	calls map[string]int
 	// extra adds fields to every fal result (word timings for the voice tests).
 	extra map[string]any
+	// uploads holds what was put on the fake fal CDN, and lifecycle its expiry header.
+	uploads   [][]byte
+	lifecycle string
 }
 
 func newFakeProviders(t *testing.T) *fakeProviders {
 	f := &fakeProviders{t: t, inputs: map[string]map[string]any{}, auth: map[string]string{}, scene: pngBytes(t, 2160, 2700)}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
-	prevFal, prevHF, prevPoll := falQueueBase, higgsfieldBase, pollStart
-	falQueueBase, higgsfieldBase, pollStart = f.srv.URL+"/fal", f.srv.URL+"/hf", 10*time.Millisecond
-	t.Cleanup(func() { falQueueBase, higgsfieldBase, pollStart = prevFal, prevHF, prevPoll })
+	prevFal, prevHF, prevPoll, prevRest := falQueueBase, higgsfieldBase, pollStart, falRestBase
+	falQueueBase, higgsfieldBase, pollStart, falRestBase = f.srv.URL+"/fal", f.srv.URL+"/hf", 10*time.Millisecond, f.srv.URL+"/falrest"
+	t.Cleanup(func() { falQueueBase, higgsfieldBase, pollStart, falRestBase = prevFal, prevHF, prevPoll, prevRest })
 	return f
 }
+
+// fakeFalCopy is the file_url the fake fal CDN answers.
+const fakeFalCopy = "/falcdn/files/copy.mp4"
 
 func (f *fakeProviders) serve(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
+	case p == "/falrest/storage/upload/initiate":
+		if r.Method != http.MethodPost || r.URL.Query().Get("storage_type") != "fal-cdn-v3" || r.Header.Get("Authorization") != "Key fal-id:secret" {
+			http.Error(w, "bad initiate", http.StatusBadRequest)
+			return
+		}
+		var in map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in["content_type"] == "" || in["file_name"] == "" {
+			http.Error(w, "bad initiate body", http.StatusBadRequest)
+			return
+		}
+		f.mu.Lock()
+		f.lifecycle = r.Header.Get("X-Fal-Object-Lifecycle")
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]string{"upload_url": f.srv.URL + "/falcdn/put/copy.mp4?sig=secret", "file_url": f.srv.URL + fakeFalCopy})
+	case p == "/falcdn/put/copy.mp4":
+		if r.Method != http.MethodPut || r.Header.Get("Authorization") != "" {
+			http.Error(w, "bad put", http.StatusBadRequest)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.uploads = append(f.uploads, b)
+		f.mu.Unlock()
 	case p == "/scene.png":
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(f.scene)
