@@ -74,10 +74,38 @@ func TestTaxExtractEndpointDropsInventedRates(t *testing.T) {
 		t.Fatalf("empty request should be 400, got %d", rec.Code)
 	}
 
-	bad := NewTaxExtractHandler(fakeExtractor{reply: "not json"}, zap.NewNop())
+	// Unreadable is not the same as "nothing found": treasury reads the page again after a 502.
+	for reply, want := range map[string]int{"not json": http.StatusBadGateway, `{"rates":[]}`: http.StatusBadGateway, `{"candidates":[]}`: http.StatusOK} {
+		rec = httptest.NewRecorder()
+		NewTaxExtractHandler(fakeExtractor{reply: reply}, zap.NewNop()).Extract(rec, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)))
+		if rec.Code != want {
+			t.Fatalf("model answer %q gave %d %s, want %d", reply, rec.Code, rec.Body, want)
+		}
+	}
+}
+
+// The request exactly as treasury-api sends it (tax.ExtractRequest): its decimals are JSON text.
+func TestTaxExtractReadsTreasurysRequest(t *testing.T) {
+	body := `{"url":"https://www.kra.go.ke/news-center/public-notices","title":"KRA public notices",
+	"content":"VAT remains at 16% on standard rated supplies. The levy is 1.5 per cent.",
+	"known_codes":[{"code":"VAT_STANDARD","name":"VAT standard rate","category":"vat","current_rate":"14"},
+	{"code":"AHL","name":"Housing levy","category":"ahl","current_rate":"1.25"}]}`
+	// Models quote numbers too, and one unusable entry must not lose the others.
+	reply := `{"candidates":[{"code":"VAT_STANDARD","rate":"16%","excerpt":"VAT remains at 16%"},
+	{"code":"AHL","rate":"unknown","excerpt":"The levy"},{"code":"AHL","rate":1.5,"excerpt":"The levy is 1.5 per cent"}]}`
+	rec := httptest.NewRecorder()
+	NewTaxExtractHandler(fakeExtractor{reply: reply}, zap.NewNop()).Extract(rec, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if got := rec.Body.String(); !strings.Contains(got, `"rate":16,`) || !strings.Contains(got, `"rate":1.5,`) {
+		t.Fatalf("answer = %s, want both rates as numbers", got)
+	}
+
 	rec = httptest.NewRecorder()
-	bad.Extract(rec, httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body)))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"candidates":[]`) {
-		t.Fatalf("an unreadable model answer gives no candidates, got %d %s", rec.Code, rec.Body)
+	NewTaxExtractHandler(fakeExtractor{reply: reply}, zap.NewNop()).Extract(rec, httptest.NewRequest(http.MethodPost, "/",
+		strings.NewReader(strings.Replace(body, `"14"`, `"fourteen"`, 1))))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("a rate that is not a number gave %d, want 400", rec.Code)
 	}
 }

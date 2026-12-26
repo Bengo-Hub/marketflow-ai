@@ -3,6 +3,9 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -38,12 +41,35 @@ func NewTaxExtractHandler(models TaxExtractor, logger *zap.Logger) *TaxExtractHa
 	return &TaxExtractHandler{models: models, logger: logger.Named("tax.extract")}
 }
 
+// taxRate is a rate sent as a number or as text. Treasury sends its decimals as text ("16"), and a model
+// may answer "16%"; refusing text turned down every page Treasury sent until 2026-12-27.
+type taxRate float64
+
+func (r *taxRate) UnmarshalJSON(raw []byte) error {
+	s := string(raw)
+	if s == "null" {
+		return nil
+	}
+	if strings.HasPrefix(s, `"`) {
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return err
+		}
+		s = strings.ReplaceAll(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "%")), ",", "")
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("rate %s is not a number", raw)
+	}
+	*r = taxRate(v)
+	return nil
+}
+
 // KnownTaxCode is one statutory rate treasury already holds.
 type KnownTaxCode struct {
 	Code        string  `json:"code"`
 	Name        string  `json:"name"`
 	Category    string  `json:"category"`
-	CurrentRate float64 `json:"current_rate"`
+	CurrentRate taxRate `json:"current_rate"`
 }
 
 type taxExtractRequest struct {
@@ -56,7 +82,7 @@ type taxExtractRequest struct {
 // TaxCandidate is one rate statement found in the page.
 type TaxCandidate struct {
 	Code          string  `json:"code"`
-	Rate          float64 `json:"rate"`
+	Rate          taxRate `json:"rate"`
 	EffectiveFrom string  `json:"effective_from"`
 	Excerpt       string  `json:"excerpt"`
 }
@@ -105,7 +131,7 @@ func (h *TaxExtractHandler) Extract(w http.ResponseWriter, r *http.Request) {
 			{Role: "user", Content: user},
 		},
 		Temperature:    0,
-		MaxTokens:      1500,
+		MaxTokens:      3500, // room for 20 candidates with their quotes; a cut answer cannot be read
 		ResponseFormat: ai.JSONObject,
 	})
 	if err != nil || resp == nil || len(resp.Choices) == 0 {
@@ -113,16 +139,37 @@ func (h *TaxExtractHandler) Extract(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "no model available")
 		return
 	}
-	var out struct {
-		Candidates []TaxCandidate `json:"candidates"`
-	}
-	if err := json.Unmarshal([]byte(resp.Choices[0].Message.Content), &out); err != nil {
-		h.logger.Warn("tax extract: unreadable model answer", zap.String("url", req.URL))
-		writeJSON(w, http.StatusOK, map[string]any{"candidates": []TaxCandidate{}, "model": call.Model})
+	cands, err := readTaxCandidates(resp.Choices[0].Message.Content)
+	if err != nil {
+		// Not an empty list: treasury would mark the page as read and not look at it again until it changes.
+		h.logger.Warn("tax extract: unreadable model answer", zap.String("url", req.URL), zap.Error(err))
+		writeError(w, http.StatusBadGateway, "the model's answer could not be read")
 		return
 	}
-	kept := FilterTaxCandidates(out.Candidates, req.Content, req.KnownCodes)
+	kept := FilterTaxCandidates(cands, req.Content, req.KnownCodes)
 	writeJSON(w, http.StatusOK, map[string]any{"candidates": kept, "model": call.Model})
+}
+
+// readTaxCandidates reads the model's answer. An entry that does not hold a rate is left out; an answer
+// that is not the asked object at all is an error.
+func readTaxCandidates(answer string) ([]TaxCandidate, error) {
+	var out struct {
+		Candidates *[]json.RawMessage `json:"candidates"`
+	}
+	if err := json.Unmarshal([]byte(answer), &out); err != nil {
+		return nil, err
+	}
+	if out.Candidates == nil {
+		return nil, errors.New("no candidates list")
+	}
+	cands := make([]TaxCandidate, 0, len(*out.Candidates))
+	for _, raw := range *out.Candidates {
+		var c TaxCandidate
+		if json.Unmarshal(raw, &c) == nil {
+			cands = append(cands, c)
+		}
+	}
+	return cands, nil
 }
 
 var (
@@ -155,7 +202,7 @@ func FilterTaxCandidates(cands []TaxCandidate, page string, known []KnownTaxCode
 		if !codes[c.Code] || c.Rate < 0 || c.Rate > 100 || c.Excerpt == "" || len([]rune(c.Excerpt)) > maxTaxExcerpt {
 			continue
 		}
-		if !strings.Contains(normPage, normTaxText(c.Excerpt)) || !excerptHasRate(c.Excerpt, c.Rate) {
+		if !strings.Contains(normPage, normTaxText(c.Excerpt)) || !excerptHasRate(c.Excerpt, float64(c.Rate)) {
 			continue
 		}
 		if c.EffectiveFrom != "" {
@@ -166,7 +213,7 @@ func FilterTaxCandidates(cands []TaxCandidate, page string, known []KnownTaxCode
 				continue
 			}
 		}
-		key := c.Code + "|" + strconv.FormatFloat(c.Rate, 'f', -1, 64)
+		key := c.Code + "|" + strconv.FormatFloat(float64(c.Rate), 'f', -1, 64)
 		if seen[key] {
 			continue
 		}
