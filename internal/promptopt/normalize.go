@@ -29,9 +29,9 @@ var (
 		shape string
 		words []string
 	}{
-		{"vertical", []string{"vertical", "portrait", "9:16", "reel", "reels", "shorts", "story", "stories", "status"}},
-		{"square", []string{"square", "1:1"}},
-		{"landscape", []string{"landscape", "horizontal", "16:9", "widescreen"}},
+		{"vertical", []string{"vertical", "portrait", "9:16", "reel", "reels", "shorts", "story", "stories", "status", "wima"}},
+		{"square", []string{"square", "1:1", "mraba"}},
+		{"landscape", []string{"landscape", "horizontal", "16:9", "widescreen", "mlalo"}},
 	}
 )
 

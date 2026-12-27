@@ -2,7 +2,6 @@ package team
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -13,13 +12,12 @@ import (
 // An idea may use only prices, offers and deadlines the business gave. On 2026-12-06 one came with
 // "price KES 2,500", "free delivery" and "Order before Dec 15", none of them real.
 func TestTodayPromptsDropInventedPricesOffersAndDeadlines(t *testing.T) {
-	base := strings.Replace(longPrompt, "Tech Explorers", "Shea Butter Body Lotion", 1)
 	r, _ := newRuntime(promptopt.TaskSpec{}, func(_, _ string) string {
 		return ideasJSON(
-			idea("Invented price", "poster", "Shea Butter Body Lotion", "price", base+" Show the price KES 2,500."),
-			idea("Invented delivery", "poster", "Shea Butter Body Lotion", "delivery", base+" Mention free delivery."),
-			idea("Invented deadline", "poster", "Shea Butter Body Lotion", "deadline", base+" Order before Dec 15."),
-			idea("Real price", "video", "Shea Butter Body Lotion", "real", base+" Show the price KES 850."),
+			idea("Invented price", "poster", "Shea Butter Body Lotion", "price", "with the price KES 2,500"),
+			idea("Invented delivery", "poster", "Shea Butter Body Lotion", "delivery", "with free delivery"),
+			idea("Invented deadline", "poster", "Shea Butter Body Lotion", "deadline", "Order before Dec 15"),
+			idea("Real price", "video", "Shea Butter Body Lotion", "real", "with the price KES 850"),
 		)
 	}, nil)
 	res, err := r.TodayPrompts(context.Background(), TodayRequest{TenantID: uuid.New(), Date: "2026-12-04", Count: 4,

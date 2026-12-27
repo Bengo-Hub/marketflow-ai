@@ -40,6 +40,59 @@ var offerRules = []offerRule{
 	// A phone number in the voice or captions is never the writer's to give: the end card draws the
 	// business's real contacts (media/contacts.go), and a written number may be made up.
 	{regexp.MustCompile(`(?:\+?254[\s-]?|\b0)[17]\d{2}[\s-]?\d{3}[\s-]?\d{3}\b`), []string{"\x00"}, "a phone number"},
+	// An invitation to a class or course needs a brief that teaches something (inventedService below).
+	{joinTeaching, []string{"course", "class", "lesson", "workshop", "webinar", "holiday camp", "bootcamp", "boot camp", "tuition", "training", "enrol", "learn", "teach",
+		"student", "pupil", "skill", "school", "academy", "college", "coach", "tutor", "kozi", "mafunzo", "warsha", "darasa"}, "a class or course"},
+}
+
+// A product is never sold as a course or a class (2026-12-27: a multivitamin called Forever Kids
+// was offered as a "Forever Kids Course" with a "course slot"). teachingNoun are the words for
+// something taught; a business may use them only when its own facts do.
+const teachingNoun = `(?:courses?|class(?:es)?|lessons?|workshops?|webinars?|master ?class(?:es)?|boot ?camps?|holiday camps?|tuition|trainings?|kozi|mafunzo|warsha|madarasa)`
+
+var (
+	// teaches finds a business that sells learning, in its own offerings or brand context.
+	teaches = regexp.MustCompile(`(?i)\b(?:` + teachingNoun + `|academ(?:y|ies|ic)|college|institute|university|tutor(?:s|ing)?|curriculum|coaching|admissions?|education(?:al)?|enrol(?:l)?(?:ment|ments|ling|led|s)?)\b`)
+	// notTeaching are common phrases that hold one of the words and teach nothing.
+	notTeaching = regexp.MustCompile(`(?i)\bof course\b|\b(?:main|first|second|three|two|golf)[- ]courses?\b|\b(?:world|first|middle|working|business|economy)[- ]class\b`)
+	// surelyTeaching is a word with no other everyday meaning in an ad; joinTeaching is an invitation
+	// to a class, course or training.
+	surelyTeaching = regexp.MustCompile(`(?i)\b(?:courses?|webinars?|master ?class(?:es)?|boot ?camps?|holiday camps?|tuition|enrol(?:l)?(?:ment|ments|ling|led|s)?|kozi|warsha)\b`)
+	joinTeaching   = regexp.MustCompile(`(?i)\b(?:book|join|enrol(?:l)?|register|sign up|reserve|attend|jiunge|jisajili)\b[^.!?;]{0,40}?\b` + teachingNoun + `\b`)
+)
+
+// sellsLearning reports whether a business's own words name something it teaches.
+func sellsLearning(own string) bool {
+	return teaches.MatchString(notTeaching.ReplaceAllString(own, " "))
+}
+
+// inventedService names the words in s that turn one of the offerings into a class, course or
+// training the business does not sell; "" when there are none. own is only what the business says
+// of itself (offerings, descriptions, brand context), never the season, the market or a competitor.
+func inventedService(s string, offerings []string, own string) string {
+	if sellsLearning(own) {
+		return ""
+	}
+	s = notTeaching.ReplaceAllString(s, " ")
+	for _, re := range []*regexp.Regexp{surelyTeaching, joinTeaching} {
+		if m := re.FindString(s); m != "" {
+			return m
+		}
+	}
+	// "Forever Kids workshops", "the Forever Kids training": the offering's name with the word after it.
+	for _, o := range offerings {
+		if o = strings.TrimSpace(o); o == "" {
+			continue
+		}
+		re, err := regexp.Compile(`(?i)\b` + regexp.QuoteMeta(o) + `(?:'s)?\s+(?:\w+\s+)?` + teachingNoun + `\b`)
+		if err != nil {
+			continue
+		}
+		if m := re.FindString(s); m != "" {
+			return m
+		}
+	}
+	return ""
 }
 
 // backed reports whether the brief's text holds any of the words.

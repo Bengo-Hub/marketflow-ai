@@ -60,7 +60,7 @@ func normalizeStory(in *VideoScriptRequest) {
 // storyTask tells the writer the series' bible, where this episode sits and how it must be built.
 func storyTask(s *SeriesPart, offering string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\nThis is episode %d of %d of a short drama series of video ads.", s.Index, s.Total)
+	fmt.Fprintf(&b, "\nThis is episode %d of %d of a drama series of video ads.", s.Index, s.Total)
 	if st := s.Story; st != nil {
 		if p := trimTo(strings.TrimSpace(st.Premise), 600); p != "" {
 			fmt.Fprintf(&b, " The story: %s.", strings.TrimSuffix(p, "."))

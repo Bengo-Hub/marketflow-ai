@@ -440,10 +440,32 @@ func brief(lib *library.Library, s *TaskSpec) string {
 	add("Website", e.URL)
 	add("Competitors", strings.Join(e.Competitors, ", "))
 	add("Write in", map[string]string{"sw": "Swahili", "mixed": "the owner's mix of English and Swahili", "en": "English"}[e.Language])
+	if pb, ok := lib.Playbook(s.Playbook); ok {
+		b.WriteString(exactMedia(pb.OutputContract, e.Seconds))
+	}
 	if t, ok := lib.AdTemplate(s.Approach); ok {
 		b.WriteString(lib.AdTemplateBrief(t))
 	}
 	return b.String()
+}
+
+// exactMedia tells the writer of a video or a poster to settle everything the owner's words leave
+// open, so a loose request ("a short nice video") never passes its looseness on (owner, 2026-12-27).
+func exactMedia(contract string, seconds int) string {
+	switch contract {
+	case "video_script":
+		length := "exactly the length the owner chose"
+		if seconds > 0 {
+			length = fmt.Sprintf("%d seconds", seconds)
+		}
+		return "Be exact: the video runs " + length + ". Every scene says who is in it, where they are and the one action the camera films, " +
+			"with the first line, the words on screen and the call to action written out in full. Where the request is loose (short, nice, engaging), " +
+			"decide the exact thing and write that instead.\n"
+	case "poster_brief":
+		return "Be exact: write the headline, the line under it and the call to action in full, and say exactly what the picture shows, " +
+			"who is in it, where and in what light. Where the request is loose (nice, modern, attractive), decide the exact thing and write that instead.\n"
+	}
+	return ""
 }
 
 // approachContracts are the outputs an ad template shapes: video scripts and ad copy angles.

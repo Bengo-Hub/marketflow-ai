@@ -235,6 +235,12 @@ func QualityFindings(v VideoScript, q library.ScriptQuality) []Finding {
 				Issue: "the caption is longer than two short lines on a phone",
 				Fix:   fmt.Sprintf("Keep captions under %d characters; let the voice carry the rest.", q.MaxCaptionChars)})
 		}
+		// A scene nobody could film as written gives a weak picture (owner, 2026-12-27).
+		if vis := strings.TrimSpace(s.Visual); vis != "" && s.Shot != "end_card" && (len(strings.Fields(vis)) < 3 || loosePart.MatchString(vis)) {
+			out = append(out, Finding{Quote: vis, Severity: "low",
+				Issue: "the scene does not say exactly what the camera sees",
+				Fix:   "Name who is in the scene, where they are and the one thing they do."})
+		}
 	}
 	if len(long) > 0 {
 		out = append(out, Finding{Quote: strings.Join(long, ", "), Severity: "low",

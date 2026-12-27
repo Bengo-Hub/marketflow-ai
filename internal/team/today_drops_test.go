@@ -8,26 +8,27 @@ import (
 // Each left-out idea is counted under its reason, so a short set says why.
 func TestTodayDropsAreCounted(t *testing.T) {
 	allowed := []string{"POS System"}
-	long := strings.Repeat("A clear request about the till for a shop owner. ", 4)
+	noHook := idea("c", "video", "POS System", "short", "")
+	noHook.Hook = ""
 	raw := ideasJSON(
-		idea("a", "video", "POS System", "speed", long),
-		idea("b", "video", "Unknown thing", "x", long),
-		idea("c", "video", "POS System", "short", "too short"),
-		idea("d", "video", "POS System", "speed", long+" again"),
-		idea("e", "poster", "POS System", "guarantee", long+" guaranteed"),
+		idea("a", "video", "POS System", "speed", ""),
+		idea("b", "video", "Unknown thing", "x", ""),
+		noHook,
+		idea("d", "video", "POS System", "speed", "again"),
+		idea("e", "poster", "POS System", "guarantee", "guaranteed"),
 	)
 	drops := dropTally{}
-	out := keepTodayIdeas(raw, allowed, 5, false, func(s string) bool { return !strings.Contains(s, "guaranteed") }, drops)
+	out := keepTodayIdeas(raw, allowed, 5, false, "en", func(s string) bool { return !strings.Contains(s, "guaranteed") }, drops)
 	if len(out) != 1 {
 		t.Fatalf("one idea kept, got %d", len(out))
 	}
-	want := map[string]int{dropOffering: 1, dropShort: 1, dropDuplicate: 1, dropChecks: 1}
+	want := map[string]int{dropOffering: 1, dropParts: 1, dropDuplicate: 1, dropChecks: 1}
 	for k, v := range want {
 		if drops[k] != v {
 			t.Fatalf("%s: want %d, got %v", k, v, drops)
 		}
 	}
-	keepTodayIdeas("not json", allowed, 3, false, nil, drops)
+	keepTodayIdeas("not json", allowed, 3, false, "en", nil, drops)
 	if drops[dropNotJSON] != 1 {
 		t.Fatalf("unreadable answer counted: %v", drops)
 	}

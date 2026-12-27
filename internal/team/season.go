@@ -25,20 +25,29 @@ type schoolHoliday struct {
 	note     string
 }
 
+// A note states what is true for every business. What parents look for in the holiday belongs only
+// to a business that sells learning (learningSeason): written for all, it turned the multivitamin
+// Forever Kids into a "Forever Kids Course" on 2026-12-27.
 var schoolHolidays = []schoolHoliday{
-	{from: [2]int{4, 4}, to: [2]int{4, 27}, note: "Kenyan schools are usually on the April holiday (about the first three weeks of April): children and teens are at home, and parents look for holiday classes, activities and things to keep them busy."},
-	{from: [2]int{8, 1}, to: [2]int{8, 25}, note: "Kenyan schools are usually on the August holiday (about the first three weeks of August): children and teens are at home, and parents look for holiday classes and activities."},
-	{from: [2]int{11, 1}, to: [2]int{1, 5}, note: "Kenyan schools are on the long end-of-year holiday (from about November to early January): children and teens are at home for weeks, and parents look for holiday courses, camps, gifts and ways to keep them busy and learning."},
+	{from: [2]int{4, 4}, to: [2]int{4, 27}, note: "Kenyan schools are usually on the April holiday (about the first three weeks of April): children and teens are at home."},
+	{from: [2]int{8, 1}, to: [2]int{8, 25}, note: "Kenyan schools are usually on the August holiday (about the first three weeks of August): children and teens are at home."},
+	{from: [2]int{11, 1}, to: [2]int{1, 5}, note: "Kenyan schools are on the long end-of-year holiday (from about November to early January): children and teens are at home for weeks."},
 }
 
+const learningSeason = "In the school holiday parents look for holiday classes, courses and camps that keep children busy and learning, which this business sells."
+
 // SeasonNotes are the season facts for d (in the business's time zone): the date, the periods it
-// falls in and the events of the next three weeks, nearest first.
-func SeasonNotes(d time.Time) []string {
+// falls in and the events of the next three weeks, nearest first. sellsLearning adds what parents
+// look for in a school holiday, for a business whose own offerings are classes or courses.
+func SeasonNotes(d time.Time, sellsLearning bool) []string {
 	day := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 	notes := []string{"Today is " + day.Format("Monday 2 January 2006") + "."}
 	for _, h := range schoolHolidays {
 		if inPeriod(day, h.from, h.to) {
 			notes = append(notes, h.note)
+			if sellsLearning {
+				notes = append(notes, learningSeason)
+			}
 		}
 	}
 	switch day.Month() {

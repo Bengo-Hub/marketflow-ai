@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -105,13 +106,19 @@ var FieldSpecs = map[string]FieldSpec{
 	// "Generate with AI" on the new-ad form's "Describe it in your words" (owner, 2026-12-05): a
 	// ready brief the marketing team reads, written from the chosen offering, goal, audience,
 	// type of ad, length and language in the form plus the brand context and market research.
-	"ad_brief": {Label: "Describe the ad", Ask: "a short brief for one ad about the offering in the form (FORM offer and FORM description), " +
-		"in the owner's own voice, three or four plain sentences: what the ad is for and its goal (FORM goal), who it speaks to (FORM audience, " +
-		"else the people who really buy this offering), the one problem or wish it opens on as a real moment with real people in action " +
-		"(a person speaking or reacting, hands using the product, a local place this market knows), one honest reason to believe from the " +
-		"facts, and the one next step it asks for. Name the type of ad and length when FORM kind or FORM seconds give them, and the " +
-		"language when FORM language gives it. Never invent a price, number, result or deadline the facts do not give, never a health " +
-		"cure or income claim, never another business's name", MaxChars: 600},
+	// It names every essential of the ad (owner, 2026-12-27); ExactLength puts the length in plain
+	// words when the model leaves it loose.
+	"ad_brief": {Label: "Describe the ad", Ask: "the exact brief for one ad about the offering in the form (FORM offer and FORM description), " +
+		"in the owner's own voice, in five or six plain sentences. Sentence 1 says exactly what to make: \"Make a 30 second vertical video ad for\" " +
+		"the offering and the exact buyer (FORM audience, else the people who really buy this offering), with the length from FORM seconds when it is " +
+		"given (else 30, or 15, 45 or 60 when that fits better), or \"Make a vertical poster for\" when FORM draft asks for a poster; for a series in " +
+		"FORM kind, the number of episodes and the length of each. Then: the opening shot, who is there, where, and the one thing they are doing " +
+		"(a local place this market knows); the first line, in quotes, in the buyer's words; two or three shots that follow, one action in each, with " +
+		"the offering in use; the one honest reason to believe from the facts; and the one next step, in quotes, that fits FORM goal, naming the action " +
+		"and where to do it. Name the language when FORM language gives it. When FORM draft is given, keep its idea and its facts and make every part " +
+		"exact. Never write short, quick, engaging, eye-catching, stunning or various, and never put a length in brackets. Use the offering only the " +
+		"way its description says, and never turn a product into a course, class or event. Never invent a price, number, result or deadline the facts " +
+		"do not give, never a health cure or income claim, never another business's name", MaxChars: 600},
 	// The presence profile's bios (growth plan Phase 7, owner 2026-12-08): one text per length, the
 	// same everywhere the business appears. Short fits a TikTok bio (80) and a Facebook Page's
 	// description field; medium fits an Instagram bio (150); long fits a Business Profile
@@ -305,6 +312,7 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 	}
 	out := &FieldSuggestion{Field: in.Field}
 	banned := BannedClaims(tc.MarketingContext)
+	own := strings.Join(append([]string{tc.BusinessType, tc.MarketingContext, in.Form["offer"], in.Form["description"]}, tc.Offerings...), "\n")
 	check := func(s string) error {
 		if _, blocked, _ := r.filter.CheckForTenant(s, tc.BusinessType); blocked {
 			return ErrSuggestionBlocked
@@ -314,6 +322,10 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 		}
 		// Ad words carry no price, offer or deadline the facts do not give (team/offers.go).
 		if (adFields[in.Field] && in.Field != "search_theme" || BroadcastFields[in.Field]) && inventedOffer(s, facts.String()) != "" {
+			return ErrSuggestionBlocked
+		}
+		// Nor a class or course the business does not sell: only its own words count, not the market's.
+		if adFields[in.Field] && inventedService(s, append([]string{in.Form["offer"]}, tc.Offerings...), own) != "" {
 			return ErrSuggestionBlocked
 		}
 		return nil
@@ -344,6 +356,10 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 	if spec.Link {
 		out.Text = withLink(strings.TrimSpace(raw.Text), spec.MaxChars)
 	} else {
+		if in.Field == "ad_brief" {
+			n, _ := strconv.Atoi(digits.FindString(in.Form["seconds"]))
+			raw.Text = ExactLength(raw.Text, n)
+		}
 		out.Text = clipRunes(strings.TrimSpace(raw.Text), spec.MaxChars)
 	}
 	if out.Text == "" {

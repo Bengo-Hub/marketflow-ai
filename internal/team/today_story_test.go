@@ -90,7 +90,7 @@ func TestTodayPromptsAddsStoryIdeasWhenAsked(t *testing.T) {
 			return storiesJSON(storyRaw("The lotion that saved the wedding", "Shea Butter Body Lotion", "romance",
 				"A bride's skin flares the week of her wedding, and her sister's homemade shea lotion saves the day.", 3, achieng))
 		}
-		return ideasJSON(idea("Lotion gift", "video", "Shea Butter Body Lotion", "gift idea", strings.Replace(longPrompt, "Tech Explorers", "Shea Butter Body Lotion", 1)))
+		return ideasJSON(idea("Lotion gift", "video", "Shea Butter Body Lotion", "gift idea", ""))
 	}, nil)
 	req := TodayRequest{TenantID: uuid.New(), Date: "2026-12-04", Count: 3, StoryCount: 2,
 		Offerings: []TodayOffering{{Name: "Shea Butter Body Lotion", BestSeller: true}}}
@@ -118,7 +118,7 @@ func TestTodayPromptsAddsStoryIdeasWhenAsked(t *testing.T) {
 			return storiesJSON(storyRaw("Glow at {{business}}", "Shea Butter Body Lotion", "romance",
 				"A bride's skin flares the week of her wedding, and the lotion from {{business}} saves the day.", 3, achieng))
 		}
-		return ideasJSON(idea("Lotion gift", "video", "Shea Butter Body Lotion", "gift idea", strings.Replace(longPrompt, "Tech Explorers", "Shea Butter Body Lotion", 1)))
+		return ideasJSON(idea("Lotion gift", "video", "Shea Butter Body Lotion", "gift idea", ""))
 	}, nil)
 	req.StoryCount, req.Shared, req.BusinessType = 2, true, "flp"
 	res, err = r.TodayPrompts(context.Background(), req)

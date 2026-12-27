@@ -14,6 +14,7 @@ const (
 	dropNotJSON   = "not_json"
 	dropOffering  = "unknown_offering"
 	dropShort     = "too_short"
+	dropParts     = "part_missing_or_vague"
 	dropMarks     = "shared_marks"
 	dropDuplicate = "duplicate"
 	dropNoCast    = "no_cast"

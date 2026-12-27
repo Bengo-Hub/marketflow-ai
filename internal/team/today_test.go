@@ -13,11 +13,21 @@ import (
 )
 
 func TestSeasonNotesDecemberHoliday(t *testing.T) {
-	notes := strings.Join(SeasonNotes(time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)), "\n")
+	notes := strings.Join(SeasonNotes(time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC), false), "\n")
 	for _, want := range []string{"Friday 4 December 2026", "end-of-year holiday", "festive season", "Jamhuri Day is in 8 days", "Christmas Day is in 21 days"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("notes miss %q:\n%s", want, notes)
 		}
+	}
+	// Classes and courses are named only to a business that sells them (2026-12-27: they turned a
+	// vitamin into a "Forever Kids Course").
+	for _, word := range []string{"class", "course", "camp"} {
+		if strings.Contains(notes, word) {
+			t.Errorf("a business that sells no learning read %q:\n%s", word, notes)
+		}
+	}
+	if with := strings.Join(SeasonNotes(time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC), true), "\n"); !strings.Contains(with, "holiday classes, courses and camps") {
+		t.Errorf("a business that sells courses lost its season note:\n%s", with)
 	}
 	if strings.Contains(notes, "Valentine") {
 		t.Errorf("an event more than three weeks away was listed:\n%s", notes)
@@ -25,7 +35,7 @@ func TestSeasonNotesDecemberHoliday(t *testing.T) {
 }
 
 func TestSeasonNotesAcrossYearEndAndMovingDays(t *testing.T) {
-	notes := strings.Join(SeasonNotes(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)), "\n")
+	notes := strings.Join(SeasonNotes(time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC), false), "\n")
 	if !strings.Contains(notes, "New Year's Day is in 4 days") || !strings.Contains(notes, "month end") {
 		t.Errorf("year end notes wrong:\n%s", notes)
 	}
@@ -38,31 +48,40 @@ func TestSeasonNotesAcrossYearEndAndMovingDays(t *testing.T) {
 	if got := nthWeekday(2026, time.May, time.Sunday, 2).Format("2006-01-02"); got != "2026-05-10" {
 		t.Errorf("Mother's Day 2026 = %s", got)
 	}
-	if strings.Contains(strings.Join(SeasonNotes(time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)), " "), "holiday (") {
+	if strings.Contains(strings.Join(SeasonNotes(time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC), true), " "), "holiday (") {
 		t.Error("a school holiday was listed in March")
 	}
 }
 
-func idea(title, format, offering, angle, prompt string) TodayPrompt {
-	return TodayPrompt{Title: title, Format: format, Offering: offering, Angle: angle, Audience: "parents", WhyToday: "Schools are closed.", Prompt: prompt}
+// idea is one complete idea as the model writes it; extra goes into a shot, or a poster's picture.
+func idea(title, format, offering, angle, extra string) ideaRaw {
+	out := ideaRaw{TodayPrompt: TodayPrompt{Title: title, Format: format, Offering: offering, Angle: angle, Audience: "parents of young children", WhyToday: "Schools are closed."}}
+	if strings.Contains(format, "poster") {
+		out.MediaPlan = MediaPlan{Shape: "vertical", Picture: "a mother and two children at a kitchen table in morning light " + extra,
+			Headline: "A calmer holiday morning", Line: "Made for busy homes", CTA: "Message us on WhatsApp"}
+		return out
+	}
+	out.MediaPlan = MediaPlan{Seconds: 30, Shape: "vertical", Opening: "A mother of two at her kitchen table in the morning", Hook: "Bored children again today?",
+		Shots: textList{"her hand picks it up from the table " + extra, "the children laugh in the sitting room"}, OnScreen: "Ready today", CTA: "Message us on WhatsApp"}
+	return out
 }
 
-func ideasJSON(list ...TodayPrompt) string {
+func ideasJSON(list ...ideaRaw) string {
 	b, _ := json.Marshal(map[string]any{"ideas": list})
 	return string(b)
 }
 
-var longPrompt = "Make a 20 second vertical video ad for Tech Explorers for parents whose children are at home for the school holiday, open on a child bored at home, show them building a game, and end with Book a seat on WhatsApp."
-
 func TestCleanTodayIdeas(t *testing.T) {
 	allowed := []string{"Tech Explorers: Digital Creativity & Coding (Ages 6-10)", "POS System"}
+	loose := idea("Too loose", "video", "POS System", "short", "")
+	loose.MediaPlan = MediaPlan{Opening: "A shop", CTA: "Buy"}
 	raw := "Sure: " + ideasJSON(
-		idea("Holiday coding", "Video ad", "tech explorers", "bored at home", longPrompt+" — today."),
-		idea("", "image poster", "POS System", "festive rush", strings.Replace(longPrompt, "Tech Explorers", "POS System", 1)),
-		idea("Unknown", "video", "Aloe gel", "x", longPrompt),
-		idea("Too short", "video", "POS System", "short", "Make a video."),
-		idea("Same again", "video", "Tech Explorers: Digital Creativity & Coding (Ages 6-10)", "bored at home", longPrompt+" again"),
-		idea("Blocked", "video", "POS System", "claims", longPrompt+" guaranteed"),
+		idea("Holiday coding", "Video ad", "tech explorers", "bored at home", "— today."),
+		idea("", "image poster", "POS System", "festive rush", ""),
+		idea("Unknown", "video", "Aloe gel", "x", ""),
+		loose,
+		idea("Same again", "video", "Tech Explorers: Digital Creativity & Coding (Ages 6-10)", "bored at home", "again"),
+		idea("Blocked", "video", "POS System", "claims", "guaranteed"),
 	)
 	out := cleanTodayIdeas(raw, allowed, 5, false, func(s string) bool { return !strings.Contains(s, "guaranteed") })
 	if len(out) != 2 {
@@ -74,11 +93,59 @@ func TestCleanTodayIdeas(t *testing.T) {
 	if out[1].Format != "poster" || out[1].Title != "Poster: POS System" {
 		t.Errorf("second idea = %+v", out[1])
 	}
-	if got := cleanTodayIdeas(ideasJSON(idea("t", "video", "POS System", "a", longPrompt+" "+sharedBusiness)), allowed, 3, false, nil); len(got) != 0 {
+	if got := cleanTodayIdeas(ideasJSON(idea("t", "video", "POS System", "a", sharedBusiness)), allowed, 3, false, nil); len(got) != 0 {
 		t.Errorf("a placeholder reached a business's own idea: %+v", got)
 	}
-	if got := cleanTodayIdeas(ideasJSON(idea("t", "video", "POS System", "a", strings.Repeat("word ", 200))), allowed, 3, false, nil); len([]rune(got[0].Prompt)) > MaxTodayPromptChars {
-		t.Errorf("prompt not clipped: %d", len([]rune(got[0].Prompt)))
+	// A request that cannot fit the Studio's box is left out, never cut mid-line.
+	if got := cleanTodayIdeas(ideasJSON(idea("t", "video", "POS System", "a", strings.Repeat("word ", 200))), allowed, 3, false, nil); len(got) != 0 {
+		t.Errorf("an idea too long for the box was kept: %d", len([]rune(got[0].Prompt)))
+	}
+	// One unreadable idea costs only itself.
+	if got := cleanTodayIdeas(`{"ideas":["nonsense",`+strings.TrimPrefix(ideasJSON(idea("ok", "video", "POS System", "a", "")), `{"ideas":[`), allowed, 3, false, nil); len(got) != 1 {
+		t.Errorf("kept %d ideas beside an unreadable one, want 1", len(got))
+	}
+}
+
+// The day's Forever set on 2026-12-27 sold the vitamin Forever Kids as a course: no business is
+// given a class, course or workshop it does not sell, and one that sells them keeps its ideas.
+func TestTodayPromptsNeverTurnAProductIntoACourse(t *testing.T) {
+	bad := idea("Forever Kids Course Promo Video", "video", "Forever Kids", "course", "")
+	workshop := idea("Forever Kids moments", "video", "Forever Kids", "workshop", "during the Forever Kids workshops")
+	slot := idea("Forever Kids today", "video", "Forever Kids", "slot", "")
+	slot.CTA = "Book a class for your child on WhatsApp"
+	good := idea("Forever Kids at breakfast", "video", "Forever Kids", "breakfast", "")
+	var sys, user string
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(s, u string) string {
+		sys, user = s, u
+		return ideasJSON(bad, workshop, slot, good)
+	}, nil)
+	res, err := r.TodayPrompts(context.Background(), TodayRequest{Shared: true, BusinessType: "flp", Date: "2026-12-28", Count: 4,
+		Offerings: []TodayOffering{{Name: "Forever Kids", Description: "Chewable phytonutrient-rich multivitamins designed for growing children."}}})
+	if err != nil || len(res.Prompts) != 1 || res.Prompts[0].Title != "Forever Kids at breakfast" {
+		t.Fatalf("kept %+v, %v; want only the breakfast idea", res, err)
+	}
+	if !strings.Contains(res.Prompts[0].Prompt, "for Forever Kids from "+sharedBusiness) {
+		t.Errorf("the distributor's mark is missing: %s", res.Prompts[0].Prompt)
+	}
+	if !strings.Contains(user, "Chewable phytonutrient-rich") || !strings.Contains(sys, "never turn a product into a course") {
+		t.Error("the writer was not told what the product is")
+	}
+	for _, word := range []string{"holiday classes", "courses for children"} {
+		if strings.Contains(sys, word) || strings.Contains(user, word) {
+			t.Errorf("the writer still reads another trade's example: %q", word)
+		}
+	}
+
+	r, _ = newRuntime(promptopt.TaskSpec{}, func(_, u string) string {
+		user = u
+		course := idea("Coding course for the holiday", "video", "Tech Explorers", "a", "")
+		course.CTA = "Book a class on WhatsApp"
+		return ideasJSON(course)
+	}, nil)
+	res, err = r.TodayPrompts(context.Background(), TodayRequest{TenantID: uuid.New(), Date: "2026-12-28", Count: 1,
+		Offerings: []TodayOffering{{Name: "Tech Explorers", Description: "A holiday coding course for children aged 6 to 10."}}})
+	if err != nil || len(res.Prompts) != 1 || !strings.Contains(user, "holiday classes, courses and camps") {
+		t.Fatalf("a business that sells courses lost its idea or its season note: %+v, %v", res, err)
 	}
 }
 
@@ -92,8 +159,8 @@ func TestTodayPromptsOneCallWithSeasonAndOfferings(t *testing.T) {
 			t.Errorf("system prompt misses the team framing:\n%s", sys)
 		}
 		return ideasJSON(
-			idea("Lotion gift", "video", "Shea Butter Body Lotion", "gift idea", strings.Replace(longPrompt, "Tech Explorers", "Shea Butter Body Lotion", 1)),
-			idea("Lotion poster", "poster", "Shea Butter Body Lotion", "proof", strings.Replace(longPrompt, "Tech Explorers", "Shea Butter Body Lotion poster", 1)),
+			idea("Lotion gift", "video", "Shea Butter Body Lotion", "gift idea", ""),
+			idea("Lotion poster", "poster", "Shea Butter Body Lotion", "proof", ""),
 		)
 	}, nil)
 	res, err := r.TodayPrompts(context.Background(), TodayRequest{TenantID: uuid.New(), Date: "2026-12-04", Count: 3,
@@ -117,8 +184,8 @@ func TestTodayPromptsNameOnlyTheBusinessesOwnTown(t *testing.T) {
 			t.Errorf("the town rule or PLACE is missing")
 		}
 		return ideasJSON(
-			idea("Nairobi", "video", "Shea Butter Body Lotion", "wrong town", strings.Replace(longPrompt, "for parents", "for parents in Nairobi", 1)),
-			idea("Kisumu", "poster", "Shea Butter Body Lotion", "own town", strings.Replace(longPrompt, "for parents", "for parents in Kisumu", 1)),
+			idea("Nairobi", "video", "Shea Butter Body Lotion", "wrong town", "in Nairobi"),
+			idea("Kisumu", "poster", "Shea Butter Body Lotion", "own town", "in Kisumu"),
 		)
 	}, nil)
 	res, err := r.TodayPrompts(context.Background(), TodayRequest{TenantID: uuid.New(), Date: "2026-12-04", Count: 3, Place: "Kisumu",
