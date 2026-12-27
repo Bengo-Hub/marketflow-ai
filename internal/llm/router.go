@@ -46,6 +46,8 @@ const (
 	// retrying it within a minute cannot succeed.
 	authCooldown = 10 * time.Minute
 	policyTTL    = 5 * time.Minute
+	// policyRetry is the wait after a policy read that failed (marketflow-api starting or down).
+	policyRetry = 15 * time.Second
 )
 
 // firstTokenTimeout is how long a stream may stay silent after connecting
@@ -137,7 +139,8 @@ func NewRouter(cfg Config) *Router {
 }
 
 // Policy returns the current policy, reloading the stored one at most every five
-// minutes. A load or parse failure keeps the last good policy.
+// minutes. A load or parse failure keeps the last good policy, and a failed load is tried again
+// after policyRetry.
 func (r *Router) Policy(ctx context.Context) Policy {
 	r.mu.Lock()
 	fresh := r.policySrc == nil || r.nowFn().Sub(r.loadedAt) < policyTTL
@@ -147,8 +150,9 @@ func (r *Router) Policy(ctx context.Context) Policy {
 		return current
 	}
 	raw, err := r.policySrc(ctx)
-	next := current
+	next, wait := current, policyTTL
 	if err != nil {
+		wait = policyRetry
 		r.logger.Debug("routing policy load failed, keeping current", zap.Error(err))
 	} else if p, perr := ParsePolicy(raw, r.base); perr != nil {
 		r.logger.Warn("stored routing policy is invalid, keeping current", zap.Error(perr))
@@ -157,7 +161,7 @@ func (r *Router) Policy(ctx context.Context) Policy {
 	}
 	r.mu.Lock()
 	r.policy = next
-	r.loadedAt = r.nowFn()
+	r.loadedAt = r.nowFn().Add(wait - policyTTL)
 	r.mu.Unlock()
 	return next
 }

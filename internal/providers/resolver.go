@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -86,7 +87,9 @@ func (r *Resolver) upgradeRetired(s *AISettings) *AISettings {
 	return s
 }
 
-// ResolveGroqSettings gets the platform-level Groq AI config, with caching and env fallback.
+// ResolveGroqSettings gets the platform-level Groq AI config, with caching and env fallback. The
+// settings are always returned; ErrUnread with them means they are only the env ones, because the
+// platform row could not be read.
 func (r *Resolver) ResolveGroqSettings(ctx context.Context) (*AISettings, error) {
 	s, err := r.resolveGroqSettings(ctx)
 	if s != nil {
@@ -126,7 +129,16 @@ func (r *Resolver) resolveGroqSettings(ctx context.Context) (*AISettings, error)
 		RouterModel:   r.envConfig.GroqRouterModel,
 		MainModel:     r.envConfig.GroqMainModel,
 		FallbackModel: r.envConfig.GroqFallback,
-	}, nil
+	}, unread(err)
+}
+
+// unread keeps only the error that matters to a caller holding an env fallback: the platform row
+// could not be read. A provider with no saved row is an ordinary answer.
+func unread(err error) error {
+	if errors.Is(err, ErrUnread) {
+		return err
+	}
+	return nil
 }
 
 // SearchSettings holds the platform-level Tavily config. Values are resolved DB-first then
@@ -139,16 +151,18 @@ type SearchSettings struct {
 }
 
 // ResolveTavilySettings returns the Tavily web-search config with DB-first,
-// env fallback, 5-min Redis cache.
-func (r *Resolver) ResolveTavilySettings(ctx context.Context) *SearchSettings {
+// env fallback, 5-min Redis cache. The settings are always returned; ErrUnread with them means
+// they are only the env ones.
+func (r *Resolver) ResolveTavilySettings(ctx context.Context) (*SearchSettings, error) {
 	cacheKey := r.namespace + ":provider:platform:ai_search:tavily"
 	if cached, err := r.redis.Get(ctx, cacheKey).Result(); err == nil && cached != "" {
 		var s SearchSettings
 		if json.Unmarshal([]byte(cached), &s) == nil {
-			return &s
+			return &s, nil
 		}
 	}
-	if settings, err := r.fetchRawSettings(ctx, "ai_search", "tavily"); err == nil && settings["api_key"] != "" {
+	settings, err := r.fetchRawSettings(ctx, "ai_search", "tavily")
+	if err == nil && settings["api_key"] != "" {
 		s := &SearchSettings{
 			Provider: "tavily",
 			APIKey:   settings["api_key"],
@@ -157,14 +171,14 @@ func (r *Resolver) ResolveTavilySettings(ctx context.Context) *SearchSettings {
 		}
 		data, _ := json.Marshal(s)
 		_ = r.redis.Set(ctx, cacheKey, string(data), 5*time.Minute).Err()
-		return s
+		return s, nil
 	}
 	return &SearchSettings{
 		Provider: "tavily",
 		APIKey:   r.envConfig.TavilyAPIKey,
 		BaseURL:  r.envConfig.TavilyBaseURL,
 		DailyCap: r.envConfig.TavilyDailyCap,
-	}
+	}, unread(err)
 }
 
 // VertexSearchSettings is Google Vertex AI Search (Discovery Engine), the replacement for the
@@ -187,10 +201,11 @@ func (s VertexSearchSettings) Configured() bool {
 }
 
 // ResolveVertexSearchSettings reads ai_search/vertex_search (cached five minutes by ResolveRaw).
-func (r *Resolver) ResolveVertexSearchSettings(ctx context.Context) VertexSearchSettings {
+// The error is ErrUnread, or nil.
+func (r *Resolver) ResolveVertexSearchSettings(ctx context.Context) (VertexSearchSettings, error) {
 	m, err := r.ResolveRaw(ctx, "ai_search", "vertex_search")
 	if err != nil {
-		return VertexSearchSettings{}
+		return VertexSearchSettings{}, unread(err)
 	}
 	return VertexSearchSettings{
 		ProjectID:          strings.TrimSpace(m["project_id"]),
@@ -200,25 +215,26 @@ func (r *Resolver) ResolveVertexSearchSettings(ctx context.Context) VertexSearch
 		ServiceAccountJSON: strings.TrimSpace(m["service_account_json"]),
 		APIKey:             strings.TrimSpace(m["api_key"]),
 		DailyCap:           parseIntOr(m["daily_cap"], 100),
-	}
+	}, nil
 }
 
 // ProviderDefault returns the platform's default provider for a provider group (Platform >
-// Providers, "Set as default"; provider_defaults/platform, one key per group), or fallback.
-func (r *Resolver) ProviderDefault(ctx context.Context, group, fallback string) string {
+// Providers, "Set as default"; provider_defaults/platform, one key per group), or fallback. The
+// error is ErrUnread, or nil.
+func (r *Resolver) ProviderDefault(ctx context.Context, group, fallback string) (string, error) {
 	m, err := r.ResolveRaw(ctx, "provider_defaults", "platform")
 	if err != nil {
-		return fallback
+		return fallback, unread(err)
 	}
-	return firstNonEmpty(strings.TrimSpace(m[group]), fallback)
+	return firstNonEmpty(strings.TrimSpace(m[group]), fallback), nil
 }
 
-// fetchRawSettings returns the decrypted settings map for an arbitrary
-// platform provider. Same wire-format as fetchFromAPI but without the
-// AI-specific key mapping.
+// fetchRawSettings calls marketflow-api's /admin/providers/resolve endpoint with the platform
+// X-API-Key and returns the provider's decrypted settings. ErrUnread means there was no usable
+// answer; a 404 is an answer.
 func (r *Resolver) fetchRawSettings(ctx context.Context, providerType, providerName string) (map[string]string, error) {
 	if r.apiKey == "" {
-		return nil, fmt.Errorf("no platform api key — skipping DB resolve")
+		return nil, errors.New("no platform api key: provider settings are not looked up")
 	}
 	url := fmt.Sprintf("%s/api/v1/admin/providers/resolve?type=%s&name=%s",
 		r.apiBaseURL, providerType, providerName)
@@ -229,18 +245,22 @@ func (r *Resolver) fetchRawSettings(ctx context.Context, providerType, providerN
 	req.Header.Set("X-API-Key", r.apiKey)
 	resp, err := r.httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrUnread, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
+		err := fmt.Errorf("API returned %d: %s", resp.StatusCode, body)
+		if resp.StatusCode != http.StatusNotFound {
+			err = fmt.Errorf("%w: %w", ErrUnread, err)
+		}
+		return nil, err
 	}
 	var result struct {
 		Settings map[string]string `json:"settings"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrUnread, err)
 	}
 	return result.Settings, nil
 }
@@ -253,83 +273,42 @@ func parseIntOr(s string, fallback int) int {
 	return fallback
 }
 
-// ResolveGroqClient creates a Groq AI client from platform config.
-func (r *Resolver) ResolveGroqClient(ctx context.Context) (*ai.Client, string, string, error) {
-	settings, err := r.ResolveGroqSettings(ctx)
-	if err != nil {
-		return nil, "", "", err
-	}
-	if settings.APIKey == "" {
-		return nil, "", "", fmt.Errorf("no Groq API key configured at platform level")
-	}
-
-	client := ai.NewClient(settings.BaseURL, settings.APIKey, r.logger)
-	mainModel := settings.MainModel
-	if mainModel == "" {
-		mainModel = r.envConfig.GroqMainModel
-	}
-	fallbackModel := settings.FallbackModel
-	if fallbackModel == "" {
-		fallbackModel = r.envConfig.GroqFallback
-	}
-
-	return client, mainModel, fallbackModel, nil
-}
-
-// fetchFromAPI calls marketflow-api's /admin/providers/resolve endpoint
-// with the platform X-API-Key; the response contains decrypted values.
+// fetchFromAPI is fetchRawSettings with the AI provider's keys mapped.
 func (r *Resolver) fetchFromAPI(ctx context.Context, providerType, providerName string) (*AISettings, error) {
-	if r.apiKey == "" {
-		return nil, fmt.Errorf("no platform api key — skipping DB resolve")
-	}
-	url := fmt.Sprintf("%s/api/v1/admin/providers/resolve?type=%s&name=%s",
-		r.apiBaseURL, providerType, providerName)
-
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	raw, err := r.fetchRawSettings(ctx, providerType, providerName)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-API-Key", r.apiKey)
-
-	resp, err := r.httpClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("API returned %d: %s", resp.StatusCode, string(body))
-	}
-	var result struct {
-		Settings map[string]string `json:"settings"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, err
-	}
-	settings := &AISettings{
-		BaseURL:       result.Settings["base_url"],
-		APIKey:        result.Settings["api_key"],
-		RouterModel:   result.Settings["router_model"],
-		MainModel:     firstNonEmpty(result.Settings["responder_model"], result.Settings["main_model"]),
-		FallbackModel: result.Settings["fallback_model"],
-		Temperature:   result.Settings["temperature"],
-		MaxTokens:     result.Settings["max_tokens"],
-	}
-	return settings, nil
+	return &AISettings{
+		BaseURL:       raw["base_url"],
+		APIKey:        raw["api_key"],
+		RouterModel:   raw["router_model"],
+		MainModel:     firstNonEmpty(raw["responder_model"], raw["main_model"]),
+		FallbackModel: raw["fallback_model"],
+		Temperature:   raw["temperature"],
+		MaxTokens:     raw["max_tokens"],
+	}, nil
 }
+
+// errNoKey is a provider without a saved key, the ordinary state of an optional one.
+var errNoKey = errors.New("no api key saved")
 
 // ResolveOpenAIClient resolves OpenAI config DB-first, no env fallback (optional provider).
 func (r *Resolver) ResolveOpenAIClient(ctx context.Context) (*ai.Client, string, error) {
 	settings, err := r.fetchFromAPI(ctx, "ai_llm", "openai")
-	if err != nil || settings.APIKey == "" {
-		return nil, "", fmt.Errorf("OpenAI not configured in DB: %w", err)
+	if err == nil && settings.APIKey == "" {
+		err = errNoKey
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("OpenAI not configured: %w", err)
 	}
 	baseURL := firstNonEmpty(settings.BaseURL, "https://api.openai.com/v1")
 	model := firstNonEmpty(settings.MainModel, "gpt-6-luna")
 	return ai.NewClient(baseURL, settings.APIKey, r.logger), model, nil
 }
 
-// ResolveAnthropicClientFromDB resolves Anthropic/Claude config DB-first, env fallback.
+// ResolveAnthropicClientFromDB resolves Anthropic/Claude config DB-first, env fallback. A client
+// that comes with ErrUnread is the env one, because the platform row could not be read.
 func (r *Resolver) ResolveAnthropicClientFromDB(ctx context.Context) (*ai.AnthropicClient, string, error) {
 	settings, err := r.fetchFromAPI(ctx, "ai_llm", "anthropic")
 	if err == nil && settings.APIKey != "" {
@@ -338,9 +317,12 @@ func (r *Resolver) ResolveAnthropicClientFromDB(ctx context.Context) (*ai.Anthro
 		return ai.NewAnthropicClient(baseURL, settings.APIKey, r.envConfig.ClaudeVersion, r.logger), model, nil
 	}
 	if r.envConfig.ClaudeAPIKey != "" {
-		return ai.NewAnthropicClient(r.envConfig.ClaudeBaseURL, r.envConfig.ClaudeAPIKey, r.envConfig.ClaudeVersion, r.logger), r.envConfig.ClaudeModel, nil
+		return ai.NewAnthropicClient(r.envConfig.ClaudeBaseURL, r.envConfig.ClaudeAPIKey, r.envConfig.ClaudeVersion, r.logger), r.envConfig.ClaudeModel, unread(err)
 	}
-	return nil, "", fmt.Errorf("Anthropic not configured in DB or env")
+	if err == nil {
+		err = errNoKey
+	}
+	return nil, "", fmt.Errorf("Anthropic not configured in DB or env: %w", err)
 }
 
 func firstNonEmpty(values ...string) string {

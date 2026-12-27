@@ -73,7 +73,8 @@ func typeSafeSource(resolver *providers.Resolver) decide.PrimarySource {
 
 // registrySource serves the output registry (platform ProviderSetting
 // ai_registry/outputs, key "registry", merged over the code defaults), reloaded
-// at most every five minutes. A bad stored value keeps the last good registry.
+// at most every five minutes. A failed read keeps the registry in use and is tried again within
+// seconds; a stored value that does not parse falls back to the defaults.
 type registrySource struct {
 	resolver *providers.Resolver
 	logger   *zap.Logger
@@ -106,21 +107,25 @@ func newRegistrySource(resolver *providers.Resolver, fx *fxrate.Source, logger *
 // Get returns the current registry.
 func (s *registrySource) Get(ctx context.Context) registry.Registry {
 	s.mu.Lock()
-	if time.Since(s.loadedAt) < 5*time.Minute {
+	if time.Since(s.loadedAt) < providers.RefreshEvery {
 		r := s.current
 		s.mu.Unlock()
 		return r
 	}
 	s.loadedAt = time.Now() // one reload at a time; others use the current value
+	last := s.current
 	s.mu.Unlock()
 
-	next := registry.Defaults()
-	if settings, err := s.resolver.ResolveRaw(ctx, "ai_registry", "outputs"); err == nil {
-		if merged, merr := registry.Merge(next, settings["registry"]); merr == nil {
-			next = merged
-		} else {
-			s.logger.Warn("stored output registry is invalid, keeping defaults", zap.Error(merr))
-		}
+	next, wait := registry.Defaults(), providers.RefreshEvery
+	settings, err := s.resolver.ResolveRaw(ctx, "ai_registry", "outputs")
+	if err != nil {
+		// The prices in use stay: the code defaults are not what the platform saved.
+		next, wait = last, providers.RetryFirst
+		s.logger.Warn("stored output registry not read, keeping the one in use", zap.Error(err))
+	} else if merged, merr := registry.Merge(next, settings["registry"]); merr == nil {
+		next = merged
+	} else {
+		s.logger.Warn("stored output registry is invalid, keeping defaults", zap.Error(merr))
 	}
 	// The exchange rate always comes from treasury when it has one (centralised forex).
 	if rate, ok := s.fx.KESPerUSD(ctx); ok {
@@ -131,11 +136,13 @@ func (s *registrySource) Get(ctx context.Context) registry.Registry {
 		if b, err := s.bundles(ctx); err == nil {
 			next.Bundles = b
 		} else {
+			wait = providers.RetryFirst
 			s.logger.Warn("credit bundles not read from subscriptions; using the registry's list", zap.Error(err))
 		}
 	}
 	s.mu.Lock()
 	s.current = next
+	s.loadedAt = time.Now().Add(wait - providers.RefreshEvery)
 	s.mu.Unlock()
 	return next
 }

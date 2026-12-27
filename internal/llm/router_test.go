@@ -199,9 +199,10 @@ func TestBoundClientIgnoresModel(t *testing.T) {
 func TestPolicyReloadAndInvalidKept(t *testing.T) {
 	raw := `{"classes":{"standard":[{"provider":"anthropic","model":"m1","input_usd_per_m":1,"output_usd_per_m":1}]},"decide":{"thresholds":{"route":0.9}}}`
 	now := time.Unix(1_700_000_000, 0)
+	var srcErr error
 	r := NewRouter(Config{
 		Providers: fakeSource{},
-		Policy:    func(context.Context) (string, error) { return raw, nil },
+		Policy:    func(context.Context) (string, error) { return raw, srcErr },
 		Defaults:  DefaultPolicy(Defaults{}),
 	})
 	r.nowFn = func() time.Time { return now }
@@ -220,6 +221,18 @@ func TestPolicyReloadAndInvalidKept(t *testing.T) {
 	now = now.Add(policyTTL + time.Second)
 	if p2 := r.Policy(context.Background()); p2.Classes[Standard][0].Model != "m1" {
 		t.Fatalf("invalid policy replaced the good one")
+	}
+	// A failed read keeps it too, and is tried again within seconds instead of a whole policyTTL.
+	raw = `{"classes":{"standard":[{"provider":"anthropic","model":"m2"}]}}`
+	srcErr = errors.New("marketflow-api is starting")
+	now = now.Add(policyTTL + time.Second)
+	if p3 := r.Policy(context.Background()); p3.Classes[Standard][0].Model != "m1" {
+		t.Fatalf("a failed read replaced the good policy")
+	}
+	srcErr = nil
+	now = now.Add(policyRetry + time.Second)
+	if p4 := r.Policy(context.Background()); p4.Classes[Standard][0].Model != "m2" {
+		t.Fatalf("a failed read was not tried again soon: %+v", p4.Classes[Standard])
 	}
 }
 

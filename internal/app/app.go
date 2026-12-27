@@ -157,49 +157,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 			agenttools.NewGetFAQ(db, logger),
 			agenttools.NewGetComplianceRules(),
 		}
-		// Build web_search: credentials DB-first (ProviderSetting rows written from
-		// /platform/providers), env fallback. The web_search group's default (Platform >
-		// Providers, "Set as default") picks Tavily or Google Vertex AI Search; Tavily is
-		// the default and always the fallback, so tenants keep a working search when
-		// Vertex is not configured. Google's Custom Search JSON API is gone (it shuts down
-		// on 2027-01-01).
-		resolveCtx, resolveCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		tavilyCfg := resolver.ResolveTavilySettings(resolveCtx)
-		vertexCfg := resolver.ResolveVertexSearchSettings(resolveCtx)
-		searchDefault := resolver.ProviderDefault(resolveCtx, "web_search", cfg.AI.WebSearchProvider)
-		resolveCancel()
-
-		var tavily *agenttools.TavilySearcher
-		if tavilyCfg.APIKey != "" {
-			tavily = agenttools.NewTavilySearcher(agenttools.TavilyConfig{
-				APIKey:    tavilyCfg.APIKey,
-				BaseURL:   tavilyCfg.BaseURL,
-				DailyCap:  tavilyCfg.DailyCap,
-				Redis:     redisClient,
-				Namespace: cfg.Redis.Namespace,
-				Logger:    logger,
-			})
-			competitorWeb = tavily
-		}
-		switch {
-		case (searchDefault == "vertex_search" || tavily == nil) && vertexCfg.Configured():
-			var fallback agenttools.Searcher
-			if tavily != nil {
-				fallback = tavily
-			}
-			tools = append(tools, agenttools.NewVertexSearcher(agenttools.VertexConfig{
-				ProjectID: vertexCfg.ProjectID, Location: vertexCfg.Location, EngineID: vertexCfg.EngineID,
-				ServingConfig: vertexCfg.ServingConfig, ServiceAccountJSON: vertexCfg.ServiceAccountJSON,
-				APIKey: vertexCfg.APIKey, DailyCap: vertexCfg.DailyCap,
-				Redis: redisClient, Namespace: cfg.Redis.Namespace, Logger: logger, Fallback: fallback,
-			}))
-			logger.Info("web_search: Google Vertex AI Search", zap.Bool("has_tavily_fallback", tavily != nil))
-		case tavily != nil:
-			tools = append(tools, tavily)
-			logger.Info("web_search: Tavily", zap.Int("daily_cap", tavilyCfg.DailyCap))
-		default:
-			logger.Warn("neither Tavily nor Vertex AI Search configured; web_search tool disabled, configure at /platform/providers")
-		}
+		// web_search: the provider is read from /platform/providers while the service runs, so
+		// settings that were not readable at startup do not leave it off.
+		search := newWebSearch(resolver, cfg, redisClient, logger)
+		tools = append(tools, search.Tool())
+		competitorWeb = search.Website()
 		// query_service_data: queries live data from any registered Codevertex
 		// microservice (ordering, inventory, treasury, codevertex-website, etc.)
 		// using the shared INTERNAL_SERVICE_KEY.

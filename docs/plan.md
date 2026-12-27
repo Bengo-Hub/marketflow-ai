@@ -21,12 +21,12 @@ MarketFlow AI is the intelligence layer powering the Codevertex platform. It ser
 | Intent router (11 intents) | ✅ Live |
 | Agentic tool loop (14 tools) | ✅ Live |
 | FLP/ForeverLiving compliance filter | ✅ Live |
-| Provider resolver (3-tier) | ✅ Live |
+| Provider resolver (3-tier); a failed settings read keeps the providers in use and is tried again after 15 s (`providers.Live`), so nothing may read platform settings once at startup | ✅ Live |
 | Anthropic native Messages API client | ✅ Implemented |
 | Session management (Redis) | ✅ Live |
 | KB search + category tools | ✅ Live |
 | Book meeting tool | ✅ Live |
-| Web search (Google + Tavily fallback) | ✅ Live |
+| Web search (Google Vertex AI Search or Tavily, picked on Platform > Providers and read while the service runs) | ✅ Live |
 | Vera widget (chat.js v3.1 — Codevertex branded) | ✅ Done |
 | Platform-wide KB seed JSON (32 entries) | ✅ Done |
 | KB seed script (marketflow-ui/scripts/seed-kb.ts) | ✅ Done |
