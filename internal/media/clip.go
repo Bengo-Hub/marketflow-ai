@@ -93,6 +93,10 @@ type ClipRequest struct {
 	Audience string
 	// People is the brand market's people (Who).
 	People string
+	// Finished: SceneURL is a finished poster with its own words in the picture (an upload), not a
+	// clean scene. Nothing is drawn on top; Keep (its words, logo and products) stays as printed.
+	Finished bool
+	Keep     []KeepBox
 }
 
 // VideoStore keeps finished clips (httpware/objectstore's video-drafts type).
@@ -114,6 +118,26 @@ type Clips struct {
 	threads int
 	// estimate quotes Higgsfield routes (cached, short timeout).
 	estimate *Estimator
+	// reader finds a finished poster's print (finished.go); nil when no vision model is wired.
+	reader VisionCall
+}
+
+// WithReader sets the vision call that reads a finished poster.
+func (c *Clips) WithReader(call VisionCall) *Clips {
+	c.reader = call
+	return c
+}
+
+// Read is ReadPoster for the poster at link, on this pipeline's reader.
+func (c *Clips) Read(ctx context.Context, link string, brief PosterBrief) (*PosterRead, error) {
+	if c == nil || c.reader == nil || c.posts == nil {
+		return nil, ErrPosterUnread
+	}
+	img, err := c.posts.download(ctx, link)
+	if err != nil {
+		return nil, err
+	}
+	return ReadPoster(ctx, c.reader, img, brief)
 }
 
 // NewClips builds the clip pipeline; ffmpeg is looked up on PATH once.
@@ -152,6 +176,9 @@ func (c *Clips) Make(ctx context.Context, req ClipRequest) (*MediaResult, error)
 	}
 	if req.Tier == "" {
 		req.Tier = TierStandard
+	}
+	if req.Finished {
+		return c.makeFinished(ctx, req, size)
 	}
 	// The overlay is drawn before any provider is paid, so a layout failure costs nothing.
 	if req.LogoURL != "" && req.Overlay.Logo == nil && c.posts != nil {
@@ -272,7 +299,11 @@ func (c *Clips) animate(ctx context.Context, rt Route, req ClipRequest) (string,
 // OpenAPI (Hailuo 2.3, Kling turbo), its CLI schemas and /estimate validation; fal shapes
 // from its published schemas.
 func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
-	prompt := fitClipPrompt(clipPrompt(withBrandCues(req.Prompt, req.Palette, Who{req.Audience, req.People})), clipPromptLimits[rt.Key])
+	prompt, negative := clipPrompt(withBrandCues(req.Prompt, req.Palette, Who{req.Audience, req.People})), clipNegativePrompt
+	if req.Finished {
+		prompt, negative = finishedPrompt(req.Prompt), finishedNegativePrompt
+	}
+	prompt = fitClipPrompt(prompt, clipPromptLimits[rt.Key])
 	switch rt.Key {
 	case "fal/hailuo-2.3-fast":
 		d := "6"
@@ -305,7 +336,7 @@ func clipInput(rt Route, req ClipRequest) (string, map[string]any, error) {
 		return "xai/grok-imagine-video/image-to-video", map[string]any{"image_url": req.SceneURL, "prompt": prompt, "duration": req.Seconds, "resolution": "720p"}, nil
 	case "fal/kling-v3-pro":
 		return "fal-ai/kling-video/v3/pro/image-to-video", map[string]any{"start_image_url": req.SceneURL, "prompt": prompt, "duration": strconv.Itoa(req.Seconds),
-			"generate_audio": false, "negative_prompt": clipNegativePrompt}, nil
+			"generate_audio": false, "negative_prompt": negative}, nil
 	}
 	return "", nil, fmt.Errorf("media: no builder for route %s", rt.Key)
 }
@@ -591,6 +622,11 @@ func (c *Clips) overlay(ctx context.Context, raw, layer, out string, w, h, secon
 		"-i", raw, "-i", layer, "-filter_complex", filter, "-map", "[v]", "-an", "-t", strconv.Itoa(seconds)}
 	// The source clip's own frame rate is kept; the keyframe distance assumes the ad's 30 fps.
 	args = append(append(args, enc.VideoArgs(w, h, adFPS, c.threads)...), "-movflags", "+faststart", out)
+	return c.runFFmpeg(ctx, args)
+}
+
+// runFFmpeg runs ffmpeg once; its message is part of the error.
+func (c *Clips) runFFmpeg(ctx context.Context, args []string) error {
 	cmd := exec.CommandContext(ctx, c.ffmpeg, args...)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, truncate(string(b), 300))

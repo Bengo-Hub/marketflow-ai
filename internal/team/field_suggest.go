@@ -91,6 +91,13 @@ var FieldSpecs = map[string]FieldSpec{
 		"or the real offer (for example Book a free trial, Message us, Enrol now) only when the facts or FORM cta support it. " +
 		"Plain words, no emoji, no hashtags, no exclamation marks, no ALL CAPS, no quotes. Never a price, discount, free offer, deadline, " +
 		"number of places or result the facts do not give, never a claim about health or income, never another business's name", MaxChars: 40},
+	// The interests a Meta ad's audience starts from (owner, 2026-12-28: audience signals on every
+	// platform). marketflow-api keeps only the ones Meta's own interest search knows.
+	"meta_interests": {Label: "Meta ad interests", Ask: "interests that the likely buyers of the offering in the form " +
+		"(FORM offer, FORM ad_words, FORM audience) have, named the way Facebook's ad targeting names them: one to three plain English words " +
+		"each, such as Skin care, Small business, Parenting or Physical fitness; the closest to the offering first, then two or three wider ones. " +
+		"Never a disease, a health condition, a diet for an illness, religion, politics, ethnicity, sexuality or money trouble, " +
+		"never the business's own name and never another business's name", MaxChars: 60, MaxItems: 8},
 	"post_hashtags": {Label: "Hashtags", Ask: "hashtags for a social post about the offer in the form: each starts with #, has no spaces, mixes " +
 		"one or two about the product or service, one about the place (town or country) and one about the buyer's interest; plain words people " +
 		"search, never a competitor's name or a trademark that is not the business's own, never a health or income claim", MaxChars: 40, MaxItems: 8},

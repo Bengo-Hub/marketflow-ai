@@ -282,6 +282,26 @@ func documentVision(resolver *providers.Resolver, router *llm.Router) func(ctx c
 	}
 }
 
+// posterReader reads a finished poster before it is made to move (media/finished.go): the review's
+// vision models, Gemini first because it is trained to answer with the place of things in a picture.
+func posterReader(router *llm.Router) media.VisionCall {
+	if router == nil {
+		return nil
+	}
+	return func(ctx context.Context, system, user string, images []string) (string, string, float64, error) {
+		targets := reviewTargets("")
+		sort.SliceStable(targets, func(i, j int) bool { return targets[i].Provider == "gemini" && targets[j].Provider != "gemini" })
+		resp, c, err := router.CompleteOn(ctx, llm.Premium, targets, ai.ChatRequest{
+			Messages:    []ai.Message{{Role: "system", Content: system}, {Role: "user", Content: user, Images: images}},
+			Temperature: 0.2, MaxTokens: 1500, ResponseFormat: ai.JSONObject,
+		})
+		if err != nil {
+			return "", "", 0, err
+		}
+		return resp.Choices[0].Message.Content, c.Provider + "/" + c.Model, c.CostUSD, nil
+	}
+}
+
 // reviewTargetSeconds caps one model's turn in a review call.
 const reviewTargetSeconds = 20
 

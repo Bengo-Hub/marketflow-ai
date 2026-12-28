@@ -559,7 +559,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		if terr != nil {
 			logger.Warn("ffmpeg threads setting invalid; ffmpeg chooses", zap.Error(terr))
 		}
-		clips := media.NewClips(mediaKeySource(resolver), store, posters, logger).WithThreads(ffThreads)
+		clips := media.NewClips(mediaKeySource(resolver), store, posters, logger).WithThreads(ffThreads).WithReader(posterReader(modelRouter))
 		if !clips.Ready() {
 			logger.Warn("ffmpeg not found; motion posters and video ads disabled")
 		}
@@ -806,6 +806,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// A picture marketflow-api could not keep (its library filled meanwhile) gets its charge back.
 		r.Post("/creative/pictures/{job_id}/{index}/refund", osHandler.PictureRefund)
 		r.Post("/creative/clip", osHandler.Clip)
+		// What can move in a finished poster and which parts stay as printed (media/finished.go).
+		r.Post("/creative/motion-idea", osHandler.MotionIdea)
 		// One picture animated on several fal models, compared on Platform > Providers.
 		r.Get("/creative/clip-trials", osHandler.ClipTrials)
 		r.Get("/models/prices", osHandler.ModelPrices)

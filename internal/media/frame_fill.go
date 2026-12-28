@@ -51,11 +51,16 @@ var extendRoutes = []string{"fal/seedream-v5-lite", "fal/nano-banana-2"}
 // extend makes the picture at link again at the format's shape; it returns the new picture's
 // provider link and what it cost.
 func (p *Posters) extend(ctx context.Context, link, format string) (string, float64, error) {
+	shape := map[string]string{"1920x1080": "landscape 16:9", "1080x1920": "vertical 9:16", "1080x1350": "4:5 portrait", "1080x1080": "square"}[format]
+	return p.edit(ctx, link, format, fmt.Sprintf(extendPrompt, shape))
+}
+
+// edit runs prompt on the picture at link on the edit routes, at the format's shape; it returns the
+// new picture's provider link and what it cost.
+func (p *Posters) edit(ctx context.Context, link, format, prompt string) (string, float64, error) {
 	if p == nil || p.queue == nil {
 		return "", 0, ErrNoRoute
 	}
-	shape := map[string]string{"1920x1080": "landscape 16:9", "1080x1920": "vertical 9:16", "1080x1350": "4:5 portrait", "1080x1080": "square"}[format]
-	prompt := fmt.Sprintf(extendPrompt, shape)
 	var lastErr error = ErrNoRoute
 	for _, key := range extendRoutes {
 		rt, ok := posterRoute(key)

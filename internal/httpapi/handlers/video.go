@@ -59,6 +59,10 @@ type clipRequest struct {
 	People string `json:"people"`
 	// OfferingFacts is the brief's offering (api offering_facts.go) for the words check.
 	OfferingFacts string `json:"offering_facts"`
+	// Finished: the scene is a finished poster with its own words (an upload); Keep are the parts
+	// that stay as printed, from motion-idea (read again when empty).
+	Finished bool            `json:"finished"`
+	Keep     []media.KeepBox `json:"keep"`
 }
 
 // Clip handles POST /api/v1/internal/creative/clip (service key): starts a
@@ -119,7 +123,8 @@ func (h *OSHandler) Clip(w http.ResponseWriter, r *http.Request) {
 		TenantID: tenantID, VersionID: req.VersionID, SceneURL: req.SceneURL, Prompt: strings.TrimSpace(req.Prompt),
 		Format: req.Format, Seconds: req.Seconds, Tier: req.Tier, LogoURL: req.LogoURL, Encode: req.Encode,
 		Palette: [][3]int(req.Palette), Audience: req.Audience, People: req.People,
-		Overlay: media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
+		Overlay:  media.Overlay{Headline: req.Headline, Subline: req.Subline, Price: req.Price, CTA: req.CTA, Contacts: req.Contacts, Accent: accent, Plate: req.LogoPlate},
+		Finished: req.Finished, Keep: req.Keep,
 	}
 	price := func(reg registry.Registry) (int, error) { return reg.CreditsFor(output, req.Seconds) }
 	h.startJob(w, r, tenantID, req.VersionID, req.Charge, price, "Motion poster",
