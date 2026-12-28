@@ -21,6 +21,16 @@ func TestMessageWithImagesIsSentAsParts(t *testing.T) {
 	}
 }
 
+func TestAnthropicReadsAPDFAsADocument(t *testing.T) {
+	c := &AnthropicClient{}
+	req, _ := c.translateRequest(ChatRequest{Messages: []Message{{Role: "user", Content: "read", Images: []string{PDFDataURL + "JVBERi0="}}}})
+	b, _ := json.Marshal(req.Messages[0].Content)
+	want := `[{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"JVBERi0="}},{"type":"text","text":"read"}]`
+	if string(b) != want {
+		t.Fatalf("blocks = %s", b)
+	}
+}
+
 func TestAnthropicImageBlocks(t *testing.T) {
 	c := &AnthropicClient{}
 	req, _ := c.translateRequest(ChatRequest{Messages: []Message{{Role: "user", Content: "look",

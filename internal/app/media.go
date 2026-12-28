@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
+	"github.com/bengobox/marketflow-ai/internal/httpapi/handlers"
 	"github.com/bengobox/marketflow-ai/internal/llm"
 	"github.com/bengobox/marketflow-ai/internal/media"
 	"github.com/bengobox/marketflow-ai/internal/providers"
@@ -212,6 +213,30 @@ var defaultReviewTargets = []llm.Target{
 // that is rate limited or a provider without credit never leaves the review with nothing to try
 // (owner, 2026-11-24).
 func reviewTargets(raw string) []llm.Target {
+	return visionTargets(raw, reviewTargetSeconds)
+}
+
+// documentTargetSeconds caps one model's turn on a document: writing out a page of rows takes
+// longer than a review's verdict, and the 20 s cap stopped a full statement photo halfway.
+const documentTargetSeconds = 55
+
+// documentTargets are the vision models that may read a tenant's financial papers: never a free
+// one, because free tiers may keep what they are sent, and for a PDF only Anthropic, the one
+// provider that takes a PDF as it is.
+func documentTargets(raw string, isPDF bool) []llm.Target {
+	var out []llm.Target
+	for _, t := range visionTargets(raw, documentTargetSeconds) {
+		if strings.HasSuffix(t.Model, ":free") || (isPDF && t.Provider != "anthropic") {
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// visionTargets is the list behind reviewTargets and documentTargets, each model given at most
+// maxSeconds.
+func visionTargets(raw string, maxSeconds int) []llm.Target {
 	var list []llm.Target
 	if raw != "" {
 		_ = json.Unmarshal([]byte(raw), &list)
@@ -226,8 +251,8 @@ func reviewTargets(raw string) []llm.Target {
 		seen[k] = true
 		// Each model gets a fair share of the review's time: one that hangs (gemini-3.7-flash took
 		// its whole 30 s on 2026-12-05) never leaves the next one nothing.
-		if t.TimeoutSeconds <= 0 || t.TimeoutSeconds > reviewTargetSeconds {
-			t.TimeoutSeconds = reviewTargetSeconds
+		if t.TimeoutSeconds <= 0 || t.TimeoutSeconds > maxSeconds {
+			t.TimeoutSeconds = maxSeconds
 		}
 		if strings.HasSuffix(t.Model, ":free") {
 			free = append(free, t)
@@ -243,10 +268,11 @@ func reviewTargets(raw string) []llm.Target {
 	return append(paid, free...)
 }
 
-// documentVision reads document photos for treasury (POST /internal/documents/extract). Its
-// models come from ProviderSetting platform / documents / extract ("targets", the same JSON list
-// as the media review), re-read at most once a minute, with the review's vision models as the
-// fallback and the same order and per-model time cap.
+// documentVision reads document photos and scanned PDFs for treasury (POST
+// /internal/documents/extract). Its models come from ProviderSetting platform / documents /
+// extract ("targets", the same JSON list as the media review), re-read at most once a minute, with
+// the review's vision models as the fallback in the same order (see documentTargets). An answer
+// that ran into the token limit is handlers.ErrReplyCut: half a statement is never returned.
 func documentVision(resolver *providers.Resolver, router *llm.Router) func(ctx context.Context, system, user string, images []string) (string, string, float64, error) {
 	if router == nil {
 		return nil
@@ -256,7 +282,7 @@ func documentVision(resolver *providers.Resolver, router *llm.Router) func(ctx c
 		raw string
 		at  time.Time
 	)
-	targets := func(ctx context.Context) []llm.Target {
+	setting := func(ctx context.Context) string {
 		mu.Lock()
 		defer mu.Unlock()
 		if resolver != nil && time.Since(at) >= time.Minute {
@@ -268,15 +294,20 @@ func documentVision(resolver *providers.Resolver, router *llm.Router) func(ctx c
 				raw = m["targets"]
 			}
 		}
-		return reviewTargets(raw)
+		return raw
 	}
 	return func(ctx context.Context, system, user string, images []string) (string, string, float64, error) {
-		resp, c, err := router.CompleteOn(ctx, llm.Premium, targets(ctx), ai.ChatRequest{
+		isPDF := len(images) > 0 && strings.HasPrefix(images[0], ai.PDFDataURL)
+		resp, c, err := router.CompleteOn(ctx, llm.Premium, documentTargets(setting(ctx), isPDF), ai.ChatRequest{
 			Messages:    []ai.Message{{Role: "system", Content: system}, {Role: "user", Content: user, Images: images}},
 			Temperature: 0, MaxTokens: 8000, ResponseFormat: ai.JSONObject,
 		})
 		if err != nil {
 			return "", "", 0, err
+		}
+		// Anthropic says max_tokens, OpenAI-compatible providers say length.
+		if f := resp.Choices[0].Finish; f == "max_tokens" || f == "length" {
+			return "", c.Provider + "/" + c.Model, c.CostUSD, handlers.ErrReplyCut
 		}
 		return resp.Choices[0].Message.Content, c.Provider + "/" + c.Model, c.CostUSD, nil
 	}

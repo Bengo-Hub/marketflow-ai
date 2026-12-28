@@ -91,6 +91,8 @@ const (
 	LaunchFee           = "launch_fee"
 	AgentRun            = "agent_run"
 	ComplaintReport     = "complaint_report"
+	// DocumentRead is one statement photo or scanned PDF read for treasury (documents/extract).
+	DocumentRead = "document_read"
 	// Ticketing's Vera AI outputs, charged by ticketing-api through the credits forecast and spend
 	// routes (ticketing Sprint 13). Text outputs, priced like the copy batch and script.
 	TicketingClassify      = "ticketing_classify"
@@ -124,6 +126,8 @@ func Defaults() Registry {
 			// they used to carry their own constants in the handlers.
 			AgentRun:        {Key: AgentRun, Name: "Automatic agent run", Kind: "fee", Credits: 1},
 			ComplaintReport: {Key: ComplaintReport, Name: "Complaint report", Kind: "fee", Credits: 1},
+			// The least a document costs; a long one is topped up to its real model cost.
+			DocumentRead: {Key: DocumentRead, Name: "Statement or receipt reading", Kind: "fee", Credits: 1},
 			CopyBatch: {Key: CopyBatch, Name: "Copy batch (text variants)", Kind: "text", Credits: 1},
 			Script:    {Key: Script, Name: "Script and 3 hooks", Kind: "text", Credits: 1},
 			// Tier map of 2026-11-03 (marketflow/docs/integrations/ugc-provider-bakeoff.md). The

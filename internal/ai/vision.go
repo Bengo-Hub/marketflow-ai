@@ -34,13 +34,21 @@ type anthropicImageSource struct {
 	URL       string `json:"url,omitempty"`
 }
 
+// PDFDataURL starts a PDF sent in Message.Images. Only Anthropic reads one here (as a document
+// block, page by page), so a caller sends it to Anthropic targets only (app.documentVision).
+const PDFDataURL = "data:application/pdf;base64,"
+
 // anthropicImageBlocks is a user message with pictures as Anthropic content blocks: the images
-// first, then the text, as Anthropic recommends.
+// first, then the text, as Anthropic recommends. A PDF becomes a document block.
 func anthropicImageBlocks(m Message) []anthropicContentBlock {
 	var blocks []anthropicContentBlock
 	for _, u := range m.Images {
 		if src, ok := imageSource(u); ok {
-			blocks = append(blocks, anthropicContentBlock{Type: "image", Source: &src})
+			kind := "image"
+			if src.MediaType == "application/pdf" {
+				kind = "document"
+			}
+			blocks = append(blocks, anthropicContentBlock{Type: kind, Source: &src})
 		}
 	}
 	return append(blocks, anthropicContentBlock{Type: "text", Text: m.Content})
