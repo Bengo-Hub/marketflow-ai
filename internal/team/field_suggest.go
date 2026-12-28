@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -239,6 +240,9 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 	shape := fmt.Sprintf(`Reply with JSON only: {"text":""}. The text is at most %d characters.`, spec.MaxChars)
 	if spec.MaxItems > 0 {
 		shape = fmt.Sprintf(`Reply with JSON only: {"items":[""]}, at most %d items, each at most %d characters.`, spec.MaxItems, spec.MaxChars)
+		if adFields[in.Field] {
+			shape += " Spaces count. A longer item is thrown away, so make each one a complete phrase that fits."
+		}
 	}
 	// An ad form's audience is for the one offering it advertises (owner, 2026-12-03: a kids'
 	// coding course was offered the business's SME and ERP buyers). The offering leads and the
@@ -332,7 +336,13 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 	}
 	if spec.MaxItems > 0 {
 		for _, it := range raw.Items {
-			it = clipRunes(strings.TrimSpace(it), spec.MaxChars)
+			it = strings.TrimSpace(it)
+			// An ad line is never cut to fit: the rest of it is what made it a sentence (a live
+			// Google ad showed "Explore Arctic Sea for", 2026-12-28).
+			if adFields[in.Field] && utf8.RuneCountInString(it) > spec.MaxChars {
+				continue
+			}
+			it = clipRunes(it, spec.MaxChars)
 			if in.Field == "post_hashtags" {
 				it = Hashtag(it)
 			}

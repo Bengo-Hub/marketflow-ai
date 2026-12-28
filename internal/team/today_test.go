@@ -53,6 +53,16 @@ func TestSeasonNotesAcrossYearEndAndMovingDays(t *testing.T) {
 	}
 }
 
+// Every month says its Kenyan weather, so December is never written as winter (2026-12-28).
+func TestSeasonNotesWeather(t *testing.T) {
+	for m := time.January; m <= time.December; m++ {
+		notes := strings.Join(SeasonNotes(time.Date(2026, m, 15, 0, 0, 0, 0, time.UTC), false), "\n")
+		if kenyaWeather[m] == "" || !strings.Contains(notes, kenyaWeather[m]) || !strings.Contains(notes, "no winter") {
+			t.Errorf("%s has no weather note:\n%s", m, notes)
+		}
+	}
+}
+
 // idea is one complete idea as the model writes it; extra goes into a shot, or a poster's picture.
 func idea(title, format, offering, angle, extra string) ideaRaw {
 	out := ideaRaw{TodayPrompt: TodayPrompt{Title: title, Format: format, Offering: offering, Angle: angle, Audience: "parents of young children", WhyToday: "Schools are closed."}}

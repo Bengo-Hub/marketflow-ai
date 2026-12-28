@@ -52,6 +52,21 @@ func TestSuggestFieldList(t *testing.T) {
 	}
 }
 
+// A headline that does not fit is dropped, never cut mid phrase (a live Google ad showed "Explore
+// Arctic Sea for", 2026-12-28).
+func TestSuggestAdLinesAreNeverCut(t *testing.T) {
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(string, string) string {
+		return `{"items":["Explore Arctic Sea for daily omega","Soft skin all day"]}`
+	}, nil)
+	out, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "ad_headline"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Items) != 1 || out.Items[0] != "Soft skin all day" {
+		t.Fatalf("headlines: %q", out.Items)
+	}
+}
+
 // The inbox's default reply always carries a link placeholder the auto reply can fill, inside
 // the 500 characters marketflow-api keeps.
 func TestSuggestInboxReplyKeepsLink(t *testing.T) {

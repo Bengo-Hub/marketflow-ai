@@ -34,6 +34,16 @@ var schoolHolidays = []schoolHoliday{
 	{from: [2]int{11, 1}, to: [2]int{1, 5}, note: "Kenyan schools are on the long end-of-year holiday (from about November to early January): children and teens are at home for weeks."},
 }
 
+// kenyaWeather is the usual weather of each month. Without it the writer took December for winter
+// ("dry winter air", 2026-12-28); Kenya lies on the equator and has rains and dry months instead.
+var kenyaWeather = map[time.Month]string{
+	time.January: "hot and dry", time.February: "hot and dry",
+	time.March: "the long rains start", time.April: "the long rains", time.May: "the long rains end",
+	time.June: "the cool, dry months start", time.July: "the coolest month, with cold mornings in Nairobi and the highlands", time.August: "cool and dry",
+	time.September: "warm and dry", time.October: "the short rains start", time.November: "the short rains",
+	time.December: "the short rains end and it turns warm and sunny",
+}
+
 const learningSeason = "In the school holiday parents look for holiday classes, courses and camps that keep children busy and learning, which this business sells."
 
 // SeasonNotes are the season facts for d (in the business's time zone): the date, the periods it
@@ -41,7 +51,8 @@ const learningSeason = "In the school holiday parents look for holiday classes, 
 // look for in a school holiday, for a business whose own offerings are classes or courses.
 func SeasonNotes(d time.Time, sellsLearning bool) []string {
 	day := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
-	notes := []string{"Today is " + day.Format("Monday 2 January 2006") + "."}
+	notes := []string{"Today is " + day.Format("Monday 2 January 2006") + ".",
+		"Usual weather in Kenya this month: " + kenyaWeather[day.Month()] + ". Kenya has no winter, spring, summer, autumn or snow; never write those words."}
 	for _, h := range schoolHolidays {
 		if inPeriod(day, h.from, h.to) {
 			notes = append(notes, h.note)
