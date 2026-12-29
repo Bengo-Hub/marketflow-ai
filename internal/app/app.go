@@ -246,6 +246,8 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 				agenttools.NewCreateFunnel(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger),
 				// Sprint 20 #83: campaign figures (read only) for custom agents.
 				agenttools.NewGetCampaignInsights(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger),
+				// Leads, customers won, orders and posts beside the period before, for the team's analyst.
+				agenttools.NewGetResults(cfg.AI.MarketFlowAPIURL, cfg.AI.MarketFlowAPIKey, logger),
 				agenttools.NewCalculateCost(registrySource.Get, logger),
 				// Sprint 10: CRM agent tools
 				agenttools.NewCreateDeal(agenttools.CreateDealConfig{

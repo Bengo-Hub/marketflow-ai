@@ -205,6 +205,30 @@ func TestSuggestReviewReply(t *testing.T) {
 	}
 }
 
+// The message to a quiet lead goes on in the lead's language, is told nothing of the market, and is
+// refused when it offers a price or a discount the business never gave.
+func TestSuggestFollowUpMessage(t *testing.T) {
+	var gotSystem, gotUser string
+	reply := `{"text":"Habari Amina, ile Aloe Vera Gel uliuliza ni ya kunywa kila siku. Ungependa kuanza na chupa ngapi?"}`
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(system, user string) string {
+		gotSystem, gotUser = system, user
+		return reply
+	}, nil)
+	in := FieldSuggestRequest{TenantID: uuid.New(), Field: "follow_up_message",
+		Form: map[string]string{"first_name": "Amina", "offer": "Aloe Vera Gel", "last_reply": "Bei ni gani?"}}
+	out, err := r.SuggestField(context.Background(), in)
+	if err != nil || !strings.HasPrefix(out.Text, "Habari Amina") {
+		t.Fatalf("%+v %v", out, err)
+	}
+	if !strings.Contains(gotSystem, "same language FORM last_reply") || !strings.Contains(gotUser, "FORM last_reply: Bei ni gani?") || strings.Contains(gotUser, "MARKET (") {
+		t.Fatalf("SYSTEM %s\nUSER %s", gotSystem, gotUser)
+	}
+	reply = `{"text":"Habari Amina, order today and get 20% off. Shall I send one?"}`
+	if out, err := r.SuggestField(context.Background(), in); err == nil {
+		t.Fatalf("an invented discount went through: %+v", out)
+	}
+}
+
 // A broadcast field rewrites the sender's own text when FORM current is given, keeps the
 // placeholders, and is refused when it invents an offer the form does not give.
 func TestSuggestBroadcastCopy(t *testing.T) {

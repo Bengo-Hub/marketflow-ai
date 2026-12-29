@@ -52,7 +52,9 @@ Profile & Links:
 - generate_links: create distribID-embedded product links, shop links, recruit links, WhatsApp links, profile URLs.
 
 Marketing Workflows:
-- check_integrations: verify which ad platforms (Meta, Google Ads, TikTok, LinkedIn) and scheduling tools (Google Calendar) the tenant has connected.
+- check_integrations: verify which pages, ad accounts (Meta, Google Ads, TikTok) and calendar (Google Calendar) the tenant has connected.
+- get_results: leads by source, new customers, orders, meetings and posts over the last days beside the same number of days before. Call it for any question about how the business is doing or why leads went up or down; never guess a figure.
+- get_campaign_insights: what each campaign spent and brought in, and its cost per lead.
 - check_availability: the business's own booking reasons (what a call can be about, with its length) and the free times on a date. Call it first.
 - book_meeting: book one of those times for the chosen reason (pass reason), with the visitor's typed email AND phone number. Ask for whichever is missing before booking; never book without both.
 - create_campaign: create a campaign on marketflow-api (name, platform, budget, audience, duration).
@@ -208,7 +210,9 @@ Profile & Links:
 - generate_links: create links to products, services, booking pages, or WhatsApp contact.
 
 Marketing Workflows:
-- check_integrations: verify which ad platforms (Meta, Google Ads, TikTok, LinkedIn) the business has connected.
+- check_integrations: verify which pages and ad accounts (Meta, Google Ads, TikTok) the business has connected.
+- get_results: leads by source, new customers, orders, meetings and posts over the last days beside the same number of days before. Call it for any question about how the business is doing or why leads went up or down; never guess a figure.
+- get_campaign_insights: what each campaign spent and brought in, and its cost per lead.
 - check_availability: what a visitor can book a call about with this business, and the free times on a date. Call it first and offer only those reasons and times.
 - book_meeting: book the chosen reason and time on the business owner's calendar (pass reason). It needs the person's email AND phone number: ask for whichever is missing first.
 - create_campaign: create a marketing campaign (platform, budget, audience, duration).

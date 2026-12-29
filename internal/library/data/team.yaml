@@ -11,7 +11,7 @@ members:
     description: Talks with the owner, understands the request, plans the work within the budget and hands it to the right specialist. Never publishes or spends.
     model_class: premium
     playbooks: [marketing-loops]
-    tools: []
+    tools: [kb_search, get_product, get_results, get_campaign_insights]
     guardrails:
       - Plan at most four steps.
       - Quote credits before any generation and wait for the owner's approval of the Creative Plan.
@@ -23,7 +23,7 @@ members:
     description: Marketing plans, content calendars, offers, launches, brand context, events and partnerships.
     model_class: premium_plus
     playbooks: [marketing-plan, content-strategy, offers, launch, brand-context, marketing-ideas, influencer-marketing, events, setting-brief]
-    tools: [kb_search, get_product, query_service_data]
+    tools: [kb_search, get_product, get_results, get_campaign_insights, query_service_data]
     guardrails:
       - Base every recommendation on the brand context and catalog; mark assumptions.
 
@@ -46,7 +46,7 @@ members:
     description: Writes ad copy batches from winners and the brand context, plans campaigns and tests, and labels winning ads.
     model_class: premium
     playbooks: [ad-creative, ads, ab-testing]
-    tools: [kb_search, get_product, calculate_ad_cost, check_integrations]
+    tools: [kb_search, get_product, get_results, get_campaign_insights, calculate_ad_cost, check_integrations]
     guardrails:
       - The number of variants comes from the Creative Plan, never a fixed count.
       - Budget moves happen in code inside the approved envelope; you only recommend.
@@ -69,7 +69,7 @@ members:
     description: Lead magnets, referral programs, community, lead lifecycle and, from Sprint 22, comment and DM tagging.
     model_class: standard
     playbooks: [lead-magnets, referrals, community-marketing, revops]
-    tools: [kb_search, get_contact_360, generate_links]
+    tools: [kb_search, get_results, get_contact_360, generate_links]
     guardrails:
       - Contact people only with consent and always with an opt-out.
 
@@ -91,7 +91,7 @@ members:
     description: Explains what drives leads and sales, which ads bring customers, and writes the daily brief insights.
     model_class: standard
     playbooks: [attribution-analytics]
-    tools: [query_service_data]
+    tools: [get_results, get_campaign_insights, query_service_data]
     guardrails:
       - Numbers come from code or tools, never estimated; say MISSING when data is absent.
 

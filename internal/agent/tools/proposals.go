@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -343,28 +341,12 @@ func (*GetCampaignInsights) Schema() map[string]any {
 }
 
 func (t *GetCampaignInsights) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON string) (string, error) {
-	var a struct {
-		Days int `json:"days"`
-	}
-	_ = json.Unmarshal([]byte(argsJSON), &a)
-	if a.Days <= 0 || a.Days > 90 {
-		a.Days = 30
-	}
-	q := url.Values{"tenant_id": {tenantID.String()}, "days": {strconv.Itoa(a.Days)}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		strings.TrimSuffix(t.apiBaseURL, "/")+"/api/v1/internal/agents/campaign-insights?"+q.Encode(), nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("X-API-Key", t.apiKey)
-	resp, err := t.http.Do(req)
+	body, status, err := readFigures(ctx, t.http, t.apiBaseURL, t.apiKey, "/api/v1/internal/agents/campaign-insights", tenantID, figureDays(argsJSON))
 	if err != nil {
 		return "", fmt.Errorf("get_campaign_insights: %w", err)
 	}
-	defer resp.Body.Close()
-	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode >= 300 {
-		return fmt.Sprintf(`{"error":"campaign figures are not available (status %d)"}`, resp.StatusCode), nil
+	if status >= 300 {
+		return "", fmt.Errorf("get_campaign_insights: the campaign figures are not available (status %d)", status)
 	}
-	return string(rb), nil
+	return string(body), nil
 }

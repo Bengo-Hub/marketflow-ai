@@ -154,6 +154,8 @@ type Step struct {
 	Output   json.RawMessage `json:"output,omitempty"`
 	Text     string          `json:"text,omitempty"`
 	Error    string          `json:"error,omitempty"`
+	// Tools are the lookups whose facts the step worked from (lookups.go).
+	Tools []string `json:"tools,omitempty"`
 }
 
 // Action is a next step the owner can take; Available is false until its sprint ships.
@@ -229,7 +231,7 @@ var readOnlyTools = map[string]bool{
 	"kb_search": true, "get_product": true, "get_faq": true, "get_compliance_rules": true,
 	"web_search": true, "search_images": true, "generate_links": true, "query_service_data": true,
 	"calculate_ad_cost": true, "check_integrations": true, "get_contact_360": true, "meeting_prep": true,
-	"get_campaign_insights": true,
+	"get_campaign_insights": true, "get_results": true,
 }
 
 // New builds a Runtime.
@@ -594,10 +596,11 @@ func (r *Runtime) runStep(ctx context.Context, tenantID uuid.UUID, st plannedSte
 	}
 	user.WriteString(marketBlock(tc.MarketSignals, st.playbook.OutputContract))
 	if !spec.InjectionSuspected {
-		if kb := r.retrieve(ctx, tenantID, st, spec); kb != "" {
-			user.WriteString("KNOWLEDGE BASE (facts you may use):\n")
-			user.WriteString(kb)
-			user.WriteString("\n\n")
+		var facts string
+		facts, out.Tools = r.retrieve(ctx, tenantID, st, spec)
+		user.WriteString(facts)
+		if contains(out.Tools, "web_search") {
+			system += "\n" + guardrail.UntrustedRule + "\n"
 		}
 	}
 	if tc.conversation != "" {
@@ -696,39 +699,6 @@ func (r *Runtime) systemPrompt(st plannedStep) string {
 		b.WriteString("\n")
 	} else {
 		b.WriteString("\nReply in clear, plain text the owner can act on. Use short headings and lists where they help.\n")
-	}
-	return b.String()
-}
-
-// retrieve runs the member's knowledge tools deterministically before the model
-// call (fetch, then reason), so specialists ground their work without a tool loop.
-func (r *Runtime) retrieve(ctx context.Context, tenantID uuid.UUID, st plannedStep, spec *promptopt.TaskSpec) string {
-	query := spec.Entities.Offering
-	if query == "" {
-		query = spec.Original
-	}
-	var b strings.Builder
-	for _, name := range []string{"kb_search", "get_product"} {
-		tool, ok := r.tools[name]
-		if !ok || !contains(st.member.Tools, name) {
-			continue
-		}
-		var args string
-		if name == "kb_search" {
-			args = mustJSON(map[string]any{"query": query, "topK": 4})
-		} else {
-			if spec.Entities.Offering == "" {
-				continue
-			}
-			args = mustJSON(map[string]any{"code": spec.Entities.Offering})
-		}
-		// Tools scope every query to the tenant.
-		out, err := tool.Invoke(ctx, tenantID, args)
-		if err != nil {
-			continue
-		}
-		b.WriteString(trimTo(out, 2500))
-		b.WriteString("\n")
 	}
 	return b.String()
 }

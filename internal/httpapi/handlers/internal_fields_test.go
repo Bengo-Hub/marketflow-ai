@@ -16,7 +16,8 @@ import (
 // refused with 400 from 7 to 28 December 2026.
 func TestInternalFields(t *testing.T) {
 	for _, f := range []string{"ad_headline", "ad_long_headline", "ad_description", "post_hashtags", "search_theme", "review_reply",
-		"presence_bio_short", "presence_bio_medium", "presence_bio_long", "meta_ad_headline", "meta_primary_text", "meta_interests", "gbp_update"} {
+		"presence_bio_short", "presence_bio_medium", "presence_bio_long", "meta_ad_headline", "meta_primary_text", "meta_interests", "gbp_update",
+		"follow_up_message"} {
 		if !internalFields[f] {
 			t.Errorf("%s is refused", f)
 		}

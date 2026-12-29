@@ -7,6 +7,9 @@ func languageName(code string) string {
 	case "review":
 		// A review reply answers in the review's own language (growth plan Phase 6).
 		return "the same language the review in FORM review_text is written in (English when it has no words)"
+	case "chat":
+		// A follow-up message goes on in the language the person wrote in.
+		return "the same language FORM last_reply is written in (English when it is not given)"
 	case "sw":
 		return "Swahili"
 	case "mix":

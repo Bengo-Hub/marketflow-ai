@@ -153,6 +153,7 @@ var toolLabels = map[string]string{
 	"kb_search":            "searches your knowledge base",
 	"get_product":          "reads your product and service catalogue",
 	"query_service_data":   "reads your sales, stock and order figures (read only)",
+	"get_results":          "reads your leads, new customers, orders and posts beside the period before",
 	"web_search":           "searches the public web",
 	"calculate_ad_cost":    "prices ads before anything is spent",
 	"check_integrations":   "checks which pages and ad accounts are connected",

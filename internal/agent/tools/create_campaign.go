@@ -153,7 +153,7 @@ func (t *CreateCampaign) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSO
 	}
 
 	// Prerequisite: verify the target ad platform is connected before creating.
-	platform := a.Platform
+	platform := strings.ToLower(strings.TrimSpace(a.Platform))
 	if platform != "" && platform != "manual" {
 		connected, checkErr := t.checkPlatformConnected(ctx, tenantID, platform)
 		if checkErr != nil {
@@ -271,45 +271,20 @@ func classifyCampaignError(platform string, status int, body string) string {
 	return string(out)
 }
 
-// checkPlatformConnected queries the integrations API to verify the target ad
-// platform is connected for this tenant. Returns (true, nil) if connected.
+// adAccountKinds are the connected account a campaign on each platform needs.
+var adAccountKinds = map[string]string{
+	"meta":   "meta_ad_account",
+	"google": "google_ads_customer",
+	"tiktok": "tiktok_advertiser",
+}
+
+// checkPlatformConnected reports whether the business has its own ad account on the platform
+// connected. A platform without a kind of account is left to the API.
 func (t *CreateCampaign) checkPlatformConnected(ctx context.Context, tenantID uuid.UUID, platform string) (bool, error) {
-	// Map campaign platform names to provider type names used by the resolve endpoint.
-	typeMap := map[string]struct{ ptype, pname string }{
-		"meta":     {"meta_ads", "oauth"},
-		"google":   {"google_ads", "ads"},
-		"tiktok":   {"tiktok_ads", "ads"},
-		"linkedin": {"linkedin_ads", "ads"},
-	}
-	info, ok := typeMap[platform]
+	kind, ok := adAccountKinds[platform]
 	if !ok {
-		// Unknown platform — skip the check and let the API handle it.
 		return true, nil
 	}
-
-	url := fmt.Sprintf("%s/api/v1/admin/providers/resolve?type=%s&name=%s", t.apiBaseURL, info.ptype, info.pname)
-	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("X-API-Key", t.apiKey)
-	req.Header.Set("X-Tenant-ID", tenantID.String())
-
-	resp, err := t.http.Do(req)
-	if err != nil {
-		return false, fmt.Errorf("check integration %s: %w", platform, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		return false, nil
-	}
-	body, _ := io.ReadAll(resp.Body)
-	var parsed struct {
-		Settings map[string]string `json:"settings"`
-	}
-	if json.Unmarshal(body, &parsed) != nil || len(parsed.Settings) == 0 {
-		return false, nil
-	}
-	return true, nil
+	have, err := connectedKinds(ctx, t.http, t.apiBaseURL, t.apiKey, tenantID)
+	return have[kind], err
 }
