@@ -46,6 +46,9 @@ func TestPanelColours(t *testing.T) {
 		if r := 1.05 / (relLuminance(g) + 0.05); r < 8 {
 			t.Errorf("%v on %v: white contrast %.1f", c, g, r)
 		}
+		if spread := int(max(g.R, g.G, g.B)) - int(min(g.R, g.G, g.B)); muddy(c) && spread > 24 {
+			t.Errorf("%v became a brown %v", c, g)
+		}
 		if l := lighter(g, g); (relLuminance(l)+0.05)/(relLuminance(g)+0.05) < 3 {
 			t.Errorf("marks on %v do not stand out: %v", g, l)
 		}
@@ -78,8 +81,11 @@ func TestComposePanel(t *testing.T) {
 		t.Fatal("the picture is missing on a large panel")
 	}
 	plain, err := composePanel(image.Pt(1312, 1080), o, nil)
-	if err != nil || white(plain) > 0 {
+	if err != nil || white(plain) > white(big)/4 {
 		t.Fatalf("a panel without a picture has a card: %v", err)
+	}
+	if white(plain) == 0 {
+		t.Fatal("without a picture the words stand in the middle, not at the foot")
 	}
 	if _, err := composePanel(image.Pt(1080, 472), o, photo); err != nil {
 		t.Fatal(err)

@@ -60,14 +60,22 @@ func panelColour(accent color.RGBA) color.RGBA {
 		accent = defaultAccent
 	}
 	c := color.RGBA{accent.R, accent.G, accent.B, 0xff}
+	if muddy(c) {
+		c = color.RGBA{0x12 + c.R/16, 0x12 + c.G/16, 0x12 + c.B/16, 0xff}
+	}
 	for 1.05/(relLuminance(c)+0.05) < 8 {
 		c.R, c.G, c.B = uint8(float64(c.R)*0.92), uint8(float64(c.G)*0.92), uint8(float64(c.B)*0.92)
 	}
 	return c
 }
 
+// muddy reports a yellow, gold or orange: darkened it turns brown, so the panel takes a near black
+// with a touch of it instead, and the marks keep the colour itself.
+func muddy(c color.RGBA) bool { return c.R >= c.G && int(c.G)-int(c.B) > 60 }
+
 // composePanel draws the panel: the logo on top, the product's picture on a white card in the middle
-// when there is room for it, the words at the bottom.
+// when there is room for it, the words at the bottom. Without a picture the words stand in the middle
+// of the free room.
 func composePanel(size image.Point, o Overlay, photo image.Image) (*image.RGBA, error) {
 	bold, reg, err := fonts()
 	if err != nil {
@@ -96,14 +104,14 @@ func composePanel(size image.Point, o Overlay, photo image.Image) (*image.RGBA, 
 		placeLogo(canvas, info, LogoTopLeft, margin, U, o.Plate)
 		top = logoRect(o.Logo, LogoTopLeft, size.X, size.Y, margin, U).Max.Y + margin
 	}
-	words := drawWords(image.NewRGBA(canvas.Bounds()), bold, reg, o)
-	if photo != nil {
-		zone := image.Rect(margin, top, size.X-margin, words-margin)
-		if zone.Dy() >= size.Y/4 && zone.Dx() >= size.X/3 {
-			drawCard(canvas, zone, photo, U)
-		}
+	layer := image.NewRGBA(canvas.Bounds())
+	words := drawWords(layer, bold, reg, o)
+	up := max(0, (words-top)/2)
+	if zone := image.Rect(margin, top, size.X-margin, words-margin); photo != nil && zone.Dy() >= size.Y/4 && zone.Dx() >= size.X/3 {
+		drawCard(canvas, zone, photo, U)
+		up = 0
 	}
-	drawWords(canvas, bold, reg, o)
+	draw.Draw(canvas, canvas.Bounds(), layer, image.Pt(0, up), draw.Over)
 	return canvas, nil
 }
 
