@@ -287,9 +287,6 @@ func (a *Ads) WithFrames(store Store, posters *Posters) *Ads {
 	return a
 }
 
-// NewAds builds the ad pipeline with the default audio settings; sound cues and music use the
-// voices' keys and store.
-// Reframe stores a copy of a finished ad in another format (Assembler.Reframe).
 // Transcode encodes an owner's uploaded video for delivery (Assembler.Transcode).
 func (a *Ads) Transcode(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, sourceKey string, encode *EncodeProfile) (*MediaResult, error) {
 	if a == nil || a.asm == nil {
@@ -298,6 +295,7 @@ func (a *Ads) Transcode(ctx context.Context, tenantID uuid.UUID, versionID, sour
 	return a.asm.Transcode(ctx, tenantID, versionID, sourceURL, sourceKey, encode)
 }
 
+// Reframe stores a copy of a finished ad in another format (Assembler.Reframe).
 func (a *Ads) Reframe(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, format string, encode *EncodeProfile, maxBytes int64) (*MediaResult, error) {
 	if a == nil || a.asm == nil {
 		return nil, ErrNoFFmpeg
@@ -305,6 +303,16 @@ func (a *Ads) Reframe(ctx context.Context, tenantID uuid.UUID, versionID, source
 	return a.asm.Reframe(ctx, tenantID, versionID, sourceURL, format, encode, maxBytes)
 }
 
+// ReframeWithPanel stores a copy with a designed panel beside the video (Assembler.ReframeWithPanel).
+func (a *Ads) ReframeWithPanel(ctx context.Context, tenantID uuid.UUID, versionID, sourceURL, format string, encode *EncodeProfile, p Panel) (*MediaResult, error) {
+	if a == nil || a.asm == nil {
+		return nil, ErrNoFFmpeg
+	}
+	return a.asm.ReframeWithPanel(ctx, tenantID, versionID, sourceURL, format, encode, p)
+}
+
+// NewAds builds the ad pipeline with the default audio settings; sound cues and music use the
+// voices' keys and store.
 func NewAds(voices *Voices, asm *Assembler) *Ads {
 	a := &Ads{voices: voices, asm: asm, audio: DefaultAudioConfig(), logger: zap.NewNop()}
 	if voices != nil {
