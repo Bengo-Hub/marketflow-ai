@@ -24,6 +24,67 @@ type MarketSignals struct {
 	// loop. They are the business's own words, so the writer may build on them, and they come
 	// before any competitor shape (Phase 4).
 	OwnWinners []string `json:"own_winners,omitempty"`
+	// Plays are the things to try that marketflow-api made from the research, best first: a shape
+	// that keeps winning, turned to suit this business, with the complaint it answers. A script or
+	// an idea names the id of the play it follows, so the play's results can be read back.
+	Plays []PlaySignal `json:"plays,omitempty"`
+}
+
+// PlaySignal is one play as marketflow-api sends it (marketingos/plays.go).
+type PlaySignal struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+	// Won marks a play this business's own results proved.
+	Won bool `json:"won,omitempty"`
+}
+
+// maxPlays caps the plays in a prompt.
+const maxPlays = 5
+
+// playsBlock lists the plays with their ids for a writer who has to name the one it follows, ""
+// without plays.
+func playsBlock(m *MarketSignals) string {
+	if m == nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, p := range m.plays() {
+		label := "play to try"
+		if p.Won {
+			label = "play that already worked for this business"
+		}
+		fmt.Fprintf(&b, "- %s [%s]: %s\n", label, p.ID, trimTo(p.Text, 400))
+	}
+	return b.String()
+}
+
+// plays are the usable plays, at most maxPlays.
+func (m *MarketSignals) plays() []PlaySignal {
+	var out []PlaySignal
+	for _, p := range m.Plays {
+		if strings.TrimSpace(p.ID) == "" || strings.TrimSpace(p.Text) == "" {
+			continue
+		}
+		if out = append(out, p); len(out) == maxPlays {
+			break
+		}
+	}
+	return out
+}
+
+// knownPlay is the id of the listed play the model named, "" for anything else: a made-up play
+// would mix up the results.
+func knownPlay(m *MarketSignals, id string) string {
+	if m == nil {
+		return ""
+	}
+	id = strings.Trim(strings.TrimSpace(id), "[]")
+	for _, p := range m.plays() {
+		if strings.EqualFold(p.ID, id) {
+			return p.ID
+		}
+	}
+	return ""
 }
 
 // maxOwnWinners caps the business's own winners in a prompt.
@@ -41,6 +102,11 @@ func learningsFacts(m *MarketSignals) string {
 			break
 		}
 		fmt.Fprintf(&b, "YOUR OWN AD THAT WORKED: %s\n", trimTo(w, 300))
+	}
+	for _, p := range m.plays() {
+		if p.Won {
+			fmt.Fprintf(&b, "PLAY THAT WORKED FOR THIS BUSINESS: %s\n", trimTo(p.Text, 400))
+		}
 	}
 	if len(m.Competitors) > 0 {
 		b.WriteString("COMPETITORS THE OWNER NAMED: " + trimTo(strings.Join(m.Competitors, "; "), 600) + "\n")
@@ -76,7 +142,7 @@ var creativeContracts = map[string]bool{"ad_copy_batch": true, "video_script": t
 // and answer a real complaint, without copying anyone or inventing a claim. Empty when there is
 // nothing to learn from, or for a contract that does not persuade.
 func marketBlock(m *MarketSignals, contract string) string {
-	if m == nil || !creativeContracts[contract] || (len(m.Patterns) == 0 && len(m.References) == 0 && len(m.Complaints) == 0 && len(m.OwnWinners) == 0) {
+	if m == nil || !creativeContracts[contract] || (len(m.Patterns) == 0 && len(m.References) == 0 && len(m.Complaints) == 0 && len(m.OwnWinners) == 0 && len(m.plays()) == 0) {
 		return ""
 	}
 	var b strings.Builder
@@ -92,6 +158,8 @@ func marketBlock(m *MarketSignals, contract string) string {
 		b.WriteString("Start from this business's own winners: keep the hook type and pacing that held its viewers, " +
 			"and try a fresh line in that shape rather than repeating it word for word.\n")
 	}
+	plays := playsBlock(m)
+	b.WriteString(plays)
 	for _, p := range m.Patterns {
 		fmt.Fprintf(&b, "- winning ad in this market: %s\n", trimTo(p, 240))
 	}
@@ -110,8 +178,14 @@ func marketBlock(m *MarketSignals, contract string) string {
 		"Flip: change the audience, angle or format so it suits this business. " +
 		"Fix: answer one complaint above, but only with something the facts say this business really does. " +
 		"Never copy any ad's words, never name or criticise another business, and add no price, number, deadline, stock level or result the facts do not give.")
+	if plays != "" {
+		b.WriteString(" The plays are the best places to start: follow the one that suits the offering, a proven one first.")
+	}
 	if contract == "video_script" {
 		b.WriteString(" Fill strategy: the pattern you followed, what you flipped, the complaint you answer, and one hypothesis a test could prove wrong.")
+		if plays != "" {
+			b.WriteString(" In strategy.play write the id in square brackets of the play the script follows, or leave it empty when it follows none.")
+		}
 	}
 	b.WriteString("\n\n")
 	return b.String()

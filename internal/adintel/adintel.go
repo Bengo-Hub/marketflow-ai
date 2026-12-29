@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/text/language"
 
 	"github.com/bengobox/marketflow-ai/internal/llm"
 )
@@ -39,6 +40,9 @@ type Ad struct {
 	StillRunning bool      `json:"still_running"`
 	// Tags are the decide labels for a top winner (tags.go). The ad's words never travel with it.
 	Tags *Tags `json:"tags,omitempty"`
+	// Region is where the ad was found, set on every answer so its details are read from the same
+	// place. It is not stored: the region is the search's, not the ad's.
+	Region string `json:"-"`
 }
 
 // ErrQuota means the platform's searches for the month are used, so nobody can search.
@@ -50,8 +54,13 @@ var ErrTenantShare = errors.New("this business's competitor searches for the mon
 // Limits.
 const (
 	FreeMonthlySearches = 250
-	DefaultTenantShare  = 5
-	CacheTTL            = 7 * 24 * time.Hour
+	// DefaultTenantShare is the least a business may search a month. The share grows with its
+	// competitors, SearchesPerCompetitor for each, up to MaxTenantShare, so ten competitors are
+	// each read about twice a month and still leave the pool to the others.
+	DefaultTenantShare    = 5
+	SearchesPerCompetitor = 2
+	MaxTenantShare        = 20
+	CacheTTL              = 7 * 24 * time.Hour
 	// RegionKenya is the Transparency Center's numeric region for Kenya.
 	RegionKenya = "2404"
 	// RegionAnywhere searches every region (no region parameter).
@@ -65,7 +74,7 @@ type Settings struct {
 	Key string
 	// PaidCap replaces the free 250 when the platform owner turned paid use on (0 = free only).
 	PaidCap int
-	// TenantShare is each tenant's searches a month (0 = DefaultTenantShare).
+	// TenantShare is each tenant's searches a month (0 = by its number of competitors, shareFor).
 	TenantShare int
 	// Details is the separate budget for ad-details reads, the call that returns a winner's
 	// words for tagging (details.go).
@@ -112,15 +121,38 @@ func NewSearcher(settings func(ctx context.Context) Settings, rdb *redis.Client,
 	return &Searcher{Base: "https://serpapi.com", HTTP: &http.Client{Timeout: 30 * time.Second}, Redis: rdb, NS: namespace, Settings: settings, now: time.Now}
 }
 
+// RegionFor is the Transparency Center's region of a two-letter country: 2 followed by the
+// country's three-digit number (Kenya 404 is 2404). Kenya when the country is missing or unknown.
+func RegionFor(country string) string {
+	country = strings.TrimSpace(country)
+	if len(country) != 2 {
+		return RegionKenya
+	}
+	r, err := language.ParseRegion(country)
+	if err != nil || !r.IsCountry() || r.M49() == 0 {
+		return RegionKenya
+	}
+	return fmt.Sprintf("2%03d", r.M49())
+}
+
 // Search returns the advertiser's or query's ads in a region, winners first. A cached answer
-// costs nothing; a fresh one costs one search from the platform pool and the tenant's share.
-func (s *Searcher) Search(ctx context.Context, tenantID, query, region string) ([]Ad, error) {
+// costs nothing; a fresh one costs one search from the platform pool and the tenant's share, which
+// grows with competitors, the number of competitors the business follows.
+func (s *Searcher) Search(ctx context.Context, tenantID, query, region string, competitors int) ([]Ad, error) {
+	if region == "" {
+		region = RegionKenya
+	}
+	ads, err := s.search(ctx, tenantID, query, region, competitors)
+	for i := range ads {
+		ads[i].Region = region
+	}
+	return ads, err
+}
+
+func (s *Searcher) search(ctx context.Context, tenantID, query, region string, competitors int) ([]Ad, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, fmt.Errorf("a competitor name, domain or advertiser id is required")
-	}
-	if region == "" {
-		region = RegionKenya
 	}
 	cacheKey := fmt.Sprintf("%s:adintel:cache:%s:%s", s.NS, region, strings.ToLower(query))
 	if b, err := s.Redis.Get(ctx, cacheKey).Bytes(); err == nil {
@@ -133,7 +165,7 @@ func (s *Searcher) Search(ctx context.Context, tenantID, query, region string) (
 	if cfg.Key == "" {
 		return nil, fmt.Errorf("competitor scans are not configured")
 	}
-	release, err := s.reserve(ctx, tenantID, cfg)
+	release, err := s.reserve(ctx, tenantID, cfg, competitors)
 	if err != nil {
 		return nil, err
 	}
@@ -155,16 +187,27 @@ func (s *Searcher) Search(ctx context.Context, tenantID, query, region string) (
 
 // reserve takes one search from the month's platform pool and the tenant's share; release gives
 // both back.
-func (s *Searcher) reserve(ctx context.Context, tenantID string, cfg Settings) (func(), error) {
-	return reserveQuota(ctx, s.Redis, s.NS, "serpapi", tenantID, s.now(), 1, cfg.poolLimit(), cfg.tenantShare())
+func (s *Searcher) reserve(ctx context.Context, tenantID string, cfg Settings, competitors int) (func(), error) {
+	return reserveQuota(ctx, s.Redis, s.NS, "serpapi", tenantID, s.now(), 1, cfg.poolLimit(), cfg.shareFor(competitors))
 }
 
-// tenantShare is the tenant's searches a month, DefaultTenantShare when unset.
-func (cfg Settings) tenantShare() int {
-	if cfg.TenantShare <= 0 {
-		return DefaultTenantShare
+// shareFor is the tenant's searches a month: the amount the platform owner set, or
+// SearchesPerCompetitor for each competitor between DefaultTenantShare and MaxTenantShare.
+func (cfg Settings) shareFor(competitors int) int {
+	if cfg.TenantShare > 0 {
+		return cfg.TenantShare
 	}
-	return cfg.TenantShare
+	return min(max(competitors*SearchesPerCompetitor, DefaultTenantShare), MaxTenantShare)
+}
+
+// plainError drops the address from a failed call's error. The provider takes its key in the
+// address, and the scan's errors are logged, stored and shown to the business.
+func plainError(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Errorf("the ad search did not answer: %w", ue.Err)
+	}
+	return err
 }
 
 // quotaTTL keeps a month's counters a little past the month's end.
@@ -241,7 +284,7 @@ func (s *Searcher) fetch(ctx context.Context, key, query, region string) ([]Ad, 
 	}
 	resp, err := s.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, plainError(err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))

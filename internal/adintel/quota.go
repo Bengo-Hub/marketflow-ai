@@ -22,8 +22,8 @@ type Quota struct {
 	Details QuotaUse `json:"details"`
 }
 
-// Quota reads the month's counters for a tenant.
-func (s *Searcher) Quota(ctx context.Context, tenantID string) Quota {
+// Quota reads the month's counters for a tenant that follows that many competitors.
+func (s *Searcher) Quota(ctx context.Context, tenantID string, competitors int) Quota {
 	cfg := s.Settings(ctx)
 	month := s.now().UTC().Format("2006-01")
 	read := func(key string) int {
@@ -34,7 +34,7 @@ func (s *Searcher) Quota(ctx context.Context, tenantID string) Quota {
 		return n
 	}
 	pool := read(poolKey(s.NS, "serpapi", month))
-	scan := use(pool, cfg.poolLimit(), read(tenantKey(s.NS, "serpapi", tenantID, month)), cfg.tenantShare())
+	scan := use(pool, cfg.poolLimit(), read(tenantKey(s.NS, "serpapi", tenantID, month)), cfg.shareFor(competitors))
 	details := use(read(poolKey(s.NS, "serpapi_details", month)), cfg.Details.PlatformMonthly,
 		read(tenantKey(s.NS, "serpapi_details", tenantID, month)), cfg.Details.PerTenant)
 	// Details also count in the SerpApi pool, so they stop when the pool is used.

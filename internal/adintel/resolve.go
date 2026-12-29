@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 // WebSearch is the web search tool (Tavily) the resolver asks for a competitor's website.
@@ -48,19 +50,21 @@ var notOwnSite = []string{"facebook.", "instagram.", "linkedin.", "twitter.", "x
 	"crunchbase.", "g2.", "capterra.", "trustpilot.", "play.google.", "apps.apple.", "softwareadvice.", "getapp.", "glassdoor.", "reddit.", "medium.", "bloomberg."}
 
 // Domain returns the competitor's website host (no www), or "" when no result looks like its own
-// site.
-func (r *Resolver) Domain(ctx context.Context, tenantID uuid.UUID, name string) (string, error) {
+// site. country is the business's two-letter country: the same name is another company elsewhere
+// (Artcafe of Nairobi was searched as artcafe.co.jp until 2026-12-29).
+func (r *Resolver) Domain(ctx context.Context, tenantID uuid.UUID, name, country string) (string, error) {
 	if r == nil || r.Web == nil {
 		return "", nil
 	}
 	name = strings.TrimSpace(name)
-	key := fmt.Sprintf("%s:adintel:domain:%s", r.NS, strings.ToLower(name))
+	country = countryCode(country)
+	key := fmt.Sprintf("%s:adintel:domain:%s:%s", r.NS, country, strings.ToLower(name))
 	if r.Redis != nil {
 		if v, err := r.Redis.Get(ctx, key).Result(); err == nil {
 			return v, nil
 		}
 	}
-	args, _ := json.Marshal(map[string]any{"query": name + " official website", "max_results": 5})
+	args, _ := json.Marshal(map[string]any{"query": strings.TrimSpace(name+" "+countryName(country)) + " official website", "max_results": 5})
 	raw, err := r.Web.Invoke(ctx, tenantID, string(args))
 	if err != nil {
 		return "", err
@@ -78,7 +82,7 @@ func (r *Resolver) Domain(ctx context.Context, tenantID uuid.UUID, name string) 
 	for _, x := range res.Results {
 		urls = append(urls, x.URL)
 	}
-	domain := PickDomain(name, urls)
+	domain := PickDomain(name, country, urls)
 	if r.Redis != nil {
 		ttl := resolveTTL
 		if domain == "" {
@@ -89,9 +93,50 @@ func (r *Resolver) Domain(ctx context.Context, tenantID uuid.UUID, name string) 
 	return domain, nil
 }
 
+// countryCode is a two-letter country in small letters, "ke" when it is missing or unknown.
+func countryCode(country string) string {
+	country = strings.ToLower(strings.TrimSpace(country))
+	if len(country) != 2 {
+		return "ke"
+	}
+	if r, err := language.ParseRegion(country); err != nil || !r.IsCountry() {
+		return "ke"
+	}
+	return country
+}
+
+// countryName is the country's English name for the web search.
+func countryName(country string) string {
+	r, err := language.ParseRegion(country)
+	if err != nil {
+		return ""
+	}
+	return display.English.Regions().Name(r)
+}
+
+// openEndings are two-letter endings that companies anywhere use, so they say nothing about the
+// country.
+var openEndings = map[string]bool{"ai": true, "co": true, "io": true, "me": true, "tv": true, "eu": true, "cc": true, "ly": true, "gg": true, "fm": true}
+
+// abroad reports whether a host ends in another country's code (artcafe.co.jp for a Kenyan
+// business).
+func abroad(host, country string) bool {
+	end := host[strings.LastIndex(host, ".")+1:]
+	if len(end) != 2 || end == country || openEndings[end] {
+		return false
+	}
+	if end == "uk" {
+		return country != "gb"
+	}
+	r, err := language.ParseRegion(end)
+	return err == nil && r.IsCountry()
+}
+
 // PickDomain chooses the result that is most likely the business's own site: never a social,
-// review or app-store page, and preferably a host that contains a word of the name.
-func PickDomain(name string, urls []string) string {
+// review or app-store page, never a site of another country, and only a host that contains a word
+// of the name.
+func PickDomain(name, country string, urls []string) string {
+	country = countryCode(country)
 	words := []string{}
 	for _, w := range strings.Fields(strings.ToLower(name)) {
 		w = strings.Trim(w, ".,&()-")
@@ -113,7 +158,7 @@ func PickDomain(name string, urls []string) string {
 				break
 			}
 		}
-		if skip {
+		if skip || abroad(host, country) {
 			continue
 		}
 		for _, w := range words {

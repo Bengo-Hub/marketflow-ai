@@ -173,7 +173,7 @@ func complaintSettings(resolver *providers.Resolver) func(ctx context.Context) a
 // cache: api_key, paid_enabled with paid_monthly_cap, and tenant_share. Paid use counts only
 // when the platform owner switched it on; code never switches it on (owner rule, 2026-10-22).
 // The details budget for winner tags is details_per_tenant, details_platform_monthly and
-// details_k (defaults 3, 50 and 3; 0 turns details off), and summary_model_class picks the
+// details_k (defaults 10, 100 and 3; 0 turns details off), and summary_model_class picks the
 // summary's model class (nano by default).
 func adIntelSettings(resolver *providers.Resolver) func(ctx context.Context) adintel.Settings {
 	return func(ctx context.Context) adintel.Settings {

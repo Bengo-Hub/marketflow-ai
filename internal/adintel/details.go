@@ -22,11 +22,15 @@ import (
 // read also counts in the SerpApi pool, so the account never passes its free 250 and the scans
 // always keep the rest of the pool. A used budget skips quietly: those winners stay untagged and
 // the scan never fails.
+//
+// Raised from 3 and 50 on 2026-12-29: with three tagged ads a month the writers knew how long a
+// rival's ad ran and almost never how it opened. 100 details still leave 150 free searches to the
+// scans.
 
 // Detail defaults, used when the provider row leaves a field unset.
 const (
-	DefaultDetailsPerTenant       = 3
-	DefaultDetailsPlatformMonthly = 50
+	DefaultDetailsPerTenant       = 10
+	DefaultDetailsPlatformMonthly = 100
 	DefaultDetailsK               = 3
 	detailsCacheTTL               = 30 * 24 * time.Hour
 	maxDetailRunes                = 400
@@ -130,7 +134,7 @@ func (s *Searcher) readText(ctx context.Context, cfg Settings, tenantID, region 
 func (s *Searcher) fetchDetails(ctx context.Context, key, advertiserID, creativeID, region string) (adText, error) {
 	q := url.Values{"engine": {"google_ads_transparency_center_ad_details"}, "advertiser_id": {advertiserID},
 		"creative_id": {creativeID}, "api_key": {key}}
-	if region != "" {
+	if region != "" && region != RegionAnywhere {
 		q.Set("region", region)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.Base+"/search.json?"+q.Encode(), nil)
@@ -139,7 +143,7 @@ func (s *Searcher) fetchDetails(ctx context.Context, key, advertiserID, creative
 	}
 	resp, err := s.HTTP.Do(req)
 	if err != nil {
-		return adText{}, err
+		return adText{}, plainError(err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
@@ -183,8 +187,9 @@ func firstNonEmpty(vs ...string) string {
 
 // TagWinners reads the words of the scan's top K winners, within the details budget, and tags
 // them with one decide call (tags.go). It sets Tags on the ads it could tag and returns how many.
-// Budget used, no decider or a failed decision all leave ads untagged: never an error.
-func (s *Searcher) TagWinners(ctx context.Context, d Decider, tenantID, region, brand string, ads []*Ad) int {
+// Budget used, no decider or a failed decision all leave ads untagged: never an error. Each ad's
+// details are read from the region it was found in.
+func (s *Searcher) TagWinners(ctx context.Context, d Decider, tenantID, brand string, ads []*Ad) int {
 	if d == nil {
 		return 0
 	}
@@ -192,12 +197,9 @@ func (s *Searcher) TagWinners(ctx context.Context, d Decider, tenantID, region, 
 	if !cfg.Details.enabled() {
 		return 0
 	}
-	if region == "" {
-		region = RegionKenya
-	}
 	var items []tagItem
 	for _, a := range topWinners(ads, cfg.Details.K) {
-		if t, ok := s.readText(ctx, cfg, tenantID, region, a); ok {
+		if t, ok := s.readText(ctx, cfg, tenantID, a.Region, a); ok {
 			items = append(items, tagItem{ad: a, text: t})
 		}
 	}

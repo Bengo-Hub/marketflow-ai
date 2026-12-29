@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -150,11 +151,14 @@ func complaintKey(query, country string) string {
 // maxScanQueries bounds one scan; a tenant's monthly share is far smaller anyway.
 const maxScanQueries = 10
 
-// Scan handles POST /api/v1/internal/adintel/scan {tenant_id, queries, region, brand} (S2S, the
-// weekly job): each competitor's winners, top 10. Cached answers are free. A used platform pool
-// stops the scan with quota_used, which stops the job for every tenant. A used tenant share affects
-// only this tenant, with share_used: cached queries are still answered, and the others are left out
-// of results, so the job keeps their earlier winners.
+// Scan handles POST /api/v1/internal/adintel/scan {tenant_id, queries, country, regions, brand,
+// competitors} (S2S, the research job): each competitor's winners, top 10. The job sends the
+// competitors that are due, the longest unread first. Each costs one search, in the business's own
+// country unless regions names another place for it ("anywhere" after an empty answer at home).
+// Cached answers are free. A used platform pool stops the scan with quota_used, which stops the job
+// for every tenant. A used tenant share affects only this tenant, with share_used: cached queries
+// are still answered, and the others are left out of results, so the job keeps their earlier
+// winners.
 //
 // The top winners across the scan then get decide tags (hook, angle, offer and relevance to brand,
 // the tenant's own brand context) within the separate details budget, and summary is a short brief
@@ -163,8 +167,13 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TenantID string   `json:"tenant_id"`
 		Queries  []string `json:"queries"`
-		Region   string   `json:"region"`
-		Brand    string   `json:"brand"`
+		// Country is the business's two-letter country; Regions is where to search for a
+		// competitor instead, by its name as sent in queries.
+		Country string            `json:"country"`
+		Regions map[string]string `json:"regions"`
+		// Competitors is how many the business follows in all, which sizes its monthly share.
+		Competitors int    `json:"competitors"`
+		Brand       string `json:"brand"`
 		// Domains are websites the owner confirmed or corrected, by competitor name.
 		Domains map[string]string `json:"domains"`
 	}
@@ -179,7 +188,7 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 		Query string       `json:"query"`
 		Ads   []adintel.Ad `json:"ads,omitempty"`
 		Error string       `json:"error,omitempty"`
-		// Domain is the website searched for a plain name, Region where the ads were found.
+		// Domain is the website searched for a plain name, Region where it was searched.
 		Domain string `json:"domain,omitempty"`
 		Region string `json:"region,omitempty"`
 	}
@@ -190,30 +199,24 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 		Summary   string   `json:"summary,omitempty"`
 	}{Results: []result{}}
 	tid, _ := uuid.Parse(req.TenantID)
-	region := req.Region
-	if region == "" {
-		region = adintel.RegionKenya
-	}
+	home := adintel.RegionFor(req.Country)
+	competitors := max(req.Competitors, len(req.Queries))
 	for _, q := range req.Queries {
+		region := home
+		if v := req.Regions[q]; v != "" {
+			region = v
+		}
 		search, domain := q, ""
 		if d := ownerDomain(req.Domains, q); d != "" {
 			search, domain = d, d
 		} else if h.resolver != nil && adintel.NeedsResolve(q) {
-			if d, err := h.resolver.Domain(r.Context(), tid, q); err != nil {
+			if d, err := h.resolver.Domain(r.Context(), tid, q, req.Country); err != nil {
 				h.logger.Info("competitor website not found", zap.String("name", q), zap.Error(err))
 			} else if d != "" {
 				search, domain = d, d
 			}
 		}
-		ads, err := h.searcher.Search(r.Context(), req.TenantID, search, region)
-		found := region
-		// Nothing in Kenya: one search anywhere, within the same quota (a regional brand often
-		// advertises from its home market).
-		if err == nil && len(ads) == 0 && region != adintel.RegionAnywhere {
-			if more, err2 := h.searcher.Search(r.Context(), req.TenantID, search, adintel.RegionAnywhere); err2 == nil && len(more) > 0 {
-				ads, found = more, adintel.RegionAnywhere
-			}
-		}
+		ads, err := h.searcher.Search(r.Context(), req.TenantID, search, region, competitors)
 		if errors.Is(err, adintel.ErrQuota) {
 			out.QuotaUsed = true
 			break
@@ -223,7 +226,7 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 			out.ShareUsed = true
 			continue
 		}
-		res := result{Query: q, Domain: domain, Region: found}
+		res := result{Query: q, Domain: domain, Region: region}
 		if err != nil {
 			h.logger.Warn("competitor scan failed", zap.String("tenant", req.TenantID), zap.Error(err))
 			res.Error = err.Error()
@@ -242,7 +245,7 @@ func (h *AdIntelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 				all = append(all, &out.Results[i].Ads[j])
 			}
 		}
-		if h.searcher.TagWinners(r.Context(), h.decider, req.TenantID, req.Region, req.Brand, all) > 0 {
+		if h.searcher.TagWinners(r.Context(), h.decider, req.TenantID, req.Brand, all) > 0 {
 			var tagged []adintel.Ad
 			for _, a := range all {
 				if a.Tags != nil {
@@ -265,13 +268,15 @@ func ownerDomain(domains map[string]string, name string) string {
 	return ""
 }
 
-// Quota handles GET /api/v1/internal/adintel/quota?tenant_id= (S2S, the research page): this
-// month's scan and details budgets for the tenant, read from the counters without a search.
+// Quota handles GET /api/v1/internal/adintel/quota?tenant_id=&competitors= (S2S, the research
+// page): this month's scan and details budgets for the tenant, read from the counters without a
+// search.
 func (h *AdIntelHandler) Quota(w http.ResponseWriter, r *http.Request) {
 	tid := r.URL.Query().Get("tenant_id")
 	if _, err := uuid.Parse(tid); err != nil {
 		writeError(w, http.StatusBadRequest, "tenant_id must be a UUID")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.searcher.Quota(r.Context(), tid))
+	competitors, _ := strconv.Atoi(r.URL.Query().Get("competitors"))
+	writeJSON(w, http.StatusOK, h.searcher.Quota(r.Context(), tid, competitors))
 }

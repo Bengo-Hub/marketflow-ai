@@ -453,10 +453,15 @@ func (r *Runtime) WriteVideoScript(ctx context.Context, in VideoScriptRequest) (
 
 // finishVideoScript polishes a parsed video_script reply (runStep): delivery tags cleaned,
 // an unknown approach cleared and the speakers made consistent for the playbook.
-func (r *Runtime) finishVideoScript(raw json.RawMessage, playbook, approach string) json.RawMessage {
+func (r *Runtime) finishVideoScript(raw json.RawMessage, playbook, approach string, m *MarketSignals) json.RawMessage {
 	var v VideoScript
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return raw
+	}
+	if v.Strategy != nil {
+		if v.Strategy.Play = knownPlay(m, v.Strategy.Play); *v.Strategy == (Strategy{}) {
+			v.Strategy = nil
+		}
 	}
 	r.polishScript(&v, playbook, approach, "")
 	b, err := json.Marshal(v)

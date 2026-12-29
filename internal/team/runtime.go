@@ -646,7 +646,7 @@ func (r *Runtime) runStep(ctx context.Context, tenantID uuid.UUID, st plannedSte
 		parsed, perr := parseContract(st.playbook.OutputContract, reply, n)
 		if perr == nil {
 			if st.playbook.OutputContract == "video_script" {
-				parsed = r.finishVideoScript(parsed, st.playbook.Key, spec.Approach)
+				parsed = r.finishVideoScript(parsed, st.playbook.Key, spec.Approach, tc.MarketSignals)
 			}
 			out.Output, out.Error = parsed, ""
 			return out

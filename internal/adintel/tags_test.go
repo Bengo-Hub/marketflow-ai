@@ -135,11 +135,11 @@ func adPointers(ads []Ad) []*Ad {
 func TestTagWinnersTopKWithinDetailsBudget(t *testing.T) {
 	srv, _, details := fakeSerpApiWithDetails(t)
 	s := testSearcher(t, srv.URL, Settings{Key: "k", TenantShare: 10, Details: DetailSettings{PerTenant: 3, PlatformMonthly: 50, K: 1}})
-	ads, err := s.Search(context.Background(), "t1", "rival.co.ke", "")
+	ads, err := s.Search(context.Background(), "t1", "rival.co.ke", "", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "", "cakes", adPointers(ads)); n != 1 {
+	if n := s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "cakes", adPointers(ads)); n != 1 {
 		t.Fatalf("K=1 tags one winner, got %d", n)
 	}
 	if ads[0].Tags == nil || ads[1].Tags != nil {
@@ -149,12 +149,12 @@ func TestTagWinnersTopKWithinDetailsBudget(t *testing.T) {
 		t.Fatalf("one details read, got %d", details.Load())
 	}
 	// A second tenant tagging the same winner reads the shared cache: no outbound call.
-	again, _ := s.Search(context.Background(), "t2", "rival.co.ke", "")
-	s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t2", "", "cakes", adPointers(again))
+	again, _ := s.Search(context.Background(), "t2", "rival.co.ke", "", 1)
+	s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t2", "cakes", adPointers(again))
 	if details.Load() != 1 {
 		t.Fatalf("the details cache is shared across tenants, got %d reads", details.Load())
 	}
-	q := s.Quota(context.Background(), "t1")
+	q := s.Quota(context.Background(), "t1", 1)
 	if q.Details.TenantUsed != 1 || q.Scan.PlatformUsed != 2 {
 		t.Fatalf("a details read counts in the details share and the SerpApi pool: %+v", q)
 	}
@@ -163,8 +163,8 @@ func TestTagWinnersTopKWithinDetailsBudget(t *testing.T) {
 func TestTagWinnersSpentBudgetSkipsQuietly(t *testing.T) {
 	srv, _, details := fakeSerpApiWithDetails(t)
 	s := testSearcher(t, srv.URL, Settings{Key: "k", TenantShare: 10, Details: DetailSettings{PerTenant: 1, PlatformMonthly: 50, K: 2}})
-	ads, _ := s.Search(context.Background(), "t1", "rival.co.ke", "")
-	n := s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "", "cakes", adPointers(ads))
+	ads, _ := s.Search(context.Background(), "t1", "rival.co.ke", "", 1)
+	n := s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "cakes", adPointers(ads))
 	if n != 1 || details.Load() != 1 {
 		t.Fatalf("a share of 1 reads and tags one winner; the other stays untagged: n=%d reads=%d", n, details.Load())
 	}
@@ -176,12 +176,12 @@ func TestTagWinnersSpentBudgetSkipsQuietly(t *testing.T) {
 func TestTagWinnersDetailsOffOrNoDecider(t *testing.T) {
 	srv, _, details := fakeSerpApiWithDetails(t)
 	s := testSearcher(t, srv.URL, Settings{Key: "k", TenantShare: 10})
-	ads, _ := s.Search(context.Background(), "t1", "rival.co.ke", "")
-	if s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "", "b", adPointers(ads)) != 0 || details.Load() != 0 {
+	ads, _ := s.Search(context.Background(), "t1", "rival.co.ke", "", 1)
+	if s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "b", adPointers(ads)) != 0 || details.Load() != 0 {
 		t.Fatal("a zero details budget turns tags off without a call")
 	}
 	s2 := testSearcher(t, srv.URL, Settings{Key: "k", TenantShare: 10, Details: DefaultDetailSettings()})
-	if s2.TagWinners(context.Background(), nil, "t1", "", "b", adPointers(ads)) != 0 || details.Load() != 0 {
+	if s2.TagWinners(context.Background(), nil, "t1", "b", adPointers(ads)) != 0 || details.Load() != 0 {
 		t.Fatal("no decider means no details read")
 	}
 }
@@ -190,12 +190,12 @@ func TestTagWinnersDetailsOffOrNoDecider(t *testing.T) {
 func TestDetailsPoolLeavesScansTheRest(t *testing.T) {
 	srv, searches, details := fakeSerpApiWithDetails(t)
 	s := testSearcher(t, srv.URL, Settings{Key: "k", TenantShare: 10, Details: DetailSettings{PerTenant: 5, PlatformMonthly: 1, K: 2}})
-	ads, _ := s.Search(context.Background(), "t1", "rival.co.ke", "")
-	s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "", "b", adPointers(ads))
+	ads, _ := s.Search(context.Background(), "t1", "rival.co.ke", "", 1)
+	s.TagWinners(context.Background(), &tagDecider{answer: confident}, "t1", "b", adPointers(ads))
 	if details.Load() != 1 {
 		t.Fatalf("the details pool of 1 allows one read, got %d", details.Load())
 	}
-	if _, err := s.Search(context.Background(), "t1", "other.co.ke", ""); err != nil || searches.Load() != 2 {
+	if _, err := s.Search(context.Background(), "t1", "other.co.ke", "", 1); err != nil || searches.Load() != 2 {
 		t.Fatalf("scans keep searching after the details pool is used: err=%v searches=%d", err, searches.Load())
 	}
 }

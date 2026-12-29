@@ -92,6 +92,8 @@ type Strategy struct {
 	Flip       string `json:"flip,omitempty"`
 	Fix        string `json:"fix,omitempty"`
 	Hypothesis string `json:"hypothesis,omitempty"`
+	// Play is the id of the play the script follows (MarketSignals.Plays), "" for none.
+	Play string `json:"play,omitempty"`
 }
 
 // VideoScript is the video_script contract.
@@ -187,7 +189,7 @@ type ReviewFindings struct {
 // contractShapes are the JSON shapes shown to the model.
 var contractShapes = map[string]string{
 	"ad_copy_batch":    `{"variants":[{"id":"v1","format":"","angle":"","hook":"","headline":"","primary_text":"","cta":"","hypothesis":"","source":""}]}`,
-	"video_script":     `{"format":"","approach":"","hooks":["","",""],"scenes":[{"id":"s1","duration_s":3,"shot":"presenter|product_clip|product_scene|owner_footage|end_card|b_roll","asset":1,"move":"","visual":"","setting":"","voiceover":"","caption":"","sfx":"","speaker":"male|female|"}],"cta":"","mood":"","actor":"","strategy":{"pattern":"","flip":"","fix":"","hypothesis":""}}`,
+	"video_script":     `{"format":"","approach":"","hooks":["","",""],"scenes":[{"id":"s1","duration_s":3,"shot":"presenter|product_clip|product_scene|owner_footage|end_card|b_roll","asset":1,"move":"","visual":"","setting":"","voiceover":"","caption":"","sfx":"","speaker":"male|female|"}],"cta":"","mood":"","actor":"","strategy":{"pattern":"","flip":"","fix":"","hypothesis":"","play":""}}`,
 	"poster_brief":     `{"headline":"","subline":"","cta":"","layout":"","points":[],"accent_word":"","image_prompt":"","sizes":["1080x1080","1080x1350","1080x1920"]}`,
 	"social_posts":     `{"posts":[{"platform":"","hook":"","text":"","visual":""}]}`,
 	"content_calendar": `{"pillars":[""],"items":[{"day":"","platform":"","pillar":"","format":"","hook":"","cta":"","ad_candidate":false,"offering":""}]}`,
@@ -311,7 +313,7 @@ func parseContract(contract, reply string, n int) (json.RawMessage, error) {
 			v.Actor = ""
 		}
 		if st := v.Strategy; st != nil {
-			if tooLong(st.Pattern, st.Flip, st.Fix, st.Hypothesis) {
+			if tooLong(st.Pattern, st.Flip, st.Fix, st.Hypothesis, st.Play) {
 				return nil, fmt.Errorf("video_script: oversized strategy")
 			}
 			if *st == (Strategy{}) {
