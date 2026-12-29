@@ -182,7 +182,7 @@ func (a *Assembler) fitUnder(ctx context.Context, raw, vf, out string, w, h int,
 func reframeSourceOK(tenantID uuid.UUID, raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return fmt.Errorf("media: the source must be an http(s) link")
+		return fmt.Errorf("%w: the source must be an http(s) link", ErrReframeSource)
 	}
 	if !strings.Contains(u.Path, "/"+tenantID.String()+"/") {
 		return ErrReframeSource

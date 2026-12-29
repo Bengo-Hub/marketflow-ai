@@ -131,23 +131,32 @@ func (f *Filter) CheckForTenant(response, businessType string) (string, bool, st
 // broke it, in language a model can act on; empty when the text passes. The safe rewrite (one
 // more model try) adds them to the prompt (owner, 2026-11-14).
 func (f *Filter) Violations(response, businessType string) []string {
-	t := rules.lookup(businessType)
 	var out []string
-	add := func(reason string, re *regexp.Regexp) {
-		if m := re.FindString(response); m != "" {
-			out = append(out, fmt.Sprintf("%s (you wrote %q)", reason, m))
-		}
+	for _, b := range f.Breaches(response, businessType) {
+		out = append(out, fmt.Sprintf("%s (you wrote %q)", b.Reason, b.Quote))
 	}
+	return out
+}
+
+// Breach is one rule a text breaks and the words that broke it.
+type Breach struct{ Reason, Quote string }
+
+// Breaches lists every rule the text breaks for the business type; empty when the text passes.
+func (f *Filter) Breaches(response, businessType string) []Breach {
+	t := rules.lookup(businessType)
+	var out []Breach
 	if t.Strict == TypeFLP {
 		for _, re := range f.blockedPatterns {
-			add("Forever Living rule: no medical cure, treatment or prevention claims, no income promises", re)
+			if m := re.FindString(response); m != "" {
+				out = append(out, Breach{Reason: "Forever Living rule: no medical cure, treatment or prevention claims, no income promises", Quote: m})
+			}
 		}
 		return out
 	}
 	// Blocks go through find, so a refusal a block allows (allow_negated) is not listed either.
 	addBlock := func(reason string, b *Block) {
 		if m, hit := b.find(response); hit {
-			out = append(out, fmt.Sprintf("%s (you wrote %q)", reason, m))
+			out = append(out, Breach{Reason: reason, Quote: m})
 		}
 	}
 	for i := range rules.baselineBlocks {

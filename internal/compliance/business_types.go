@@ -1,7 +1,9 @@
 package compliance
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
@@ -94,6 +96,13 @@ func mustLoad() *catalog {
 		panic(err.Error())
 	}
 	return c
+}
+
+// RulesHash names the rules in force: it changes with any edit of the business types file.
+func RulesHash() string {
+	raw, _ := dataFS.ReadFile("data/business_types.yaml") // mustLoad read it at start
+	h := sha256.Sum256(raw)
+	return hex.EncodeToString(h[:8])
 }
 
 // parseCatalog reads and validates the business types file.

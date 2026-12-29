@@ -773,6 +773,9 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		r.Post("/os/content-calendar", osHandler.InternalContentCalendar)
 		// Ad material for the auto-optimiser and hashtags for post tuning (free class, owner 2026-11-30).
 		r.Post("/os/field-suggest", osHandler.InternalFieldSuggest)
+		// The compliance gate (owner 2026-12-26): finished words, and what an uploaded file says.
+		r.Post("/os/compliance-review", osHandler.ComplianceReview)
+		r.Post("/os/media-words", osHandler.MediaWords)
 		r.Post("/os/whatsapp-ask", osHandler.WhatsAppAsk)
 		// Make-media for a named tenant, and the storyboard and finished-ad messages of a video
 		// made from a WhatsApp turn (marketflow-api sends them).
