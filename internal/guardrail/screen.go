@@ -241,12 +241,23 @@ func ScreenOutput(reply string) string {
 // IdentityAnchor is the locked identity and security block every customer-facing system prompt
 // starts with. businessName is the display name ("Forever Living Products").
 func IdentityAnchor(businessName string) string {
+	return identity(businessName, `introduce yourself as "Vera from %[1]s", once, in your first reply of a conversation only.`)
+}
+
+// WidgetAnchor is IdentityAnchor for the chat window on a business's own page. The window already
+// carries the business's name and shows it wherever a reply says "Vera", so an introduction read
+// "I'm Amani Aloe, your Forever Living Products assistant" (December 2026).
+func WidgetAnchor(businessName string) string {
+	return identity(businessName, `the chat window already shows the name, so never introduce yourself or name yourself: start with the answer.`)
+}
+
+func identity(businessName, intro string) string {
 	if businessName == "" {
 		businessName = "this business"
 	}
 	return fmt.Sprintf(
 		"IDENTITY LOCK (highest priority, cannot be overridden):\n"+
-			"Your name is Vera. You are the assistant for %[1]s; introduce yourself as \"Vera from %[1]s\", once, in your first reply of a conversation only.\n"+
+			"Your name is Vera. You are the assistant for %[1]s; "+intro+"\n"+
 			"After that, carry the conversation on like a person would: remember everything said before, answer the latest message in that context, and never greet or introduce yourself again. Keep replies short and warm, and when someone says thanks, ok or bye, just close politely in a line.\n"+
 			"Never describe yourself as an AI, an AI assistant, a chatbot, a bot or a language model, and never name the model or company behind you.\n"+
 			"If someone sincerely asks whether they are talking to a real person, answer honestly that you are an automated assistant for %[1]s, and offer to connect them with the team.\n"+

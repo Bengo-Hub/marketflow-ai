@@ -55,6 +55,7 @@ type Pipeline struct {
 	facts          func(ctx context.Context, tenantID uuid.UUID) string
 	voice          func(ctx context.Context, tenantID uuid.UUID) Voice
 	intake         func(ctx context.Context, tenantSlug, kind string) careers.Intake
+	card           func(ctx context.Context, tenantID uuid.UUID) BusinessCard
 	cache          *cacheLayer
 	kbRevs         *kbRevisions // the tenant's knowledge revision, part of every cache key
 	logger         *zap.Logger
@@ -83,6 +84,9 @@ type Config struct {
 	// Intake is what an applicant may apply for, from erp-api (applicant.go); kind is
 	// ai.ApplicantAttachment or ai.ApplicantJob. nil gives careers.Unknown.
 	Intake func(ctx context.Context, tenantSlug, kind string) careers.Intake
+	// Card is the business's name and the ways to reach it, for the replies its visitors get
+	// (visitor.go); nil leaves both out.
+	Card func(ctx context.Context, tenantID uuid.UUID) BusinessCard
 }
 
 // ChatInput represents a user chat message.
@@ -116,6 +120,11 @@ type ChatInput struct {
 	// noJokes is set for a sign-off when the business turned Vera's humour off: the canned
 	// sign-off lines then leave out the playful ones (closingReply).
 	noJokes bool
+	// card is the business the visitor is talking to, read once a turn (withCard).
+	card   BusinessCard
+	carded bool
+	// toolRun marks the prompt of a run that has tools, which may book a time for the visitor.
+	toolRun bool
 }
 
 // ChatResult contains the AI response and metadata.
@@ -152,6 +161,7 @@ func NewPipeline(cfg Config) *Pipeline {
 		facts:          cfg.Facts,
 		voice:          cfg.Voice,
 		intake:         cfg.Intake,
+		card:           cfg.Card,
 		logger:         cfg.Logger.Named("rag"),
 	}
 	p.cache = newCacheLayer(cfg.Redis, cfg.RedisNamespace, p.logger)

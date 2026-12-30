@@ -10,6 +10,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-ai/internal/library"
+	"github.com/bengobox/marketflow-ai/internal/promptopt"
 )
 
 func playMarket() *MarketSignals {
@@ -94,6 +95,30 @@ func TestFinishVideoScriptKeepsOnlyAListedPlay(t *testing.T) {
 	}
 	if st := read(r.finishVideoScript(json.RawMessage(script(`{"play":"made.up"}`)), "", "", nil)); st != nil {
 		t.Fatalf("nothing left, no strategy: %+v", st)
+	}
+}
+
+// The shared set has no business context, so its plays come with the request.
+func TestSharedIdeasFollowTheSentPlays(t *testing.T) {
+	first, second := idea("Question", "video", "Aloe Gel", "a", ""), idea("Poster", "poster", "Aloe Gel", "b", "")
+	first.Play, second.Play = "[fix.slow_service]", "made.up"
+	var user string
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(_, u string) string {
+		user = u
+		return ideasJSON(first, second)
+	}, nil)
+	in := TodayRequest{Shared: true, BusinessType: "flp", Date: "2026-12-29", Count: 2, Plays: playMarket().Plays,
+		Offerings: []TodayOffering{{Name: "Aloe Gel", Description: "A gel to drink."}}}
+	res, err := r.TodayPrompts(context.Background(), in)
+	if err != nil || len(res.Prompts) != 2 {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	if !strings.Contains(user, "[question.pain]") || res.Prompts[0].Play != "fix.slow_service" || res.Prompts[1].Play != "" {
+		t.Fatalf("plays %q and %q, user message:\n%s", res.Prompts[0].Play, res.Prompts[1].Play, user)
+	}
+	in.Plays = nil
+	if _, err := r.TodayPrompts(context.Background(), in); err != nil || strings.Contains(user, "PLAYS") {
+		t.Fatalf("no plays sent, none shown (%v)", err)
 	}
 }
 

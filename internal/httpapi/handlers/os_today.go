@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -21,6 +22,7 @@ type todayPromptsRequest struct {
 	BusinessType string               `json:"business_type"`
 	Offerings    []team.TodayOffering `json:"offerings"`
 	MarketFacts  []string             `json:"market_facts"`
+	Plays        []team.PlaySignal    `json:"plays"`
 	Language     string               `json:"language"`
 	Place        string               `json:"place"`
 	// StoryCount asks for story ideas too (plan feature marketflow_story_ideas); 0 writes none.
@@ -48,10 +50,11 @@ func (h *OSHandler) TodayPrompts(w http.ResponseWriter, r *http.Request) {
 	if len(req.MarketFacts) > 20 {
 		req.MarketFacts = req.MarketFacts[:20]
 	}
+	started := time.Now()
 	res, err := h.runtime.TodayPrompts(r.Context(), team.TodayRequest{
 		TenantID: tenantID, Date: req.Date, Count: req.Count, ModelClass: req.ModelClass, Shared: req.Shared,
 		BusinessType: req.BusinessType, Offerings: req.Offerings, MarketFacts: req.MarketFacts, Language: req.Language, Place: req.Place,
-		StoryCount: req.StoryCount,
+		Plays: req.Plays, StoryCount: req.StoryCount,
 	})
 	if err != nil {
 		h.logger.Warn("today's ideas not written", zap.String("tenant_id", req.TenantID), zap.Error(err))
@@ -66,5 +69,11 @@ func (h *OSHandler) TodayPrompts(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]any{"error": err.Error(), "cost_usd": cost})
 		return
 	}
+	step := team.TurnStep{Member: "strategist", Task: "Ideas for " + req.Date}
+	if len(req.MarketFacts) > 0 {
+		step.Tools = []string{"market_research"}
+	}
+	h.keepTurn(r.Context(), team.Turn{TenantID: tenantID, RunID: "ideas:" + req.Date, Source: team.SourceIdeas,
+		Steps: []team.TurnStep{step}}, !req.Shared, started)
 	writeJSON(w, http.StatusOK, res)
 }

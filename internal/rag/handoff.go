@@ -34,7 +34,7 @@ var handoffLines = []string{
 // handoffReply is the template handoff, with the business's contacts the first time only.
 func handoffReply(input ChatInput) string {
 	reply := pick(input, handoffLines...)
-	if line := contactLine(promptPersona(input.BusinessType)); !saidBefore(input.History)(line) {
+	if line := contactFor(input); !saidBefore(input.History)(line) {
 		reply += " " + line
 	}
 	return reply

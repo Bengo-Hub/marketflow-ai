@@ -119,6 +119,7 @@ func (h *OSHandler) InternalContentCalendar(w http.ResponseWriter, r *http.Reque
 		}
 		chargeKey = key
 	}
+	started := time.Now()
 	meter := &llm.Meter{}
 	ctx, cancel := context.WithTimeout(llm.WithMeter(r.Context(), meter), 100*time.Second)
 	defer cancel()
@@ -136,6 +137,8 @@ func (h *OSHandler) InternalContentCalendar(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "error": "the strategist did not return a calendar"})
 		return
 	}
+	turn, worked := team.TurnOf(tenantID, "planner:"+in.RunID, team.SourcePlanner, "Weekly content plan", res)
+	h.keepTurn(ctx, turn, worked, started)
 	findings := res.Findings
 	if findings == nil {
 		findings = []team.Finding{}

@@ -105,19 +105,18 @@ func kbFallback(input ChatInput, chunks []SearchResult) string {
 		if text == "" {
 			continue
 		}
-		return "Here is what I can share on that:\n\n" + text + "\n\n" + contactLine(input.BusinessType)
+		return "Here is what I can share on that:\n\n" + text + "\n\n" + contactFor(input)
 	}
 	if input.PublicMode && input.Sales == nil {
 		return handoffReply(input) // a visitor is told the team will follow up
 	}
-	return "I can't answer that right now. " + contactLine(input.BusinessType)
+	return "I can't answer that right now. " + contactFor(input)
 }
 
-// escalateMessage hands the visitor to a person.
+// escalateMessage points a signed-in person, or a visitor of Codevertex's site, to a person. The
+// visitors of any other business get personReply.
 func escalateMessage(businessType string) string {
 	switch promptPersona(businessType) { // the persona, not the raw type: Codevertex is "saas"
-	case "flp":
-		return "I'd be happy to connect you with your FBO directly. You can reach them via WhatsApp for a personal conversation, or book a virtual meeting."
 	case "codevertex":
 		return "I'd be happy to connect you with the Codevertex Africa Limited team. You can reach us at info@codevertexafrica.com, call +254 743 793 901, or visit our office at Pioneer House, Oginga-Odinga Road, Kisumu."
 	case "cafe":
@@ -131,7 +130,7 @@ func escalateMessage(businessType string) string {
 func contactLine(businessType string) string {
 	switch businessType {
 	case "flp":
-		return "For more, message your Forever Business Owner on WhatsApp using the button above."
+		return "For more, message us on WhatsApp with the button above."
 	case "codevertex":
 		return "For more, email info@codevertexafrica.com or call +254 743 793 901."
 	case "cafe":

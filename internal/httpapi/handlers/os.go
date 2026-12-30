@@ -403,6 +403,7 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 	if h.teamTurn(ctx, r, tenantID, req, runID, turnKey, sink) {
 		return
 	}
+	started := time.Now()
 	available := h.balance(ctx, tenantID)
 	meter := &llm.Meter{}
 	ctx = llm.WithMeter(ctx, meter)
@@ -500,6 +501,12 @@ func (h *OSHandler) runTurn(ctx context.Context, r *http.Request, tenantID uuid.
 		out.CreditsCharged += h.chargeTurnOverrun(ctx, tenantID, runID, "Marketing team request", out.CreditsCharged, meter)
 	}
 	h.keepRun(ctx, tenantID, req, runID, res)
+	source := team.SourcePortal
+	if req.viaWhatsApp {
+		source = team.SourceWhatsApp
+	}
+	turn, worked := team.TurnOf(tenantID, runID, source, req.Text, res)
+	h.keepTurn(ctx, turn, worked, started)
 	out.Reply = chatReply(out)
 	if !req.viaWhatsApp { // WhatsApp turns are kept by the WhatsApp handlers (recordWhatsApp)
 		h.recordTurn(ctx, tenantID, sid, channel, req.Text, turnAnswer(out), string(res.Route))

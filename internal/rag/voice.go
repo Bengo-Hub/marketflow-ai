@@ -77,6 +77,7 @@ HOW YOU TALK (this replaces any length or format rule above, such as "150-300 wo
 		b.WriteString(`
 - Reply in the visitor's language. When they mix English and Swahili or Sheng, mix the same way and about as much (for example "Sawa, hiyo inawezekana. The course runs for 8 weeks"). When they write only English, reply only in English. Keep names, prices, dates and links exact in any language.`)
 	}
+	b.WriteString(readingRule(input)) // visitor.go
 	return b.String()
 }
 

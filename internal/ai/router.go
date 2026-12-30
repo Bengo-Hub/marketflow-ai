@@ -67,7 +67,8 @@ Categories:
 - "integration_interest": User wants to CONNECT or INTEGRATE something with the Codevertex platform: KRA eTIMS/tax fiscalization, M-Pesa/Airtel Money/card payments (PayHero, Paystack), sending SMS/WhatsApp/email from their system, sign-in with Codevertex accounts (SSO), their own app or website using our POS/stock/order APIs or webhooks, moving data from another system, barcode/label/receipt printers, TruLoad weighing hardware/software, camera systems, PLCs, sensors, Arduino, or other hardware automation. A question about how a feature works that names none of these as something to connect is not integration_interest. This is a Codevertex integration topic, NOT general programming — e.g. "how do I integrate eTIMS", "can you connect to our weighbridge", "we want to hook up our PLC/Arduino/cameras to your system" are integration_interest, not off_topic
 - "applicant": The user asks the business for an industrial attachment (in Kenya, a student's work placement), an internship or a job, wants to send a CV, or follows up on such a request (dates, duration, their course). They are not buying anything. Asking to ENROL in a course is course_inquiry, not applicant
 - "off_topic": Questions unrelated to business products, services, or the company — includes general programming tutorials, code samples unrelated to a Codevertex service, weather, sports, politics, homework, cooking, general knowledge
-- "escalate": User explicitly asks to speak to a human, requests a call, or expresses serious frustration`
+- "book_call": User wants a phone call, a meeting or a demo ("book a call", "call me", "can we meet")
+- "escalate": User explicitly asks for a human instead of the assistant, or expresses serious frustration`
 
 // Classification is the full router output.
 type Classification struct {
@@ -123,9 +124,14 @@ func HeuristicClassify(question string) (Classification, bool) {
 		}
 	}
 
+	// A call or a meeting is booked, never answered with a help ticket (bookcall.go).
+	if CallAsk(q) {
+		return Classification{Intent: IntentBookCall, Confidence: 0.95}, true
+	}
+
 	// Escalation signals.
 	escalatePatterns := []string{
-		"speak to a human", "talk to a person", "call me",
+		"speak to a human", "talk to a person",
 		"connect me to", "real person", "agent please",
 		"i want to complain", "this is frustrating",
 	}
@@ -193,12 +199,15 @@ func HeuristicClassify(question string) (Classification, bool) {
 
 	// Service inquiry signals.
 	servicePatterns := []string{
-		"marketflow", "ordering", "pos ", "point of sale", "logistics",
-		"isp billing", "erp", "inventory", "subscriptions", "notifications",
-		"auth", "sso", "truload", "finance service", "treasury",
+		"marketflow", "ordering", "point of sale", "logistics",
+		"isp billing", "inventory", "subscriptions", "notifications",
+		"truload", "finance service", "treasury",
+		// Whole words only: "authentic" and "enterprise" are no platform questions.
+		" pos ", " erp ", " auth ", " sso ",
 	}
+	words := " " + strings.TrimSpace(notWord.ReplaceAllString(q, " ")) + " "
 	for _, p := range servicePatterns {
-		if strings.Contains(q, p) {
+		if strings.Contains(words, p) {
 			return Classification{Intent: IntentServiceInquiry, Confidence: 0.85}, true
 		}
 	}
@@ -278,7 +287,7 @@ func (r *Router) ClassifyFor(ctx context.Context, question, business string) (Cl
 	switch intent {
 	case IntentSimpleFAQ, IntentProductQA, IntentBusinessOpp, IntentRecruitment, IntentTaskExecute,
 		IntentOffTopic, IntentEscalate, IntentServiceInquiry, IntentCourseInquiry, IntentSupportRequest, IntentDataQuery,
-		IntentIntegrationInterest, IntentApplicant:
+		IntentIntegrationInterest, IntentApplicant, IntentBookCall:
 		r.logger.Debug("classified intent",
 			zap.String("intent", string(intent)),
 			zap.Float64("confidence", result.Confidence),

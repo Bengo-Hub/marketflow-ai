@@ -55,6 +55,11 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 			Confidence: 0.99, Model: "scope_guard",
 		}, nil
 	}
+	// Keyboard mash is asked about again, without a model and without a credit (visitor.go).
+	if unclear(input) {
+		return &ChatResult{Response: unclearReply(input), Intent: IntentUnclear, Confidence: 1.0, Model: "template"}, nil
+	}
+	input = p.withCard(ctx, input)
 
 	// ── L1: exact cache ──────────────────────────────────────────────────
 	// Skip caches when conversation history exists — the response must be
@@ -64,13 +69,14 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// the integration intent found by the classifier is checked again below.
 	input.formTurn = IntegrationForm(input.BusinessType, "", input.Question) != nil
 	// A sales reply is written for this lead and campaign: never read from or written to a cache.
-	// An applicant's answer depends on today's intake (applicant.go).
+	// An applicant's answer depends on today's intake (applicant.go), and one to a message with the
+	// visitor's own number may carry their name (visitor.go).
 	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" ||
-		ai.ApplicantKind(input.Question) != ""
+		ai.ApplicantKind(input.Question) != "" || personal(input)
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, p.cacheAudience(ctx, input), input.Question); ok {
 			p.logger.Debug("L1 exact cache hit", zap.Duration("latency", time.Since(started)))
-			filtered := p.applyFilter(resp, input.BusinessType)
+			filtered := p.applyFilter(resp, input)
 			return &ChatResult{Response: filtered, RawResponse: resp, Cached: true, Intent: "cached"}, nil
 		}
 	}
@@ -85,7 +91,8 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	if input.applicant != "" {
 		skipCache = true
 	}
-	if !input.formTurn && IntegrationForm(input.BusinessType, intent, input.Question) != nil {
+	// A call or a meeting is about this visitor's own time, so no stored answer fits it either.
+	if !input.formTurn && (intent == ai.IntentBookCall || IntegrationForm(input.BusinessType, intent, input.Question) != nil) {
 		input.formTurn = true
 		skipCache = true
 	}
@@ -141,7 +148,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 		if resp, ok := p.cache.getSemantic(ctx, input.TenantID, p.cacheAudience(ctx, input), embedding); ok {
 			// Semantic hit — apply per-request filter (raw responses are cached).
 			p.logger.Debug("L2 semantic cache hit", zap.Duration("latency", time.Since(started)))
-			filtered := p.applyFilter(resp, input.BusinessType)
+			filtered := p.applyFilter(resp, input)
 			return &ChatResult{Response: filtered, RawResponse: resp, Cached: true, Intent: string(intent), Confidence: confidence, Model: "semantic_cache"}, nil
 		}
 	}
@@ -171,7 +178,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
 			answer = withHelpLink(answer, contextChunks) // cite the help article (C4)
 			return &ChatResult{
-				Response: p.applyFilter(answer, input.BusinessType), RawResponse: answer,
+				Response: p.applyFilter(answer, input), RawResponse: answer,
 				Intent: string(intent), Confidence: confidence, Sources: 1, Model: ModelKnowledgeBase,
 			}, nil
 		}
@@ -194,7 +201,9 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// always use the agent regardless of public mode.
 	intentNeedsTools := intent == ai.IntentRecruitment ||
 		intent == ai.IntentTaskExecute ||
-		intent == ai.IntentBusinessOpp
+		intent == ai.IntentBusinessOpp ||
+		// The free times and the booking come from tools; a sales reply has its own brief.
+		(intent == ai.IntentBookCall && input.Sales == nil)
 	intentNeedsLiveData := intent == ai.IntentDataQuery ||
 		intent == ai.IntentServiceInquiry ||
 		intent == ai.IntentCourseInquiry
@@ -227,8 +236,10 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	if useAgent {
-		sys := p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent)) + questionKnowledge(contextChunks) +
-			salesBrief(input.Sales) + ownerBrief(input.Owner) + p.voiceRule(ctx, input)
+		withTools := input
+		withTools.toolRun = true
+		sys := p.withFacts(ctx, input.TenantID, p.agentPrompt(input, intent)) + questionKnowledge(contextChunks) +
+			salesBrief(input.Sales) + ownerBrief(input.Owner) + p.voiceRule(ctx, withTools)
 		agentInput := agent.Input{
 			TenantID:     input.TenantID,
 			SystemPrompt: sys,
@@ -285,7 +296,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
+	systemPrompt := p.withFacts(ctx, input.TenantID, p.systemPrompt(input, intent, contextChunks)) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
 		handoffRule(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
@@ -301,7 +312,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 		p.logger.Warn("all models failed; answering from the knowledge base", zap.Error(err))
 		fb := withHelpLink(kbFallback(input, contextChunks), contextChunks)
 		return &ChatResult{
-			Response: p.applyFilter(fb, input.BusinessType), RawResponse: fb,
+			Response: p.applyFilter(fb, input), RawResponse: fb,
 			Intent: string(intent), Confidence: confidence, Sources: len(contextChunks), Model: ModelKBFallback,
 		}, nil
 	}

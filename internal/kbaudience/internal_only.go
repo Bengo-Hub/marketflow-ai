@@ -26,16 +26,24 @@ func Public(ctx context.Context) bool {
 	return v
 }
 
-// PublicClause returns a SQL condition, to AND into a knowledge_base_entries query, that drops the
-// internal entries when public is true and is always true otherwise. alias is the entries table
-// alias ("" for none).
-func PublicClause(alias string, public bool) string {
+// PublicClause returns a SQL condition, to AND into a knowledge_base_entries query, that keeps what
+// a business's visitors may read when public is true, and is always true otherwise. alias is the
+// entries table alias ("" for none) and tenantParam the placeholder holding the tenant UUID.
+//
+// Two kinds of entries never reach a visitor: the internal ones, and Codevertex's own texts about
+// its products (scope platform). Those are for Codevertex's visitors and for signed-in owners who
+// use the platform. On 28 December 2026 a visitor who asked a Forever distributor how to pay was
+// told about "our Treasury system, PayHero, Paystack" and a business ledger: a Codevertex POS entry.
+// The shared Forever sets stay, for Forever businesses only (Clause).
+func PublicClause(alias, tenantParam string, public bool) string {
 	if !public {
 		return "TRUE"
 	}
-	col := "metadata"
-	if alias != "" {
-		col = alias + ".metadata"
+	col := func(c string) string {
+		if alias == "" {
+			return c
+		}
+		return alias + "." + c
 	}
 	list := ""
 	for i, s := range InternalSources {
@@ -47,5 +55,8 @@ func PublicClause(alias string, public bool) string {
 	// An entry flagged metadata.internal = true is internal whatever its source: the shared FLP
 	// market research seed (api seed_sets.go) carries the flag and no source, and was readable by
 	// the public assistant on every FLP /p page (2026-12-03, six entries on prod).
-	return fmt.Sprintf("(COALESCE(%s->>'source', '') NOT IN (%s) AND COALESCE(%s->>'internal', '') <> 'true')", col, list, col)
+	return fmt.Sprintf(`(COALESCE(%[1]s->>'source', '') NOT IN (%[2]s) AND COALESCE(%[1]s->>'internal', '') <> 'true'
+		AND (%[3]s <> 'platform' OR %[4]s = %[5]s
+			OR left(COALESCE(%[1]s->>'source_kind', ''), 4) = 'flp_' OR COALESCE(%[1]s->>'business_type', '') = 'flp'))`,
+		col("metadata"), list, col("scope"), col("tenant_id"), tenantParam)
 }

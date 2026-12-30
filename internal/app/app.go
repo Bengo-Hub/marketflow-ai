@@ -24,6 +24,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/assistgate"
 	"github.com/bengobox/marketflow-ai/internal/careers"
 	"github.com/bengobox/marketflow-ai/internal/chatallowance"
+	"github.com/bengobox/marketflow-ai/internal/chatlead"
 	"github.com/bengobox/marketflow-ai/internal/config"
 	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/decide"
@@ -344,6 +345,11 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		Logger:         logger,
 		// What Vera may state as true about the business, so she never invents a location.
 		Facts: osContext.BusinessFacts,
+		// The name and the ways to reach the business, for the fixed replies its visitors get.
+		Card: func(ctx context.Context, tenantID uuid.UUID) rag.BusinessCard {
+			c := osContext.Card(ctx, tenantID)
+			return rag.BusinessCard{Name: c.Name, WhatsApp: c.WhatsApp, Booking: c.Booking}
+		},
 		// How Vera talks to the business's visitors, from the cached tenant context.
 		Voice: func(ctx context.Context, tenantID uuid.UUID) rag.Voice {
 			tc, err := osContext.Load(ctx, tenantID)
@@ -433,6 +439,15 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 	})
 	// Answers rated helpful become FAQ suggestions the owner approves (Sprint 25).
 	chatHandler.WithFAQSuggester(osContext.SuggestFAQ)
+	// A phone number typed in the public chat becomes a lead in marketflow-api.
+	chatHandler.WithLeadSaver(&chatlead.Saver{
+		BaseURL: cfg.AI.MarketFlowAPIURL, Key: cfg.App.InternalServiceKey, Logger: logger.Named("chatlead"),
+		Own: func(ctx context.Context, tenantID uuid.UUID) []string {
+			c := osContext.Card(ctx, tenantID)
+			return []string{c.Phone, c.WhatsApp}
+		},
+		Link: sessionService.LinkLead,
+	})
 	// The usage card shows KES values in USD at the platform's treasury rate.
 	chatHandler.WithKESPerUSD(fxSource.KESPerUSD)
 	// The free-use budget (owner, 2026-12-04): free turns stop for the month once their

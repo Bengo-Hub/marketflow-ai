@@ -25,14 +25,15 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	if input.BusinessType == "" {
 		input.BusinessType = detectNiche(input.Question)
 	}
-	// Scope guard and template intents are answered by Chat without a model.
-	if scopeGuard(input.BusinessType, input.Question) {
+	// Scope guard, keyboard mash and template intents are answered by Chat without a model.
+	if scopeGuard(input.BusinessType, input.Question) || unclear(input) {
 		result, err := p.Chat(ctx, input)
 		if err != nil {
 			return nil, nil, err
 		}
 		return staticStream(result.Response), result, nil
 	}
+	input = p.withCard(ctx, input) // visitor.go
 
 	intent, confidence, _ := p.classify(ctx, input)
 	intent = settleApplicant(&input, intent, heuristicHit(input.Question))
@@ -47,11 +48,12 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 		return staticStream(result.Response), result, nil
 	}
 
-	input.formTurn = IntegrationForm(input.BusinessType, intent, input.Question) != nil
-	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" || input.applicant != ""
+	// As in Chat: a call is about this visitor's own time, and a number in the message is theirs.
+	input.formTurn = intent == ai.IntentBookCall || IntegrationForm(input.BusinessType, intent, input.Question) != nil
+	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" || input.applicant != "" || personal(input)
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, p.cacheAudience(ctx, input), input.Question); ok {
-			return staticStream(p.applyFilter(resp, input.BusinessType)),
+			return staticStream(p.applyFilter(resp, input)),
 				&ChatResult{Intent: "cached", Cached: true, Model: "cache"}, nil
 		}
 	}
@@ -59,7 +61,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	embedding := p.cachedEmbed(ctx, input.Question)
 	if !skipCache && embedding != nil {
 		if resp, ok := p.cache.getSemantic(ctx, input.TenantID, p.cacheAudience(ctx, input), embedding); ok {
-			return staticStream(p.applyFilter(resp, input.BusinessType)),
+			return staticStream(p.applyFilter(resp, input)),
 				&ChatResult{Intent: string(intent), Confidence: confidence, Cached: true, Model: "semantic_cache"}, nil
 		}
 	}
@@ -74,12 +76,12 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	// The ratings can switch the direct route off for a question kind (retrieval_stats.go).
 	if !input.formTurn && input.Owner == "" && input.applicant == "" && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
-			return staticStream(p.applyFilter(answer, input.BusinessType)),
+			return staticStream(p.applyFilter(answer, input)),
 				&ChatResult{Intent: string(intent), Confidence: confidence, Sources: 1, Model: ModelKnowledgeBase}, nil
 		}
 	}
 
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, contextChunks)) + ownerBrief(input.Owner) +
+	systemPrompt := p.withFacts(ctx, input.TenantID, p.systemPrompt(input, intent, contextChunks)) + ownerBrief(input.Owner) +
 		handoffRule(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
@@ -90,7 +92,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	})
 	if err != nil {
 		p.logger.Warn("all models failed (stream); answering from the knowledge base", zap.Error(err))
-		return staticStream(p.applyFilter(kbFallback(input, contextChunks), input.BusinessType)),
+		return staticStream(p.applyFilter(kbFallback(input, contextChunks), input)),
 			&ChatResult{Intent: string(intent), Confidence: confidence, Sources: len(contextChunks), Model: ModelKBFallback}, nil
 	}
 
@@ -108,7 +110,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 			p.logger.Warn("model stream ended without text; answering from the knowledge base", zap.String("model", call.Model))
 			// Seen by the handler at Done (the channel orders it): no model answered, no credit.
 			meta.Model = ModelKBFallback
-			return p.applyFilter(kbFallback(input, contextChunks), input.BusinessType)
+			return p.applyFilter(kbFallback(input, contextChunks), input)
 		}
 		// Same output rules as the non-streaming path: jailbreak and schema-leak screen,
 		// then the tenant's compliance filter (blocked claims, substitutions, disclaimers).

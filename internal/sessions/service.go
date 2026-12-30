@@ -328,6 +328,17 @@ func (s *Service) DeleteTurn(ctx context.Context, tenantID, sessionID uuid.UUID,
 	return nil
 }
 
+// LinkLead records the lead a conversation made, so the inbox and the lead's page show both
+// together. The first lead stays: a second number in the same chat does not move the conversation.
+func (s *Service) LinkLead(ctx context.Context, tenantID, sessionID, leadID uuid.UUID) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE chat_sessions SET lead_id = $3 WHERE id = $1 AND tenant_id = $2 AND lead_id IS NULL`,
+		sessionID, tenantID, leadID); err != nil {
+		return fmt.Errorf("link lead to chat: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) CloseSession(ctx context.Context, tenantID, sessionID uuid.UUID) error {
 	now := time.Now()
 	_, err := s.db.ExecContext(ctx,

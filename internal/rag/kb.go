@@ -67,7 +67,7 @@ func kbSearchSQL(public bool) string {
 			JOIN knowledge_base_entries kb ON kb.id = e.entry_id
 			WHERE (kb.scope = 'platform' OR kb.tenant_id = $2)
 			  AND ` + kbaudience.Clause("kb", "$2") + `
-			  AND ` + kbaudience.PublicClause("kb", public) + `
+			  AND ` + kbaudience.PublicClause("kb", "$2", public) + `
 		)
 		SELECT entry_id, chunk_text, category, title, chunk_index, content, 1 - distance AS similarity, help_url
 		FROM near
@@ -100,13 +100,23 @@ func (p *Pipeline) searchPgVector(ctx context.Context, tenantID uuid.UUID, query
 	return results, rows.Err()
 }
 
-// applyFilter runs the compliance filter for the given businessType and returns the
-// filtered response. Blocked responses are replaced with a safe fallback message.
-func (p *Pipeline) applyFilter(raw, businessType string) string {
-	filtered, blocked, reason := p.filter.CheckForTenant(raw, businessType)
+// applyFilter runs the compliance filter for the business and returns the filtered response.
+// Blocked responses are replaced with a safe fallback message. A visitor reads Forever's required
+// notes once in a conversation; a signed-in person may copy any one reply into a post, so each of
+// those keeps its own.
+func (p *Pipeline) applyFilter(raw string, input ChatInput) string {
+	var earlier []string
+	if visitorFacing(input) {
+		for _, m := range input.History {
+			if m.Role == "assistant" {
+				earlier = append(earlier, m.Content)
+			}
+		}
+	}
+	filtered, blocked, reason := p.filter.CheckChat(raw, input.BusinessType, earlier)
 	if blocked {
 		p.logger.Warn("response blocked by compliance filter", zap.String("reason", reason))
-		return FallbackReply(businessType)
+		return FallbackReply(input.BusinessType)
 	}
 	return filtered
 }
@@ -139,7 +149,7 @@ func IsFallback(reply string) bool {
 func FallbackReply(businessType string) string {
 	switch businessType {
 	case "flp":
-		return "I appreciate your question! For the most accurate and up-to-date information, please visit foreverliving.com or speak directly with your Forever Business Owner."
+		return "That's one I'd rather not guess on. Leave your phone number here, or message us on WhatsApp, and a person will answer you."
 	case "codevertex":
 		return "I appreciate your question! For the most accurate information about Codevertex Africa Limited services, please visit codevertexafrica.com or contact our team at info@codevertexafrica.com."
 	case "cafe":
@@ -156,7 +166,7 @@ func FallbackReply(businessType string) string {
 // text is never reused for someone else.
 func (p *Pipeline) filterAndCache(ctx context.Context, input ChatInput, raw string, emb []float32, cacheable bool) string {
 	// An applicant's answer depends on today's intake, so it is never reused.
-	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" && input.applicant == "" {
+	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" && input.applicant == "" && !personal(input) {
 		aud := p.cacheAudience(ctx, input)
 		p.cache.setExact(ctx, input.TenantID, aud, input.Question, raw)
 		p.cache.setSemantic(ctx, input.TenantID, aud, input.Question, emb, raw)
@@ -167,5 +177,5 @@ func (p *Pipeline) filterAndCache(ctx context.Context, input ChatInput, raw stri
 	if isAck(input.Question) && visitorFacing(input) {
 		out = dropWish(out)
 	}
-	return p.applyFilter(out, input.BusinessType)
+	return p.applyFilter(out, input)
 }

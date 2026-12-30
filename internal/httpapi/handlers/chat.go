@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/agent/tools"
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/chatallowance"
+	"github.com/bengobox/marketflow-ai/internal/chatlead"
 	"github.com/bengobox/marketflow-ai/internal/compliance"
 	"github.com/bengobox/marketflow-ai/internal/costledger"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
@@ -50,6 +51,27 @@ type ChatHandler struct {
 	prices PriceSource
 	// owners reads a verified owner's summary for an owner_token (WithOwnerVerify); nil ignores it.
 	owners *ownerverify.Client
+	// leads keeps a phone number a visitor types as a lead of the business (WithLeadSaver).
+	leads *chatlead.Saver
+}
+
+// WithLeadSaver turns a phone number typed in the public chat into a lead. Until December 2026 only
+// a form did that: 81 widget chats in 60 days made no lead, and visitors type their number.
+func (h *ChatHandler) WithLeadSaver(s *chatlead.Saver) *ChatHandler {
+	h.leads = s
+	return h
+}
+
+// keepLead saves the visitor's number, if this message holds one. Only a stored conversation of a
+// real business counts, never the signed-in owner's own chat.
+func (h *ChatHandler) keepLead(ctx context.Context, input rag.ChatInput, intent string) {
+	if !input.PublicMode || input.Owner != "" {
+		return
+	}
+	h.leads.Keep(ctx, chatlead.Turn{
+		TenantID: input.TenantID, SessionID: input.SessionID, Text: input.Question, Before: input.History,
+		Intent: intent, Attribution: tools.AttributionFrom(ctx),
+	})
 }
 
 // WithOwnerVerify lets a public chat turn carry a verified owner's token (plan A5/C3).
@@ -413,6 +435,7 @@ func (h *ChatHandler) Chat(w http.ResponseWriter, r *http.Request) {
 			ai.Message{Role: "assistant", Content: savedAssistant},
 			sessions.AnswerMeta{Route: rag.RouteOf(result.Model), Intent: result.Intent, Handoff: rag.IsHandoff(result.Response)},
 		)
+		h.keepLead(r.Context(), input, result.Intent)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -686,12 +709,17 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, input
 // to the session history. No-op for ephemeral (unknown-tenant) sessions. meta is read
 // now, after the stream guard may have marked a knowledge base fallback.
 func (h *ChatHandler) persistStreamTurn(ctx context.Context, input rag.ChatInput, answer string, persist bool, meta *rag.ChatResult) {
-	if !persist || h.sessions == nil || answer == "" {
+	if !persist || h.sessions == nil {
 		return
 	}
 	var am sessions.AnswerMeta
 	if meta != nil {
 		am = sessions.AnswerMeta{Route: rag.RouteOf(meta.Model), Intent: meta.Intent}
+	}
+	// The visitor's number counts even when the answer never came.
+	h.keepLead(ctx, input, am.Intent)
+	if answer == "" {
+		return
 	}
 	am.Handoff = rag.IsHandoff(answer)
 	_ = h.sessions.AppendMessages(ctx, input.TenantID, input.SessionID,

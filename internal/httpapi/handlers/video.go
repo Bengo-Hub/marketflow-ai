@@ -243,6 +243,7 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 	}
 	costledger.SetKind(r.Context(), costledger.KindScript)
 	costledger.CountUnit(r.Context())
+	started := time.Now()
 	res, err := h.runtime.WriteVideoScript(r.Context(), team.VideoScriptRequest{TenantID: tenantID, Offering: req.Offering,
 		Facts: req.Facts, Format: req.Format, Objective: req.Objective, Audience: req.Audience, People: req.People, Language: req.Language,
 		Seconds: req.Seconds, Photos: req.Photos, Footage: req.Footage,
@@ -263,6 +264,8 @@ func (h *OSHandler) Script(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "the script could not be written right now; nothing was charged")
 		return
 	}
+	turn, written := team.ScriptTurn(tenantID, attemptKey(req.VersionID, req.Attempt), req.Offering, req.Delivery == team.DeliveryUGC, res)
+	h.keepTurn(r.Context(), turn, written, started)
 	// The writer, the review and the hook scoring on paid models: at least their real cost.
 	credits += h.chargeOverrun(r.Context(), tenantID, chargeKey, "Video ad script", credits, res.CostUSD)
 	writeJSON(w, http.StatusOK, map[string]any{"script": res.Script, "findings": res.Findings, "setting_brief": res.SettingBrief, "hook_scores": res.HookScores,

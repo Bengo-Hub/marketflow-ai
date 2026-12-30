@@ -74,6 +74,39 @@ func TestClientChosenSessionID(t *testing.T) {
 	}
 }
 
+// The conversation keeps its first lead, and only its own tenant can set it.
+func TestLinkLead(t *testing.T) {
+	db := openDB(t)
+	a, b := twoTenants(t, db)
+	s := NewService(db, zap.NewNop())
+	ctx := context.Background()
+	sid, err := s.CreateSession(ctx, a, "web_widget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM chat_sessions WHERE id = $1`, sid) })
+	lead := func(tenant uuid.UUID) uuid.UUID {
+		id := uuid.New()
+		if _, err := db.Exec(`INSERT INTO leads (id, tenant_id, created_at, updated_at) VALUES ($1, $2, now(), now())`, id, tenant); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM leads WHERE id = $1`, id) })
+		return id
+	}
+	first := lead(a)
+	for _, c := range []struct {
+		tenant, lead uuid.UUID
+	}{{b, lead(b)}, {a, first}, {a, lead(a)}} {
+		if err := s.LinkLead(ctx, c.tenant, sid, c.lead); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got uuid.UUID
+	if err := db.QueryRow(`SELECT lead_id FROM chat_sessions WHERE id = $1`, sid).Scan(&got); err != nil || got != first {
+		t.Fatalf("lead %s, want %s (%v)", got, first, err)
+	}
+}
+
 func TestDeleteTurnAndClear(t *testing.T) {
 	db := openDB(t)
 	a, b := twoTenants(t, db)

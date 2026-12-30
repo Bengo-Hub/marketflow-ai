@@ -156,11 +156,11 @@ func scopeGuard(businessType, question string) bool {
 func offTopicMessage(businessType string) string {
 	switch promptPersona(businessType) { // the persona, not the raw type: Codevertex is "saas"
 	case "flp":
-		return "I'm Vera, your Forever Living Products assistant. I can help with FLP products, health & wellness tips, or the FBO business opportunity — but that question is outside my expertise. What can I help you with today?"
+		return "I'm Vera, your Forever business assistant. I can help with products, wellness topics, or growing your business. What would you like to start with?"
 	case "codevertex":
 		return "I'm Vera from Codevertex Africa. I can help with our IT services, Power Suite products, Digitika Academy courses, or technical questions. What would you like to know?"
 	case "cafe":
-		return "I'm Vera, your cafe assistant. I can help with the menu, upcoming events, table reservations, or anything about your dining experience — but that question is a bit outside my area. What can I help you with today?"
+		return "I'm Vera, your cafe assistant. I can help with the menu, upcoming events, table reservations, or anything about your dining experience. What can I help you with today?"
 	default:
 		return "I'm Vera, your business assistant. I can help with products, services, and business questions related to this company. What would you like to know?"
 	}
@@ -319,13 +319,22 @@ func templateReply(input ChatInput, intent ai.Intent) (string, bool) {
 	if isClosing(q) {
 		return closingReply(input), true
 	}
+	if opensCall(input, intent) {
+		return callReply(input), true
+	}
 	switch intent {
 	case ai.IntentOffTopic:
-		if ongoing {
+		// A visitor is turned away by a fixed line only for what the keyword rules know (the weather,
+		// football). The classifier's guess is often a misspelt word ("Vitimeti"), so the model reads
+		// it with the reading rule (visitor.go).
+		if ongoing || (onWidget(input) && !heuristicHit(input.Question)) {
 			return "", false
 		}
-		return offTopicMessage(input.BusinessType), true
+		return outOfScopeMessage(input), true
 	case ai.IntentEscalate:
+		if ownPage(input) {
+			return personReply(input), true
+		}
 		return escalateMessage(input.BusinessType), true
 	case ai.IntentSimpleFAQ:
 		if !isGreeting(q) {
@@ -337,6 +346,9 @@ func templateReply(input ChatInput, intent ai.Intent) (string, bool) {
 				return pick(input, sw+" Niambie, nikusaidie na nini tena?", sw+" Uko na swali lingine?"), true
 			}
 			return pick(input, againLines...), true
+		}
+		if ownPage(input) {
+			return visitorGreeting(input, sw), true
 		}
 		if sw != "" {
 			// "Poa sana! I'm Vera from Codevertex Africa..." keeps the introduction after their greeting.
@@ -363,6 +375,9 @@ func greetingMessage(businessType string) string {
 
 // outOfScopeMessage answers the scope guard: the introduction only when the conversation is new.
 func outOfScopeMessage(input ChatInput) string {
+	if ownPage(input) {
+		return pick(input, declineLines[promptPersona(input.BusinessType)]...)
+	}
 	if len(input.History) > 0 || input.Continuing {
 		return "That's outside what I can help with here, sorry. Anything else about our products or services?"
 	}

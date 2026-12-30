@@ -22,7 +22,7 @@ func TestVoiceRule(t *testing.T) {
 	}
 	quiet := &Pipeline{voice: func(context.Context, uuid.UUID) Voice { return Voice{Humour: HumourOff} }}
 	off := quiet.voiceRule(ctx, public)
-	if !strings.Contains(off, "without jokes") || strings.Contains(off, "Swahili") {
+	if !strings.Contains(off, "without jokes") || strings.Contains(off, "Reply in the visitor's language") {
 		t.Errorf("humour off, no mixing: %s", off)
 	}
 	if (&Pipeline{}).voiceRule(ctx, ChatInput{}) != "" {

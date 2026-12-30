@@ -47,7 +47,10 @@ type TodayRequest struct {
 	Offerings    []TodayOffering
 	// MarketFacts are extra market lines (the shared Forever competitors and complaints).
 	MarketFacts []string
-	Language    string
+	// Plays are the research plays of a shared set, best first; a business's own set takes them
+	// from its context.
+	Plays    []PlaySignal
+	Language string
 	// Place is the business's own town (its profile's business_city), "" when unknown.
 	Place string
 	// StoryCount is how many story ideas to add (today_story.go); 0 writes none. A shared set's
@@ -144,7 +147,10 @@ func (r *Runtime) TodayPrompts(ctx context.Context, in TodayRequest) (*TodayResu
 	}
 
 	tc := TenantContext{BusinessType: in.BusinessType}
-	if !in.Shared && r.source != nil {
+	switch {
+	case in.Shared && len(in.Plays) > 0:
+		tc.MarketSignals = &MarketSignals{Plays: in.Plays}
+	case !in.Shared && r.source != nil:
 		if loaded, err := r.source.Load(ctx, in.TenantID); err == nil {
 			tc = loaded
 		}

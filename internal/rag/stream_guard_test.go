@@ -88,7 +88,7 @@ func TestGuardStreamFinalizesWhenUpstreamClosesWithoutDone(t *testing.T) {
 func TestStreamComplianceMatchesNonStreamingPath(t *testing.T) {
 	p := &Pipeline{filter: compliance.NewFilter(), logger: zap.NewNop()}
 	finalize := func(bt string) func(string) string {
-		return func(s string) string { return p.applyFilter(guardrail.ScreenOutput(s), bt) }
+		return func(s string) string { return p.applyFilter(guardrail.ScreenOutput(s), ChatInput{BusinessType: bt}) }
 	}
 
 	t.Run("flp cure claim is replaced", func(t *testing.T) {
@@ -100,7 +100,7 @@ func TestStreamComplianceMatchesNonStreamingPath(t *testing.T) {
 		if strings.Contains(strings.ToLower(got), "cures diabetes") {
 			t.Fatalf("replacement still carries the claim: %q", got)
 		}
-		if want := p.applyFilter(raw, "flp"); got != want {
+		if want := p.applyFilter(raw, ChatInput{BusinessType: "flp"}); got != want {
 			t.Fatalf("stream result %q differs from the non-streaming filter %q", got, want)
 		}
 	})
