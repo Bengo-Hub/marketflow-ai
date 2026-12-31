@@ -74,8 +74,8 @@ const (
 	keepFade = 0.022
 	// maxPush is how much closer the picture has moved at the end of the clip.
 	maxPush = 1.06
-	// sameFrame is the largest mean difference (of 255) between the poster and the same place in a
-	// widened frame; above it the model drew another picture.
+	// sameFrame is the largest mean difference (of 255) between the poster's edge and the same place
+	// in a widened frame; above it the drawn space does not continue the poster.
 	sameFrame = 26
 	// posterReadTimeout bounds the reading: two models at about 20 s each.
 	posterReadTimeout = 45 * time.Second
@@ -351,7 +351,29 @@ func (c *Clips) widen(ctx context.Context, pictures Store, req ClipRequest, stil
 	if err != nil {
 		return nil, 0, err
 	}
-	made, cost, err := c.posts.edit(ctx, link, req.Format, widenPrompt)
+	// Each route gets one try: a frame that does not meet the poster's edges goes to the next one.
+	cost := 0.0
+	var lastErr error = ErrNoRoute
+	for _, route := range extendRoutes {
+		frame, paid, err := c.widenOn(ctx, route, link, req.Format, pad, inner, size)
+		cost += paid
+		if err == nil {
+			layPoster(frame, pad, inner)
+			return frame, cost, nil
+		}
+		if ctx.Err() != nil {
+			return nil, cost, err
+		}
+		if !errors.Is(err, ErrNoRoute) {
+			lastErr = err
+		}
+	}
+	return nil, cost, lastErr
+}
+
+// widenOn has one route draw the space around the poster and checks what came back.
+func (c *Clips) widenOn(ctx context.Context, route, link, format string, pad *image.RGBA, inner image.Rectangle, size image.Point) (*image.RGBA, float64, error) {
+	made, cost, err := c.posts.edit(ctx, link, format, widenPrompt, route)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -363,11 +385,32 @@ func (c *Clips) widen(ctx context.Context, pictures Store, req ClipRequest, stil
 		return nil, cost, fmt.Errorf("media: the widened frame has another shape")
 	}
 	frame := CoverFrame(img, size)
-	if d := meanDifference(frame, pad, inner); d > sameFrame {
-		return nil, cost, fmt.Errorf("media: the widened frame shows another picture (difference %.0f)", d)
+	if d := seamDifference(frame, pad, inner); d > sameFrame {
+		return nil, cost, fmt.Errorf("media: the widened frame does not meet the poster's edges (difference %.0f, %s)", d, route)
 	}
-	layPoster(frame, pad, inner)
 	return frame, cost, nil
+}
+
+// seamBand is how deep into the poster its edges are compared, as a share of its shorter side.
+const seamBand = 0.05
+
+// seamDifference is the largest meanDifference along the poster's edges that border drawn space.
+// The poster itself is laid back over the frame, so only its edges have to fit: on 30 December 2026
+// a frame was refused because the model had moved the products in the middle, which nobody would
+// have seen, and the clip was left in the poster's own shape.
+func seamDifference(frame, pad *image.RGBA, inner image.Rectangle) float64 {
+	b, band := frame.Bounds(), max(2, int(math.Round(float64(min(inner.Dx(), inner.Dy()))*seamBand)))
+	worst := 0.0
+	edge := func(borders bool, r image.Rectangle) {
+		if borders {
+			worst = math.Max(worst, meanDifference(frame, pad, r))
+		}
+	}
+	edge(inner.Min.X > b.Min.X, image.Rect(inner.Min.X, inner.Min.Y, inner.Min.X+band, inner.Max.Y))
+	edge(inner.Max.X < b.Max.X, image.Rect(inner.Max.X-band, inner.Min.Y, inner.Max.X, inner.Max.Y))
+	edge(inner.Min.Y > b.Min.Y, image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+band))
+	edge(inner.Max.Y < b.Max.Y, image.Rect(inner.Min.X, inner.Max.Y-band, inner.Max.X, inner.Max.Y))
+	return worst
 }
 
 // meanDifference is how far two pictures are apart inside r, as the mean of the colour channels'

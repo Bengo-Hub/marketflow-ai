@@ -205,6 +205,30 @@ func TestSilentStreamMovesOn(t *testing.T) {
 	}
 }
 
+// The local model gets a short wait while another model can still answer, and its full time when it
+// is the last one left.
+func TestSilentLocalModelIsLeftEarly(t *testing.T) {
+	policy := func(first, second string) Policy {
+		p := twoTargets(first, second, 3)
+		p.StepTimeouts = map[string]int{localFirstTokenStep: 1}
+		return p
+	}
+	ask := func(p Policy, src fakeSource) (string, time.Duration) {
+		t.Helper()
+		start := time.Now()
+		_, call, _ := NewRouter(Config{Providers: src, Defaults: p}).Stream(context.Background(), Standard, ai.ChatRequest{})
+		return call.Provider, time.Since(start)
+	}
+	who, took := ask(policy("ollama", "openai"), fakeSource{"ollama": {Client: &silentStream{}}, "openai": {Client: &fakeClient{reply: "hi"}}})
+	if who != "openai" || took < 900*time.Millisecond || took > 2*time.Second {
+		t.Errorf("another model follows: %q after %v, want openai after about 1s", who, took)
+	}
+	who, took = ask(policy("openai", "ollama"), fakeSource{"openai": {Client: &fakeClient{err: errors.New("down")}}, "ollama": {Client: &silentStream{}}})
+	if who != "" || took < 2500*time.Millisecond {
+		t.Errorf("the last model: %q after %v, want its full 3s", who, took)
+	}
+}
+
 func TestCallerCancelDoesNotTripBreaker(t *testing.T) {
 	r := NewRouter(Config{
 		Providers: fakeSource{"groq": {Client: &hangClient{}}},

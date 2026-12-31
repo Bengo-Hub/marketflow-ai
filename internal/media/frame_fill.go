@@ -55,14 +55,17 @@ func (p *Posters) extend(ctx context.Context, link, format string) (string, floa
 	return p.edit(ctx, link, format, fmt.Sprintf(extendPrompt, shape))
 }
 
-// edit runs prompt on the picture at link on the edit routes, at the format's shape; it returns the
-// new picture's provider link and what it cost.
-func (p *Posters) edit(ctx context.Context, link, format, prompt string) (string, float64, error) {
+// edit runs prompt on the picture at link on the given edit routes (all of them when none is given),
+// at the format's shape; it returns the new picture's provider link and what it cost.
+func (p *Posters) edit(ctx context.Context, link, format, prompt string, routes ...string) (string, float64, error) {
 	if p == nil || p.queue == nil {
 		return "", 0, ErrNoRoute
 	}
+	if len(routes) == 0 {
+		routes = extendRoutes
+	}
 	var lastErr error = ErrNoRoute
-	for _, key := range extendRoutes {
+	for _, key := range routes {
 		rt, ok := posterRoute(key)
 		if !ok || !usable(ctx, p.keys, rt, rt.PriceUSD) {
 			continue

@@ -54,6 +54,16 @@ const (
 // before the router gives up on it and opens the next target.
 var firstTokenTimeout = 15 * time.Second
 
+// Our own local model is free but slow under load. While another target follows it, a chat waits
+// only this long for its first word: on 2026-12-30 a visitor sat through 12 silent seconds after
+// the free providers hit their minute limit. The policy can change it
+// (step_timeouts_seconds.local_first_token).
+const (
+	localProvider       = "ollama"
+	localFirstTokenStep = "local_first_token"
+	localFirstToken     = 4 * time.Second
+)
+
 // classBudget bounds one Complete call across all of a class's targets, so a
 // chain of slow providers never adds up to a stuck request. Callers with a
 // shorter deadline keep theirs.
@@ -309,6 +319,9 @@ func (r *Router) Stream(ctx context.Context, class Class, req ai.ChatRequest) (<
 		wait := firstTokenTimeout
 		if d := callTimeout(ctx, targetTimeout(class, t)); d < wait {
 			wait = d
+		}
+		if t.Provider == localProvider && i < len(targets)-1 {
+			wait = min(wait, r.Policy(ctx).StepTimeout(localFirstTokenStep, localFirstToken))
 		}
 		ch, first, err := r.openStream(actx, rt, req, wait)
 		if err != nil {

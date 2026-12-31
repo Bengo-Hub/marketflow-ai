@@ -147,11 +147,25 @@ func TestPosterStaysItselfInAWidenedFrame(t *testing.T) {
 	draw.Draw(pad, pad.Bounds(), image.NewUniform(color.RGBA{100, 100, 100, 255}), image.Point{}, draw.Src)
 	draw.Draw(frame, frame.Bounds(), image.NewUniform(color.RGBA{110, 100, 100, 255}), image.Point{}, draw.Src)
 	draw.Draw(other, other.Bounds(), image.NewUniform(color.RGBA{250, 250, 250, 255}), image.Point{}, draw.Src)
-	if d := meanDifference(frame, pad, inner); d > sameFrame {
+	if d := seamDifference(frame, pad, inner); d > sameFrame {
 		t.Fatalf("nearly the same picture: difference %v", d)
 	}
-	if d := meanDifference(other, pad, inner); d <= sameFrame {
+	if d := seamDifference(other, pad, inner); d <= sameFrame {
 		t.Fatalf("another picture: difference %v", d)
+	}
+	// Only one side fails to continue the poster.
+	lopsided := image.NewRGBA(frame.Bounds())
+	draw.Draw(lopsided, lopsided.Bounds(), frame, image.Point{}, draw.Src)
+	draw.Draw(lopsided, image.Rect(150, 0, 192, 108), image.NewUniform(color.RGBA{250, 250, 250, 255}), image.Point{}, draw.Src)
+	if d := seamDifference(lopsided, pad, inner); d <= sameFrame {
+		t.Fatalf("one side is another picture: difference %v", d)
+	}
+	// 30 December 2026: the model moved the products in the middle, which the poster covers again.
+	moved := image.NewRGBA(frame.Bounds())
+	draw.Draw(moved, moved.Bounds(), frame, image.Point{}, draw.Src)
+	draw.Draw(moved, image.Rect(40, 10, 150, 98), image.NewUniform(color.RGBA{250, 250, 250, 255}), image.Point{}, draw.Src)
+	if d := seamDifference(moved, pad, inner); d > sameFrame {
+		t.Fatalf("a changed middle under the poster counts: difference %v", d)
 	}
 	layPoster(frame, pad, inner)
 	if c := frame.RGBAAt(96, 54); c.R != 100 {
