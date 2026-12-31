@@ -7,6 +7,8 @@
 //     provider's health and close the breaker, since the provider answered;
 //   - a caller that gave up (its own deadline or cancel) does not count;
 //   - a rejected or unpaid key opens the breaker at once, for longer;
+//   - a rate limit that names its wait (retry-after) opens it at once for that wait, at most
+//     AuthCooldown, and closes it by itself: more tries before then only repeat the refusal;
 //   - after the cooldown exactly one caller probes; claiming the probe opens a
 //     new window, so a probe that never runs expires instead of blocking.
 package breaker
@@ -34,6 +36,7 @@ type state struct {
 	fails     int
 	openUntil time.Time
 	probing   bool
+	paused    bool // open because the provider named a wait, not because it failed
 }
 
 // New builds a Set.
@@ -53,6 +56,9 @@ func (s *Set) Admit(key string) bool {
 		return true
 	case now.Before(b.openUntil):
 		return false
+	case b.paused:
+		delete(s.m, key) // the wait the provider asked for is over
+		return true
 	default:
 		b.probing = true
 		b.openUntil = now.Add(s.Cooldown)
@@ -89,9 +95,17 @@ func (s *Set) Failed(key string, err error, callerGaveUp bool) {
 		s.m[key] = b
 	}
 	now := s.Now()
+	wait := ai.RetryAfter(err)
+	b.paused = false
 	switch {
 	case ai.AuthFailure(err):
 		b.openUntil, b.fails = now.Add(s.AuthCooldown), 0
+	case wait > 0:
+		// Two calls refused together name two waits; the later one holds.
+		if until := now.Add(min(wait, s.AuthCooldown)); until.After(b.openUntil) {
+			b.openUntil = until
+		}
+		b.fails, b.paused = 0, true
 	case b.probing || !b.openUntil.IsZero():
 		// The half-open probe failed: open again for a full cooldown.
 		b.openUntil, b.fails = now.Add(s.Cooldown), 0

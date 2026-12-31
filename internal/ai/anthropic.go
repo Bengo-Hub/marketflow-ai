@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -159,8 +158,7 @@ func (c *AnthropicClient) Chat(ctx context.Context, req ChatRequest) (*ChatRespo
 
 	if resp.StatusCode != http.StatusOK {
 		// 429 and 529 (overloaded) come back as status errors so the router moves on.
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, &StatusError{Provider: "anthropic", Code: resp.StatusCode, Body: truncate(string(respBody), 500)}
+		return nil, statusError("anthropic", resp)
 	}
 
 	var antResp anthropicResponse
@@ -194,9 +192,8 @@ func (c *AnthropicClient) ChatStream(ctx context.Context, req ChatRequest) (<-ch
 		return nil, fmt.Errorf("anthropic: send request: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		return nil, &StatusError{Provider: "anthropic", Code: resp.StatusCode, Body: truncate(string(respBody), 500)}
+		defer resp.Body.Close()
+		return nil, statusError("anthropic", resp)
 	}
 
 	ch := make(chan StreamDelta, 128)

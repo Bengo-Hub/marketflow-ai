@@ -190,7 +190,7 @@ func TestVisitorPrompt(t *testing.T) {
 		}
 	}
 	// The owner's own chat keeps its prompt, and Codevertex's site keeps its persona.
-	owner := p.systemPrompt(ChatInput{BusinessType: "flp"}, ai.IntentProductQA, nil)
+	owner := p.answerPrompt(context.Background(), ChatInput{BusinessType: "flp"}, ai.IntentProductQA, nil)
 	if strings.Contains(owner, "You answer the people who visit") {
 		t.Error("the signed-in owner got the visitor prompt")
 	}

@@ -34,12 +34,14 @@ type substituteRule struct {
 // NewFilter creates a compliance filter with FLP rules.
 func NewFilter() *Filter {
 	return &Filter{
-		// Regex patterns — cover all tense/form variants so "curing" bypasses are blocked.
+		// Every form of the word, "healed" and "prevention" included, and the same claims in Swahili
+		// ("inatibu" it treats, "huponya" it cures): Vera answers in the visitor's language.
 		blockedPatterns: []*regexp.Regexp{
 			regexp.MustCompile(`(?i)\bcure[sd]?\b|\bcuring\b`),
-			regexp.MustCompile(`(?i)\btreat[sed]?\b|\btreating\b|\btreatment\b`),
-			regexp.MustCompile(`(?i)\bheal[sed]?\b|\bhealing\b`),
-			regexp.MustCompile(`(?i)\bprevent[sed]?\b|\bpreventing\b`),
+			regexp.MustCompile(`(?i)\btreat(s|ed|ing|ments?)?\b`),
+			regexp.MustCompile(`(?i)\bheal(s|ed|ing)?\b`),
+			regexp.MustCompile(`(?i)\bprevent(s|ed|ing|ion)?\b`),
+			regexp.MustCompile(`(?i)\b((ina|zina|hu|ita|zita|ime|zime)(yo|zo)?|ku)(tibu|ponya)\b`),
 			regexp.MustCompile(`(?i)\bfda[\s-]approved\b`),
 			regexp.MustCompile(`(?i)\bmiracle\b|\bmagic\b|\bwonder\s+drug\b`),
 			regexp.MustCompile(`(?i)\bguaranteed?\s+income\b`),

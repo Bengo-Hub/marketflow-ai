@@ -203,12 +203,20 @@ func (c *Client) Chat(ctx context.Context, req ChatRequest) (*ChatResponse, erro
 		}
 
 		if resp.StatusCode == 429 {
+			limited := statusError("openai-compatible", resp)
 			resp.Body.Close()
-			if FailFast(ctx) {
-				// The router has another target; moving on beats waiting here.
-				return nil, &StatusError{Provider: "openai-compatible", Code: 429, Body: "rate limited"}
+			if FailFast(ctx) || NoCredits(limited) {
+				// The router has another target; moving on beats waiting here. The body and the
+				// asked wait go with the error: an account without credits answers 429 too.
+				return nil, limited
 			}
 			wait := time.Duration(5*(attempt+1)) * time.Second
+			if limited.RetryAfter > 0 {
+				wait = limited.RetryAfter
+			}
+			if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= wait {
+				return nil, limited // the caller's time ends before the provider is back
+			}
 			c.logger.Warn("rate limited, retrying",
 				zap.Int("attempt", attempt+1), zap.Duration("wait", wait))
 			select {
@@ -272,9 +280,8 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest) (<-chan Stream
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		return nil, &StatusError{Provider: "openai-compatible", Code: resp.StatusCode, Body: truncate(string(respBody), 500)}
+		defer resp.Body.Close()
+		return nil, statusError("openai-compatible", resp)
 	}
 
 	ch := make(chan StreamDelta, 100)
@@ -323,7 +330,42 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest) (<-chan Stream
 	return ch, nil
 }
 
-// Embed generates vector embeddings using the Ollama API.
+// loadedWait bounds the question which models are in memory: it is asked while someone waits.
+const loadedWait = 500 * time.Millisecond
+
+// Loaded reports whether our own model service holds model in memory now (GET /api/ps,
+// https://docs.ollama.com/api/ps). No answer in time counts as not loaded.
+func (c *Client) Loaded(ctx context.Context, model string) bool {
+	ctx, cancel := context.WithTimeout(ctx, loadedWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/ps", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var running struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&running) != nil {
+		return false
+	}
+	for _, m := range running.Models {
+		if strings.TrimSuffix(m.Name, ":latest") == strings.TrimSuffix(model, ":latest") {
+			return true
+		}
+	}
+	return false
+}
+
+// Embed generates vector embeddings using the Ollama API. The number of threads belongs to the
+// model in the service (devops-k8s apps/ollama-shared), next to that pod's CPU limit: a value sent
+// from here would have to be the same in every caller, or each call would load the model again.
 func (c *Client) Embed(ctx context.Context, model string, text string) ([]float32, error) {
 	body, _ := json.Marshal(map[string]any{
 		"model":  model,

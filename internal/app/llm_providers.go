@@ -126,6 +126,7 @@ func (s *llmProviders) load(parent context.Context, prev map[string]llm.Provider
 		set["ollama"] = llm.Provider{
 			Client: ai.NewClient(s.cfg.OllamaURL+"/v1", "", s.logger),
 			Models: llm.Models{Main: firstNonEmpty(local["fallback_model"], s.cfg.OllamaFallbackModel)},
+			Loaded: ai.NewClient(s.cfg.OllamaURL, "", s.logger).Loaded,
 		}
 		unread("ollama", err)
 	}

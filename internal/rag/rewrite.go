@@ -31,7 +31,7 @@ const rewriteInstruction = "\n\nYOUR LAST ANSWER BROKE THESE BUSINESS RULES:\n%s
 // never a reason to rewrite, fall back or hand a lead to the owner.
 func (p *Pipeline) violations(input ChatInput, text string, allowed map[float64]bool) (comp, outward []string) {
 	if p.filter != nil {
-		comp = p.filter.Violations(text, input.BusinessType)
+		comp = p.filter.ChatViolations(text, input.BusinessType)
 	}
 	if allowed != nil {
 		outward = guardrail.OutputViolations(text, allowed)
@@ -116,7 +116,7 @@ func (p *Pipeline) rewriteIfBlocked(ctx context.Context, input ChatInput, messag
 		return FallbackReply(input.BusinessType)
 	}
 	if p.filter != nil {
-		if _, blocked, reason := p.filter.CheckForTenant(again, input.BusinessType); blocked {
+		if _, blocked, reason := p.filter.CheckChat(again, input.BusinessType, nil); blocked {
 			p.logger.Warn("compliance rewrite still blocked; sending the fallback", zap.String("reason", reason), zap.String("model", call.Model))
 			if len(outward) > 0 {
 				return FallbackReply(input.BusinessType)

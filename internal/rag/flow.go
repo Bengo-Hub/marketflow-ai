@@ -238,7 +238,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	if useAgent {
 		withTools := input
 		withTools.toolRun = true
-		sys := p.withFacts(ctx, input.TenantID, p.agentPrompt(input, intent)) + questionKnowledge(contextChunks) +
+		sys := p.agentPrompt(ctx, input, intent) + questionKnowledge(contextChunks) +
 			salesBrief(input.Sales) + ownerBrief(input.Owner) + p.voiceRule(ctx, withTools)
 		agentInput := agent.Input{
 			TenantID:     input.TenantID,
@@ -296,7 +296,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	}
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.systemPrompt(input, intent, contextChunks)) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
+	systemPrompt := p.answerPrompt(ctx, input, intent, contextChunks) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
 		handoffRule(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 

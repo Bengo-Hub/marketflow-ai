@@ -25,6 +25,9 @@ type Models struct {
 type Provider struct {
 	Client ai.ChatClient
 	Models Models
+	// Loaded reports whether the model is in memory now. Only our own model service has it; nil
+	// means always ready.
+	Loaded func(ctx context.Context, model string) bool
 }
 
 // ProviderSource resolves providers by name (groq, ollama, openai, anthropic).
@@ -58,6 +61,10 @@ var firstTokenTimeout = 15 * time.Second
 // only this long for its first word: on 2026-12-30 a visitor sat through 12 silent seconds after
 // the free providers hit their minute limit. The policy can change it
 // (step_timeouts_seconds.local_first_token).
+//
+// A model that is not in memory cannot even start in that time: on 2026-12-31 every try began to
+// load it (4.9 GB) and was cancelled after four seconds, so it never once answered. Such a target
+// goes behind the others (coldLast).
 const (
 	localProvider       = "ollama"
 	localFirstTokenStep = "local_first_token"
@@ -204,6 +211,28 @@ type resolvedTarget struct {
 	model string
 }
 
+// coldLast is called when the router is about to try targets[i]. When that target's model has to be
+// loaded first and others follow it, the not yet tried targets are returned with the ones of that
+// provider last, so the caller goes on with the next provider at once. The question is asked only
+// here, never while an earlier target still answers.
+func coldLast(ctx context.Context, targets []resolvedTarget, i int) []resolvedTarget {
+	rt := targets[i]
+	if i == len(targets)-1 || rt.p.Loaded == nil || rt.p.Loaded(ctx, rt.model) {
+		return targets
+	}
+	out := append(make([]resolvedTarget, 0, len(targets)), targets[:i]...)
+	var cold []resolvedTarget
+	for _, t := range targets[i:] {
+		if t.t.Provider == rt.t.Provider {
+			t.p.Loaded = nil // asked once per call
+			cold = append(cold, t)
+			continue
+		}
+		out = append(out, t)
+	}
+	return append(out, cold...)
+}
+
 // Complete runs a non-streaming call on the first healthy target of class. The
 // whole call, fallbacks included, stays inside the class budget; each target
 // gets its own timeout, and every target but the last fails fast instead of
@@ -253,10 +282,12 @@ func (r *Router) CompleteOn(ctx context.Context, class Class, targets []Target, 
 // complete tries targets in order until one answers.
 func (r *Router) complete(ctx context.Context, class Class, targets []resolvedTarget, req ai.ChatRequest) (*ai.ChatResponse, Call, error) {
 	var lastErr error
-	for i, rt := range targets {
+	for i := 0; i < len(targets); i++ {
 		if ctx.Err() != nil {
 			break
 		}
+		targets = coldLast(ctx, targets, i)
+		rt := targets[i]
 		t := rt.t
 		call := Call{Class: class, Provider: t.Provider, Model: rt.model, Paid: paidTarget(t)}
 		creq := r.prepare(req, t, call.Model)
@@ -305,10 +336,12 @@ func (r *Router) Stream(ctx context.Context, class Class, req ai.ChatRequest) (<
 		return nil, Call{}, fmt.Errorf("%w: %s", ErrNoTarget, class)
 	}
 	var lastErr error
-	for i, rt := range targets {
+	for i := 0; i < len(targets); i++ {
 		if ctx.Err() != nil {
 			break
 		}
+		targets = coldLast(ctx, targets, i)
+		rt := targets[i]
 		t, model := rt.t, rt.model
 		// The attempt context lives as long as the stream; it is cancelled when
 		// the stream ends, or right away when the target is abandoned.

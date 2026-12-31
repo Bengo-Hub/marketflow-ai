@@ -1,6 +1,7 @@
 package rag
 
 import (
+	"context"
 	"strings"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
@@ -11,32 +12,52 @@ import (
 // The system prompt for a business's visitors, one for the single answer and the tool run. The
 // other prompts speak to the signed-in owner ("150-300 words", product codes, "your FBO") and, for
 // a Forever distributor, as the company itself.
+//
+// What stays the same for every question of a business comes first: its rules, then its facts. What
+// belongs to this question (the kind of question, the knowledge texts found for it) comes after.
+// Providers reuse the part of a prompt that begins exactly like an earlier one, and Groq does not
+// count that part toward its limit of tokens a minute
+// (https://console.groq.com/docs/prompt-caching, read 2026-12-31).
 
-// systemPrompt is the prompt for this turn's single answer.
-func (p *Pipeline) systemPrompt(input ChatInput, intent ai.Intent, chunks []SearchResult) string {
-	if name, ok := visitorVoice(input); ok {
-		var b strings.Builder
-		b.WriteString(visitorPrompt(input, name, intent))
-		appendKBContext(&b, chunks)
-		return b.String()
-	}
-	return p.buildSystemPrompt(input.BusinessType, intent, chunks)
-}
-
-// agentPrompt is the prompt for this turn's tool run.
-func (p *Pipeline) agentPrompt(input ChatInput, intent ai.Intent) string {
+// answerPrompt is the prompt for this turn's single answer, with the business facts.
+func (p *Pipeline) answerPrompt(ctx context.Context, input ChatInput, intent ai.Intent, chunks []SearchResult) string {
 	name, ok := visitorVoice(input)
 	if !ok {
-		return p.buildAgentSystemPrompt(input.BusinessType, intent)
+		return p.withFacts(ctx, input.TenantID, p.buildSystemPrompt(input.BusinessType, intent, chunks))
 	}
-	return visitorPrompt(input, name, intent) + `
+	var b strings.Builder
+	b.WriteString(p.withFacts(ctx, input.TenantID, visitorPrompt(input, name)))
+	b.WriteString(visitorIntent(input, intent))
+	appendKBContext(&b, chunks)
+	return b.String()
+}
+
+// agentPrompt is the prompt for this turn's tool run, with the business facts.
+func (p *Pipeline) agentPrompt(ctx context.Context, input ChatInput, intent ai.Intent) string {
+	name, ok := visitorVoice(input)
+	if !ok {
+		return p.withFacts(ctx, input.TenantID, p.buildAgentSystemPrompt(input.BusinessType, intent))
+	}
+	return p.withFacts(ctx, input.TenantID, visitorPrompt(input, name)+`
 USING TOOLS:
 - Search the knowledge base (kb_search) first for anything about a product, a service or the business, and stop as soon as you can answer.
 - For a call or a meeting: check_availability first, offer only those times, then book_meeting once you have the visitor's typed email AND phone number. Ask for whichever is missing.
-`
+`) + visitorIntent(input, intent)
 }
 
-func visitorPrompt(input ChatInput, name string, intent ai.Intent) string {
+// visitorIntent is what the kind of question adds to the prompt, after the business facts.
+func visitorIntent(input ChatInput, intent ai.Intent) string {
+	switch {
+	case promptPersona(input.BusinessType) == "flp" && (intent == ai.IntentBusinessOpp || intent == ai.IntentRecruitment):
+		return foreverBusiness
+	case intent == ai.IntentBookCall:
+		return "\nThe visitor wants a call or a meeting. The form under your reply takes their name, number and time; if they gave a time or a number already, repeat it back in one line and say the team will confirm.\n"
+	}
+	return ""
+}
+
+// visitorPrompt is the fixed part: the same text for every question of one business.
+func visitorPrompt(input ChatInput, name string) string {
 	persona := promptPersona(input.BusinessType)
 	who := name
 	if who == "" {
@@ -60,12 +81,6 @@ func visitorPrompt(input ChatInput, name string, intent ai.Intent) string {
 - Name the one to three products or services that fit best, with the price when BUSINESS FACTS or the knowledge base has it, and the link when there is one.
 `)
 	}
-	switch {
-	case persona == "flp" && (intent == ai.IntentBusinessOpp || intent == ai.IntentRecruitment):
-		b.WriteString(foreverBusiness)
-	case intent == ai.IntentBookCall:
-		b.WriteString("\nThe visitor wants a call or a meeting. The form under your reply takes their name, number and time; if they gave a time or a number already, repeat it back in one line and say the team will confirm.\n")
-	}
 	if persona == "flp" {
 		b.WriteString(compliance.MarketingLaws())
 	} else {
@@ -86,7 +101,7 @@ HOW TO ANSWER:
 
 HEALTH AND INCOME RULES:
 - No medical claims. Do not use the words cure, treat, heal or prevent at all, not even to say that a product does not. Say "supports", "promotes" or "helps maintain".
-- For an illness, pregnancy, medicine or a small child, suggest asking a doctor first.
+- For an illness, a medicine, pregnancy or a small child: say kindly that our products are food supplements and daily care, not medicine, that we cannot suggest one for that, and that their doctor or pharmacist should decide first. Then offer help with something else, such as everyday nutrition or skin care. Never offer a product for the illness itself.
 - Never promise or estimate what someone will earn.
 `
 

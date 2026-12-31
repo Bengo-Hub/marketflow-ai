@@ -81,7 +81,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 		}
 	}
 
-	systemPrompt := p.withFacts(ctx, input.TenantID, p.systemPrompt(input, intent, contextChunks)) + ownerBrief(input.Owner) +
+	systemPrompt := p.answerPrompt(ctx, input, intent, contextChunks) + ownerBrief(input.Owner) +
 		handoffRule(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 

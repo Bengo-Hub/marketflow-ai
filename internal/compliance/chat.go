@@ -60,19 +60,24 @@ func (k claimKind) claims(text string) bool {
 	return false
 }
 
-// CheckChat is CheckForTenant for one reply of a conversation: the same blocked claims and the same
-// approved words, with Forever's notes only under a claim and once per conversation. earlier are the
-// assistant's previous replies; pass none for a text that is read on its own.
+// CheckChat is CheckForTenant for one reply of a conversation: the same blocked claims, read past an
+// honest denial (denial.go), with Forever's notes only under a claim and once per conversation.
+// earlier are the assistant's previous replies; pass none for a text that is read on its own.
 func (f *Filter) CheckChat(response, businessType string, earlier []string) (string, bool, string) {
-	if rules.lookup(businessType).Strict != TypeFLP {
-		return f.CheckForTenant(response, businessType)
+	checked := honestHealth(response)
+	if t := rules.lookup(businessType); t.Strict != TypeFLP {
+		if reason, blocked := checkBlocks(t, checked); blocked {
+			return "", true, reason
+		}
+		return response, false, ""
 	}
 	for _, re := range f.blockedPatterns {
-		if re.MatchString(response) {
+		if re.MatchString(checked) {
 			return "", true, "blocked pattern: " + re.String()
 		}
 	}
-	response = f.substituteLanguage(response)
+	// Check's word swaps ("cure" becomes "supports") are not used here: every word they know is
+	// blocked above, unless it is denied, and "is not a supports" would turn the denial around.
 	before := strings.Join(earlier, "\n")
 	said := response
 	for _, k := range claimKinds {

@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // StatusError is a non-200 reply from a model provider. Callers use the code to
@@ -14,10 +17,48 @@ type StatusError struct {
 	Provider string
 	Code     int
 	Body     string
+	// RetryAfter is how long the provider asked callers to stay away (its retry-after header);
+	// zero when it did not say.
+	RetryAfter time.Duration
 }
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s: API error %d: %s", e.Provider, e.Code, e.Body)
+}
+
+// statusError reads a refused reply into a StatusError. The caller closes the body.
+func statusError(provider string, resp *http.Response) *StatusError {
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	return &StatusError{Provider: provider, Code: resp.StatusCode, Body: truncate(string(body), 500),
+		RetryAfter: retryAfter(resp.Header.Get("Retry-After"), time.Now())}
+}
+
+// retryAfter reads a retry-after header, which holds seconds (Groq: "In seconds", sent only with a
+// 429, https://console.groq.com/docs/rate-limits) or a date (RFC 9110, 10.2.3).
+func retryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	if s, err := strconv.ParseFloat(v, 64); err == nil {
+		if !(s > 0) { // zero, negative or not a number
+			return 0
+		}
+		return time.Duration(min(s, 86400) * float64(time.Second))
+	}
+	if t, err := http.ParseTime(v); err == nil && t.After(now) {
+		return min(t.Sub(now), 24*time.Hour)
+	}
+	return 0
+}
+
+// RetryAfter is the wait a rate-limited provider asked for, or zero.
+func RetryAfter(err error) time.Duration {
+	var se *StatusError
+	if errors.As(err, &se) && se.Code == http.StatusTooManyRequests {
+		return se.RetryAfter
+	}
+	return 0
 }
 
 // StatusCode returns the provider status code wrapped in err, or 0.
