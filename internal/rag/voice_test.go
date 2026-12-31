@@ -33,6 +33,36 @@ func TestVoiceRule(t *testing.T) {
 	}
 }
 
+// 31 December 2026: a Swahili question after five English turns was answered in English.
+func TestSwahiliMessageIsAnsweredInSwahili(t *testing.T) {
+	ctx := context.Background()
+	for q, want := range map[string]bool{
+		"Nataka kujiunga na biashara, inafanyaje kazi?": true,
+		"Bei gani?":                       true,
+		"Bei ya Aloe Vera Gel ni ngapi?":  true,
+		"Mna delivery mpaka Kisumu?":      true,
+		"Nahitaji kitu cha ngozi kavu":    true,
+		"bei ya aloe gel ni how much?":    false, // a mix is mirrored by the model
+		"How much is the Aloe Vera Gel?":  false,
+		"Do you deliver to Kisumu?":       false,
+		"Is it good for me and my baby?":  false,
+		"I live in La Paz, si senor":      false,
+		"":                                false,
+		"Hi":                              false,
+		"What do you have for dry skin?":  false,
+		"Can I join the business tu sana": false,
+	} {
+		got := strings.Contains((&Pipeline{}).voiceRule(ctx, ChatInput{PublicMode: true, Question: q}), "Their last message is in Swahili")
+		if got != want {
+			t.Errorf("%q: %v, want %v", q, got, want)
+		}
+	}
+	plain := &Pipeline{voice: func(context.Context, uuid.UUID) Voice { return Voice{} }}
+	if strings.Contains(plain.voiceRule(ctx, ChatInput{PublicMode: true, Question: "Bei gani?"}), "last message is in Swahili") {
+		t.Error("a business that switched mirroring off keeps its language")
+	}
+}
+
 // The 22 December 2026 chat ended two replies in a row with "Have a great day!".
 func TestDropRepeatedClosing(t *testing.T) {
 	history := []ai.Message{

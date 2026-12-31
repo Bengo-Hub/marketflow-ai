@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
 )
@@ -78,7 +79,41 @@ HOW YOU TALK (this replaces any length or format rule above, such as "150-300 wo
 - Reply in the visitor's language. When they mix English and Swahili or Sheng, mix the same way and about as much (for example "Sawa, hiyo inawezekana. The course runs for 8 weeks"). When they write only English, reply only in English. Keep names, prices, dates and links exact in any language.`)
 	}
 	b.WriteString(readingRule(input)) // visitor.go
+	if v.MirrorLanguage && inSwahili(input.Question) {
+		// 31 December 2026: after five English turns "Nataka kujiunga na biashara, inafanyaje kazi?" was
+		// answered in English, with the rule above in the prompt.
+		b.WriteString("\n- Their last message is in Swahili. Write this reply in Swahili, also when the conversation was in English before. Product names, prices and links stay as they are.")
+	}
 	return b.String()
+}
+
+// swahiliWords are everyday words that make a sentence Swahili.
+var swahiliWords = wordSet(`na ya wa za kwa ni si la cha vya katika kwenye kama lakini pia sana tu bado mpaka hadi bei
+	nataka ninataka naomba nahitaji ninahitaji natafuta naweza ninaweza nimeona nina niko mimi wewe sisi
+	mna mnauza mnafanya mnaweza mko muko mnafungua mnafunga una unaweza unauza uko kuna hakuna iko ziko ina
+	gani ngapi wapi lini nini nani vipi jinsi gharama kiasi pesa ngozi mwili dawa biashara kazi duka
+	kujiunga kununua kuuza kupata kuanza kulipa kutumia kusaidia inafanyaje inafanya inasaidia inagharimu
+	hiyo hizo huyo hapa hapo pale leo kesho jana sasa tafadhali yangu yako yenu wangu wako wenu langu lako`)
+
+func wordSet(s string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range strings.Fields(s) {
+		set[w] = true
+	}
+	return set
+}
+
+// inSwahili reports a message written mostly in Swahili: at least two of its words, and half of them
+// all. A mix ("bei ya aloe gel ni how much?") stays with the model, which mirrors it.
+func inSwahili(q string) bool {
+	words := strings.FieldsFunc(strings.ToLower(q), func(r rune) bool { return !unicode.IsLetter(r) && r != '\'' })
+	n := 0
+	for _, w := range words {
+		if swahiliWords[w] {
+			n++
+		}
+	}
+	return n >= 2 && 2*n >= len(words)
 }
 
 // pick chooses one of the lines for this conversation: not one Vera already said in it, and not
