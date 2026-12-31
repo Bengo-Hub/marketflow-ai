@@ -105,6 +105,7 @@ func (p *Pipeline) searchPgVector(ctx context.Context, tenantID uuid.UUID, query
 // notes once in a conversation; a signed-in person may copy any one reply into a post, so each of
 // those keeps its own.
 func (p *Pipeline) applyFilter(raw string, input ChatInput) string {
+	raw = forCustomer(raw, input) // closing.go
 	var earlier []string
 	if visitorFacing(input) {
 		for _, m := range input.History {
@@ -116,7 +117,7 @@ func (p *Pipeline) applyFilter(raw string, input ChatInput) string {
 	filtered, blocked, reason := p.filter.CheckChat(raw, input.BusinessType, earlier)
 	if blocked {
 		p.logger.Warn("response blocked by compliance filter", zap.String("reason", reason))
-		return FallbackReply(input.BusinessType)
+		return fallbackFor(input)
 	}
 	return filtered
 }
@@ -137,6 +138,9 @@ func HistoryText(result *ChatResult) string {
 // IsFallback reports whether a reply is one of the fallback replies (the answer was blocked or
 // needed facts the assistant did not have).
 func IsFallback(reply string) bool {
+	if reply == ownerFallback {
+		return true
+	}
 	for _, bt := range []string{"flp", "codevertex", "cafe", ""} {
 		if reply == FallbackReply(bt) {
 			return true
@@ -145,17 +149,30 @@ func IsFallback(reply string) bool {
 	return false
 }
 
-// FallbackReply is the safe answer when a reply cannot be sent: it points to the business itself.
+// ownerFallback is what a signed-in person reads instead: nobody promises them to confirm their own
+// business's facts.
+const ownerFallback = "I can't write that one as asked: it would state something your business has not given me, or a claim the rules don't allow. Add the fact to your knowledge base, or ask me in other words."
+
+// fallbackFor is the fallback for the reader of this reply.
+func fallbackFor(input ChatInput) string {
+	if visitorFacing(input) {
+		return FallbackReply(input.BusinessType)
+	}
+	return ownerFallback
+}
+
+// FallbackReply is the safe answer when a reply cannot be sent to a customer. It takes the question on, so the
+// business is told (IsHandoff) and the chat window opens the form for the answer.
 func FallbackReply(businessType string) string {
 	switch businessType {
 	case "flp":
-		return "That's one I'd rather not guess on. Leave your phone number here, or message us on WhatsApp, and a person will answer you."
+		return "I want to give you the exact answer on this one, so I'll confirm it and send it to you. Which number should it come to?"
 	case "codevertex":
-		return "I appreciate your question! For the most accurate information about Codevertex Africa Limited services, please visit codevertexafrica.com or contact our team at info@codevertexafrica.com."
+		return "I want to give you the exact answer on this one, so I'll confirm it and send it to you. You can also reach us at info@codevertexafrica.com. Which number or email should it come to?"
 	case "cafe":
-		return "I appreciate your question! For the most accurate information, please contact the cafe directly or visit us in person."
+		return "Let me get this exactly right for you: I'll confirm it and come back to you. Which number should I use?"
 	default:
-		return "I appreciate your question! Please contact the business directly for the most accurate and up-to-date information."
+		return "I want to give you the exact answer here, so I'll confirm it and send it to you. Which number or email should it come to?"
 	}
 }
 

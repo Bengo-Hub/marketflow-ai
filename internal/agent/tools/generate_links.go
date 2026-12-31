@@ -46,8 +46,8 @@ func (*GenerateLinks) Schema() map[string]any {
 			"country":    map[string]any{"type": "string", "description": "Tenant country, ISO alpha-2 (e.g. KE), used when store_code is empty"},
 			"language":   map[string]any{"type": "string", "description": "FLP language code (e.g. en, fr, sw); empty is en"},
 			"link_type":  map[string]any{"type": "string", "description": "product | shop | recruit | category | whatsapp | profile"},
-			"item_code":  map[string]any{"type": "string", "description": "Product item code (for link_type=product). E.g. '015', 'C9', '022'"},
-			"category":   map[string]any{"type": "string", "description": "Category name (for link_type=category). E.g. 'Drinks', 'Skin Care'"},
+			"item_code":  map[string]any{"type": "string", "description": "Product item code (for link_type=product), from get_product. E.g. '022'"},
+			"category":   map[string]any{"type": "string", "enum": flpCategories, "description": "The shop's category (for link_type=category)"},
 			"slug":       map[string]any{"type": "string", "description": "Tenant slug (for link_type=profile)"},
 			"phone":      map[string]any{"type": "string", "description": "WhatsApp phone digits (for link_type=whatsapp)"},
 			"message":    map[string]any{"type": "string", "description": "Pre-filled WhatsApp message (optional)"},
@@ -108,7 +108,13 @@ func (t *GenerateLinks) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON
 		if args.Category == "" {
 			return `{"error":"category is required for category links"}`, nil
 		}
-		link = b.CategoryURL(args.Category)
+		cat, known := flpCategory(args.Category)
+		if !known {
+			// A name the shop does not know opens an empty page; the shop's front page does not.
+			link = b.ShopURL()
+			break
+		}
+		link = b.CategoryURL(cat)
 	case "whatsapp":
 		if args.Phone == "" {
 			return `{"error":"phone is required for whatsapp links"}`, nil

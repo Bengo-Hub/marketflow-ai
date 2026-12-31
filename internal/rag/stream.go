@@ -17,6 +17,14 @@ import (
 // model fails, or one ends without text, the closest knowledge-base entry (or
 // the contact options) answers, so the visitor never gets an empty reply.
 func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.StreamDelta, *ChatResult, error) {
+	ch, meta, err := p.chatStream(ctx, &input)
+	return ch, withNext(meta, input), err
+}
+
+// chatStream answers; what it settles about the question stays in in for withNext.
+func (p *Pipeline) chatStream(ctx context.Context, in *ChatInput) (<-chan ai.StreamDelta, *ChatResult, error) {
+	input := *in
+	defer func() { *in = input }()
 	// Jailbreak guard — same as Chat()
 	if s := guardrail.Check(input.Question); s.Blocked {
 		p.logger.Info("input guard blocked a message (stream)", zap.String("tenant", input.TenantSlug), zap.String("kind", s.Kind))
@@ -40,6 +48,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	if p.offTopicCovered(ctx, input, intent) {
 		intent = ai.IntentSupportRequest // see Chat: covered by the knowledge base, so answered
 	}
+	settleTopic(&input, intent) // closing.go
 	if _, ok := templateReply(input, intent); ok {
 		result, err := p.Chat(ctx, input)
 		if err != nil {
@@ -50,7 +59,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 
 	// As in Chat: a call is about this visitor's own time, and a number in the message is theirs.
 	input.formTurn = intent == ai.IntentBookCall || IntegrationForm(input.BusinessType, intent, input.Question) != nil
-	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" || input.applicant != "" || personal(input)
+	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" || input.applicant != "" || personal(input) || ownFacts(input)
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, p.cacheAudience(ctx, input), input.Question); ok {
 			return staticStream(p.applyFilter(resp, input)),
@@ -74,7 +83,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 		}
 	}
 	// The ratings can switch the direct route off for a question kind (retrieval_stats.go).
-	if !input.formTurn && input.Owner == "" && input.applicant == "" && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
+	if !input.formTurn && input.Owner == "" && input.applicant == "" && !modelOnly(input) && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
 			return staticStream(p.applyFilter(answer, input)),
 				&ChatResult{Intent: string(intent), Confidence: confidence, Sources: 1, Model: ModelKnowledgeBase}, nil
@@ -82,7 +91,7 @@ func (p *Pipeline) ChatStream(ctx context.Context, input ChatInput) (<-chan ai.S
 	}
 
 	systemPrompt := p.answerPrompt(ctx, input, intent, contextChunks) + ownerBrief(input.Owner) +
-		handoffRule(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
+		handoffRule(input) + closing(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// The router opens the stream on the first healthy target of the class. No

@@ -16,6 +16,9 @@ import (
 type claimKind struct {
 	topic, effect *regexp.Regexp
 	note          func(*Filter) string
+	// product marks the notes about what a product does. One reply carries one of them: an answer
+	// about a drink and a cream ended with two notes that say nearly the same.
+	product bool
 }
 
 // effectWords say that something does something for the body. "I can help with" is no effect.
@@ -27,12 +30,12 @@ var claimKinds = []claimKind{
 	{
 		topic:  regexp.MustCompile(`(?i)\b(health\w*|nutri\w*|supplement\w*|vitamin\w*|mineral\w*|antioxidant\w*|omega\w*|immun\w*|digest\w*|gut|stomach|energy|wellness|well-being|joints?|bones?|heart|circulation|brain|gums?|teeth|body|aloe|afya|kinga|mwili|nguvu|tumbo)\b`),
 		effect: effectWords,
-		note:   func(f *Filter) string { return f.nutritionalDiscl },
+		note:   func(f *Filter) string { return f.nutritionalDiscl }, product: true,
 	},
 	{
 		topic:  regexp.MustCompile(`(?i)\b(skin|skincare|wrinkles?|anti-?ag(e)?ing|complexion|acne|scars?|lips|ngozi|uso)\b`),
 		effect: effectWords,
-		note:   func(f *Filter) string { return f.skinCareDiscl },
+		note:   func(f *Filter) string { return f.skinCareDiscl }, product: true,
 	},
 	{
 		topic: regexp.MustCompile(`(?i)\b(earn\w*|incomes?|commissions?|bonus(es)?|profits?|salary|(make|making) money|kipato|mapato)\b`),
@@ -80,9 +83,14 @@ func (f *Filter) CheckChat(response, businessType string, earlier []string) (str
 	// blocked above, unless it is denied, and "is not a supports" would turn the denial around.
 	before := strings.Join(earlier, "\n")
 	said := response
+	noted := false
 	for _, k := range claimKinds {
 		note := strings.TrimSpace(k.note(f))
-		if !k.claims(said) || strings.Contains(said, note) {
+		if strings.Contains(said, note) {
+			noted = noted || k.product
+			continue
+		}
+		if !k.claims(said) || (k.product && noted) {
 			continue
 		}
 		// The stored reply can be the text before the note was added, so the same claim earlier
@@ -91,6 +99,7 @@ func (f *Filter) CheckChat(response, businessType string, earlier []string) (str
 			continue
 		}
 		response += k.note(f)
+		noted = noted || k.product
 	}
 	return response, false, ""
 }

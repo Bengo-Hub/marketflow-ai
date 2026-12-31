@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
+	"github.com/bengobox/marketflow-ai/internal/salesplay"
 )
 
 // businessFacts mirrors marketflow-api marketingos.BusinessFacts.
@@ -39,6 +40,12 @@ type businessFacts struct {
 	BookingURL string         `json:"booking_url"`
 	ShopURL    string         `json:"shop_url"`
 	JoinURL    string         `json:"join_url"`
+	// What a conversation is closed with (marketingos/business_sales.go).
+	Sales         salesplay.Play   `json:"sales"`
+	VideoURL      string           `json:"video_url"`
+	PrivacyURL    string           `json:"privacy_url"`
+	ShopItems     []salesplay.Item `json:"shop_items"`
+	DeliveryAreas []salesplay.Area `json:"delivery_areas"`
 }
 
 type factOffering struct {
@@ -46,6 +53,7 @@ type factOffering struct {
 	Description string `json:"description"`
 	Price       string `json:"price"`
 	Link        string `json:"link"`
+	OutOfStock  bool   `json:"out_of_stock"`
 }
 
 const (
@@ -55,19 +63,23 @@ const (
 	factsStale = 24 * time.Hour
 	// factsRead bounds one read: marketflow-api asks the account, the website and the crawler.
 	factsRead = 40 * time.Second
+	// factsMax bounds the answer read: the website's text and a price list of up to 150 products.
+	factsMax = 512 << 10
 )
 
-// BusinessCard is what a fixed reply needs to know about the business: its name and how a visitor
-// reaches it.
+// BusinessCard is what a visitor's reply needs to know about the business: its name, how a visitor
+// reaches it and what it sells with.
 type BusinessCard struct {
-	Name, Phone, WhatsApp, Booking string
+	Name, Phone, WhatsApp, Booking, Shop string
+	Sales                                salesplay.Sales
 }
 
 // Card reads the business card from the same cached facts; empty when they are not there in time.
 func (s *APISource) Card(ctx context.Context, tenantID uuid.UUID) BusinessCard {
 	f, _ := s.facts(ctx, tenantID)
 	return BusinessCard{Name: strings.TrimSpace(f.Name), Phone: strings.TrimSpace(f.Phone),
-		WhatsApp: strings.TrimSpace(f.WhatsApp), Booking: strings.TrimSpace(f.BookingURL)}
+		WhatsApp: strings.TrimSpace(f.WhatsApp), Booking: strings.TrimSpace(f.BookingURL), Shop: strings.TrimSpace(f.ShopURL),
+		Sales: salesplay.Sales{Play: f.Sales, Video: strings.TrimSpace(f.VideoURL), Privacy: strings.TrimSpace(f.PrivacyURL), Items: f.ShopItems, Areas: f.DeliveryAreas}}
 }
 
 // BusinessFacts returns what the chat may state as true about the business, as prompt text,
@@ -91,7 +103,7 @@ func (s *APISource) facts(ctx context.Context, tenantID uuid.UUID) (businessFact
 	go func() {
 		defer close(got)
 		defer func() { _ = recover() }() // facts are optional; a chat never fails on them
-		f, err := sharedcache.GetOrSetStale(context.WithoutCancel(ctx), s.factsCache(), s.Namespace+":business-facts:v2:"+tenantID.String(),
+		f, err := sharedcache.GetOrSetStale(context.WithoutCancel(ctx), s.factsCache(), s.Namespace+":business-facts:v3:"+tenantID.String(),
 			factsTTL, factsStale, func(ctx context.Context) (businessFacts, error) { return s.fetchFacts(ctx, tenantID) })
 		if err == nil {
 			got <- f
@@ -134,8 +146,35 @@ func (s *APISource) fetchFacts(ctx context.Context, tenantID uuid.UUID) (busines
 	if resp.StatusCode != http.StatusOK {
 		return f, fmt.Errorf("business facts: status %d", resp.StatusCode)
 	}
-	err = json.NewDecoder(io.LimitReader(resp.Body, 128<<10)).Decode(&f)
+	err = json.NewDecoder(io.LimitReader(resp.Body, factsMax)).Decode(&f)
 	return f, err
+}
+
+// courierCharges is the usual charge of each courier. The towns stay out: the pipeline adds the
+// couriers of the town a visitor names (rag/closing.go).
+func courierCharges(cs []salesplay.Courier) string {
+	var out []string
+	for _, c := range cs {
+		if c.Price != "" {
+			out = append(out, c.Name+" "+c.Price)
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// maxAreasTold bounds the areas listed in the prompt; a named one is looked up in the whole list.
+const maxAreasTold = 20
+
+func areaFees(areas []salesplay.Area) string {
+	var out []string
+	for i, a := range areas {
+		if i == maxAreasTold {
+			out = append(out, "and more")
+			break
+		}
+		out = append(out, a.Name+" "+a.Fee)
+	}
+	return strings.Join(out, "; ")
 }
 
 // renderFacts lists only what is known, one fact a line.
@@ -172,12 +211,18 @@ func renderFacts(f businessFacts) string {
 			if p := strings.TrimSpace(o.Price); p != "" {
 				b.WriteString(" Price: " + p + ".")
 			}
+			if o.OutOfStock {
+				b.WriteString(" Not in the shop today.")
+			}
 			if l := strings.TrimSpace(o.Link); l != "" {
 				b.WriteString(" Link: " + l)
 			}
 			b.WriteString("\n")
 		}
 	}
+	line("Delivery", f.Sales.Delivery)
+	line("What a parcel usually costs the customer", courierCharges(f.Sales.Couriers))
+	line("Our delivery areas and fees", areaFees(f.DeliveryAreas))
 	line("The website describes the business as", f.Summary)
 	if t := DigestSiteText(f.SiteText); t != "" {
 		// The business's own page, read by the crawler: its offers, prices, services, policies,

@@ -268,6 +268,62 @@ func TestCompactionSummarisesAndKeepsTurnNumbers(t *testing.T) {
 	}
 }
 
+// One alert covers a conversation for some hours; a promise made days later is told again. A trial
+// conversation keeps its mark beside it.
+func TestHandoffIsRecordedAgainLater(t *testing.T) {
+	db := openDB(t)
+	a, _ := twoTenants(t, db)
+	s := NewService(db, zap.NewNop())
+	ctx := context.Background()
+	sid := uuid.New()
+	t.Cleanup(func() { _, _ = db.Exec(`DELETE FROM chat_sessions WHERE id = $1`, sid) })
+	if created, err := s.CreateSessionWithID(ctx, a, sid, "whatsapp_lead"); err != nil || !created {
+		t.Fatalf("session: %v %v", created, err)
+	}
+	if err := s.MarkTest(ctx, a, sid); err != nil {
+		t.Fatal(err)
+	}
+	promise := func(q string) (question string, alerted, test bool, count int) {
+		t.Helper()
+		if err := s.AppendMessages(ctx, a, sid, ai.Message{Role: "user", Content: q}, ai.Message{Role: "assistant", Content: "I'll confirm that for you."}, AnswerMeta{Handoff: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT metadata->>'handoff_question', metadata ? 'handoff_alerted_at', COALESCE(metadata->>'test', '') = 'true', escalations FROM chat_sessions WHERE id = $1`, sid).
+			Scan(&question, &alerted, &test, &count); err != nil {
+			t.Fatal(err)
+		}
+		return question, alerted, test, count
+	}
+	set := func(at time.Time, alerted bool) {
+		t.Helper()
+		m := `jsonb_build_object('handoff_at', $2::text)`
+		if alerted {
+			m += ` || '{"handoff_alerted_at": "x"}'::jsonb`
+		}
+		if _, err := db.Exec(`UPDATE chat_sessions SET metadata = metadata || `+m+` WHERE id = $1`, sid, at.UTC().Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if q, _, test, n := promise("first"); q != "first" || !test || n != 1 {
+		t.Fatalf("first: %q test=%v %d", q, test, n)
+	}
+	set(time.Now().Add(-time.Hour), true)
+	if q, alerted, _, n := promise("an hour later"); q != "first" || !alerted || n != 1 {
+		t.Fatalf("within the window: %q alerted=%v %d", q, alerted, n)
+	}
+	set(time.Now().Add(-48*time.Hour), true)
+	if q, alerted, test, n := promise("two days later"); q != "two days later" || alerted || !test || n != 2 {
+		t.Fatalf("after the window: %q alerted=%v test=%v %d", q, alerted, test, n)
+	}
+	if _, err := db.Exec(`UPDATE chat_sessions SET metadata = metadata || jsonb_build_object('handoff_at', '2020-01-01T00:00:00Z'::text) WHERE id = $1`, sid); err != nil {
+		t.Fatal(err)
+	}
+	if q, _, _, n := promise("still waiting"); q != "two days later" || n != 2 {
+		t.Fatalf("a hand-off nobody was told of yet is kept: %q %d", q, n)
+	}
+}
+
 func TestCompactConfigKeepsPairsAndBounds(t *testing.T) {
 	env := map[string]string{"MF_CHAT_KEEP_MESSAGES": "7"}
 	cfg, err := CompactConfigFromEnv(func(k string) string { return env[k] })

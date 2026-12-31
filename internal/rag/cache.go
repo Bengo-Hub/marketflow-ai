@@ -49,9 +49,10 @@ func newCacheLayer(r *redis.Client, ns string, logger *zap.Logger) *cacheLayer {
 // knowledge search went exact, since the ivfflat index had returned 0 to 2 of 5 rows and those
 // short results and the answers made from them were cached; v10 (2026-12-30) after visitors of
 // other businesses were answered from Codevertex's own product texts, and Forever visitors got a
-// company product list instead of the distributor's own.
+// company product list instead of the distributor's own; v11 (2026-12-31) after answers that said
+// "I don't have that detail" about a delivery or a price, and named product codes (closing.go).
 // Old keys expire on their own TTL.
-const answerCacheVersion = "v10"
+const answerCacheVersion = "v11"
 
 // Audiences. A public visitor never receives an answer written for a signed-in person (which may
 // carry CRM or business data), and the other way round (Sprint 26, owner decision G8).

@@ -122,7 +122,8 @@ type LeadReplyResponse struct {
 	ReviewNotes []string `json:"review_notes,omitempty"`
 }
 
-const handoffReply = "Thank you. I have asked the team to get back to you personally shortly."
+// handoffReply goes to a lead whose message a person of the business answers next, on the same number.
+const handoffReply = "Thank you. Let me look into this for you, and I'll come back to you here shortly."
 
 var humanAsk = regexp.MustCompile(`(?i)\b(human|real person|a person|someone real|agent|call me|phone me|ring me|speak to|talk to (someone|the owner|a manager)|manager|the owner|customer care)\b`)
 
@@ -240,7 +241,8 @@ func (h *ChatHandler) LeadReply(w http.ResponseWriter, r *http.Request) {
 	if h.sessions != nil {
 		_ = h.sessions.AppendMessages(ctx, tenantID, sid,
 			ai.Message{Role: "user", Content: req.Text}, ai.Message{Role: "assistant", Content: rag.HistoryText(result)},
-			sessions.AnswerMeta{Route: rag.RouteOf(result.Model), Intent: result.Intent})
+			// "I'll confirm that for you" is a promise the business has to hear of (rag/handoff.go).
+			sessions.AnswerMeta{Route: rag.RouteOf(result.Model), Intent: result.Intent, Handoff: rag.IsHandoff(result.Response)})
 	}
 	reply := result.Response
 	if rag.IsChatChannel(salesContext(req).Channel) {

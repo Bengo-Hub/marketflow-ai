@@ -62,10 +62,22 @@ func (h *ChatHandler) WithLeadSaver(s *chatlead.Saver) *ChatHandler {
 	return h
 }
 
+type testChatKey struct{}
+
+// withTestChat marks the turn of a trial conversation (chatRequest.Test).
+func withTestChat(ctx context.Context) context.Context {
+	return context.WithValue(ctx, testChatKey{}, true)
+}
+
+func isTestChat(ctx context.Context) bool {
+	on, _ := ctx.Value(testChatKey{}).(bool)
+	return on
+}
+
 // keepLead saves the visitor's number, if this message holds one. Only a stored conversation of a
 // real business counts, never the signed-in owner's own chat.
 func (h *ChatHandler) keepLead(ctx context.Context, input rag.ChatInput, intent string) {
-	if !input.PublicMode || input.Owner != "" {
+	if !input.PublicMode || input.Owner != "" || isTestChat(ctx) {
 		return
 	}
 	h.leads.Keep(ctx, chatlead.Turn{
@@ -292,6 +304,12 @@ type chatRequest struct {
 	Attribution map[string]string `json:"attribution,omitempty"`
 	// OwnerToken is the token the widget got from /public/owner-verify/check (plan A5/C3).
 	OwnerToken string `json:"owner_token,omitempty"`
+	// NoForm says that the visitor closed or sent the form under a reply: none is offered again.
+	NoForm bool `json:"no_form,omitempty"`
+	// Test marks a trial conversation: it makes no lead and marketflow-api sends no mail or alert
+	// about it. On 31 December 2026 six trial questions reached a distributor as a real customer.
+	// Anyone may send it; the only thing it hides is the sender's own chat.
+	Test bool `json:"test,omitempty"`
 }
 
 // Chat handles POST /api/v1/chat
@@ -386,6 +404,16 @@ func (h *ChatHandler) Chat(w http.ResponseWriter, r *http.Request) {
 	}
 	if isPublic {
 		input.Owner = h.ownerContext(r, req.OwnerToken)
+		input.NoForm = req.NoForm
+		if req.Test && persist {
+			if err := h.sessions.MarkTest(r.Context(), tenantID, sessionID); err != nil {
+				// Without the mark the business would be told about a customer who is none.
+				h.logger.Warn("test chat not marked", zap.Error(err))
+				writeError(w, http.StatusServiceUnavailable, "the test chat could not be marked, try again")
+				return
+			}
+			r = r.WithContext(withTestChat(r.Context()))
+		}
 	}
 
 	chargeKey, ok := h.chargeMessage(w, r, tenantID, persist)
@@ -444,6 +472,7 @@ func (h *ChatHandler) Chat(w http.ResponseWriter, r *http.Request) {
 		"session_id": sessionID.String(),
 		"result":     result,
 	}
+	result.Next = result.NextFor(result.Response)
 	// The widget opens the form prefilled; the visitor submits it to the owning service.
 	if form := rag.IntegrationForm(input.BusinessType, ai.Intent(result.Intent), input.Question); form != nil {
 		respEnvelope["form"] = form
@@ -670,6 +699,9 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, input
 		if form := rag.IntegrationForm(input.BusinessType, ai.Intent(meta.Intent), input.Question); form != nil {
 			m["form"] = form
 		}
+		if meta.Next != nil {
+			m["next"] = meta.Next
+		}
 		metaJSON, _ := json.Marshal(m)
 		fmt.Fprintf(w, "data: {\"type\":\"meta\",\"data\":%s}\n\n", metaJSON)
 		flusher.Flush()
@@ -683,6 +715,13 @@ func (h *ChatHandler) handleStream(w http.ResponseWriter, r *http.Request, input
 			if meta != nil && len(meta.ReviewNotes) > 0 {
 				notesJSON, _ := json.Marshal(meta.ReviewNotes)
 				fmt.Fprintf(w, "data: {\"type\":\"review\",\"notes\":%s}\n\n", notesJSON)
+			}
+			// An answer that promised to confirm something gets the form to send it to, known only now.
+			if meta != nil {
+				if next := meta.NextFor(assembled.String()); next != meta.Next {
+					nextJSON, _ := json.Marshal(next)
+					fmt.Fprintf(w, "data: {\"type\":\"next\",\"data\":%s}\n\n", nextJSON)
+				}
 			}
 			fmt.Fprintf(w, "data: [DONE]\n\n")
 			flusher.Flush()

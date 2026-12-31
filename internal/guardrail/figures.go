@@ -133,7 +133,7 @@ func Commitments(reply string) []string {
 func OutputViolations(reply string, allowed map[float64]bool) []string {
 	var out []string
 	for _, f := range UnsupportedFigures(reply, allowed) {
-		out = append(out, "Price, amount or percentage not in the business facts, knowledge base or tool results (you wrote \""+f.Text+"\"). Use only figures you were given, or say you do not have that detail")
+		out = append(out, "Price, amount or percentage not in the business facts, knowledge base or tool results (you wrote \""+f.Text+"\"). Use only figures you were given; leave this one out or say you will confirm it")
 	}
 	for _, c := range Commitments(reply) {
 		out = append(out, "Commitment the business never made (you wrote \""+c+"\"). Never agree to binding offers, refunds, free items or guarantees")

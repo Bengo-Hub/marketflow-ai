@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -39,11 +40,46 @@ func TestFactsCarryTheOfferAndTheCard(t *testing.T) {
 		}
 	}
 	want := BusinessCard{Name: "Amani Aloe", Phone: "+254700000001", WhatsApp: "+254700000002", Booking: "https://example.com/book/amani"}
-	if c := s.Card(context.Background(), tenant); c != want {
+	if c := s.Card(context.Background(), tenant); !reflect.DeepEqual(c, want) {
 		t.Errorf("card = %+v", c)
 	}
-	if c := s.Card(context.Background(), uuid.New()); c != (BusinessCard{}) {
+	if c := s.Card(context.Background(), uuid.New()); !reflect.DeepEqual(c, BusinessCard{}) {
 		t.Errorf("an unknown business has a card: %+v", c)
+	}
+}
+
+// The names below are the ones marketflow-api writes (marketingos/business_facts.go, business_sales.go
+// and platform/salesplay). Delivery, usual charges and the business's own areas are facts of every
+// reply; the price list and the steps go to the pipeline, which picks what the question is about.
+func TestFactsCarryWhatAConversationIsClosedWith(t *testing.T) {
+	const body = `{"name":"Amani Aloe","shop_url":"https://shop.example.com","video_url":"https://www.youtube.com/watch?v=abcdefghijk","privacy_url":"https://example.com/privacy",
+	 "offerings":[{"name":"Avocado Soap","price":"KES 1,086","out_of_stock":true}],
+	 "sales":{"delivery":"Yes, to every part of Kenya.",
+	  "couriers":[{"name":"Easy Coach","price":"about KES 300","towns":["Kisumu"],"note":"collected at its office"},{"name":"Cross-border courier","towns":["Uganda"]}],
+	  "proof":[{"text":"A rally in Stockholm.","source":"ThisDay","url":"https://example.com/rally"}],
+	  "steps":[{"key":"price","topics":["buy"],"goal":"send it","title":"Get the price","benefit":"B","button":"Go","done":"D","to_do":"Send the price.","ask":{"name":"wants","label":"What?","options":["Gel"]}}]},
+	 "shop_items":[{"name":"Toothgel","price":"KES 1,372","link":"https://shop.example.com/1"},{"name":"Soap","price":"KES 1,086","out_of_stock":true}],
+	 "delivery_areas":[{"name":"Westlands","fee":"KES 150","aliases":["Parklands"]}],"sources":["profile"]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+	defer srv.Close()
+	s := &APISource{BaseURL: srv.URL, Key: "k"}
+	got := s.BusinessFacts(context.Background(), uuid.New())
+	for _, want := range []string{"- Delivery: Yes, to every part of Kenya.\n", "- What a parcel usually costs the customer: Easy Coach about KES 300\n",
+		"- Our delivery areas and fees: Westlands KES 150\n", "Avocado Soap Price: KES 1,086. Not in the shop today."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Toothgel") || strings.Contains(got, "Stockholm") {
+		t.Errorf("the whole price list or the proof stands in every prompt:\n%s", got)
+	}
+	c := s.Card(context.Background(), uuid.New())
+	if c.Shop == "" || c.Sales.Video == "" || c.Sales.Privacy == "" || len(c.Sales.Items) != 2 || !c.Sales.Items[1].OutOfStock || c.Sales.Areas[0].Aliases[0] != "Parklands" ||
+		len(c.Sales.Play.Couriers) != 2 || c.Sales.Play.Couriers[0].Note == "" || c.Sales.Play.Proof[0].Source != "ThisDay" {
+		t.Fatalf("card = %+v", c)
+	}
+	if st, ok := c.Sales.StepFor("buy"); !ok || st.Ask.Options[0] != "Gel" {
+		t.Errorf("step = %+v", st)
 	}
 }
 
@@ -56,7 +92,7 @@ func TestFactsDoNotHoldTheReply(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if c := (&APISource{BaseURL: srv.URL, Key: "k"}).Card(ctx, uuid.New()); c != (BusinessCard{}) {
+	if c := (&APISource{BaseURL: srv.URL, Key: "k"}).Card(ctx, uuid.New()); !reflect.DeepEqual(c, BusinessCard{}) {
 		t.Errorf("card = %+v", c)
 	}
 	if d := time.Since(start); d > 2*time.Second {

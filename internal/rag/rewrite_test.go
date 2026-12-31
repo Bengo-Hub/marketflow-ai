@@ -56,7 +56,8 @@ func (s *scriptedModel) calls() int {
 
 func scriptedPipeline(m *scriptedModel) *Pipeline {
 	router := llm.NewRouter(llm.Config{Providers: oneProvider{m}, Defaults: llm.DefaultPolicy(llm.Defaults{}), Logger: zap.NewNop()})
-	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", MaxRetries: -1})
+	// Nothing listens there: one try, or every turn waits half a second for the cache.
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", MaxRetries: -1, DialerRetries: 1})
 	return NewPipeline(Config{
 		Redis: rdb, LLM: router, Router: ai.NewRouter(router.Client(llm.Nano), "", zap.NewNop()),
 		RedisNamespace: "test", Logger: zap.NewNop(),
@@ -106,7 +107,7 @@ func TestSafeRewrite(t *testing.T) {
 		m := &scriptedModel{replies: []string{"Ozempic now on offer!", "should never be asked"}}
 		p := scriptedPipeline(m)
 		got := answerOf(p, input, blocked)
-		if !strings.Contains(got, "contact the business directly") {
+		if !IsFallback(got) || !IsHandoff(got) { // the business hears of it, the visitor gets a promise
 			t.Fatalf("two blocked answers must end in the fallback reply, got %q", got)
 		}
 		if m.calls() != 1 {

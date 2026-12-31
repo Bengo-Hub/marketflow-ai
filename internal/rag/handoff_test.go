@@ -28,12 +28,17 @@ func TestCodevertexPersonaNamesDigitika(t *testing.T) {
 	}
 }
 
-// A visitor whose question the knowledge base cannot answer is told the team will follow up and
-// asked how to reach them; the business's own dashboard chat keeps the plain answer.
+// A visitor whose question the knowledge base cannot answer hears that it will be confirmed for them,
+// and is asked where to send it: by the form in the chat window, in words where none can open. The
+// business's own dashboard chat keeps the plain answer.
 func TestUnansweredQuestionIsHandedOff(t *testing.T) {
 	public := kbFallback(ChatInput{PublicMode: true, BusinessType: "saas"}, nil)
-	if !IsHandoff(public) || !strings.Contains(public, "phone number or email") {
+	if !IsHandoff(public) || !strings.Contains(public, "form below") || strings.Contains(public, "team") {
 		t.Errorf("public fallback: %q", public)
+	}
+	closed := kbFallback(ChatInput{PublicMode: true, BusinessType: "saas", NoForm: true}, nil)
+	if !IsHandoff(closed) || strings.Contains(closed, "form below") || !strings.Contains(closed, "phone number or email") {
+		t.Errorf("fallback after the form was closed: %q", closed)
 	}
 	if owner := kbFallback(ChatInput{BusinessType: "saas"}, nil); IsHandoff(owner) {
 		t.Errorf("owner fallback must not hand off: %q", owner)
@@ -52,6 +57,10 @@ func TestHandoffInOwnWords(t *testing.T) {
 		"Good one! I've passed this on to the team and they'll get back to you. What's your number?",
 		"I've flagged it with our team, someone will reach out shortly.",
 		"Nimeshare swali lako... I've forwarded your question to the team.",
+		"Yes, we do that. I'll confirm the exact price and send it to you.",
+		"I\u2019ll quickly confirm the dates for you.",
+		"Sawa, nitakuthibitishia bei ya leo.",
+		"Of course. I'll arrange for you to speak with a person directly.",
 	} {
 		if !IsHandoff(s) {
 			t.Errorf("not recognised: %q", s)
@@ -60,6 +69,8 @@ func TestHandoffInOwnWords(t *testing.T) {
 	for _, s := range []string{
 		"Check the form below and tap Submit; our team follows up by email.",
 		"Our team runs the CCNA class on Saturdays.",
+		"The exact charge is confirmed before you pay.",
+		"I'll send you the total with delivery once you fill in the form below.",
 	} {
 		if IsHandoff(s) {
 			t.Errorf("recognised by mistake: %q", s)

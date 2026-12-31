@@ -306,6 +306,10 @@
                     "description": "\"flp\" | \"generic\" | \"\" (pipeline auto-detects)",
                     "type": "string"
                 },
+                "no_form": {
+                    "description": "The visitor closed or sent the form under a reply: none is offered again",
+                    "type": "boolean"
+                },
                 "question": {
                     "type": "string"
                 },
@@ -313,6 +317,10 @@
                     "type": "string"
                 },
                 "stream": {
+                    "type": "boolean"
+                },
+                "test": {
+                    "description": "A trial conversation (public chat only): it makes no lead and sends no mail or alert",
                     "type": "boolean"
                 }
             }
@@ -331,6 +339,10 @@
                 },
                 "model": {
                     "type": "string"
+                },
+                "next": {
+                    "description": "What opens under a reply in the chat window: topic, form, video, call. A stream sends it in the meta event, and again as {\"type\":\"next\"} when the finished answer changes it",
+                    "type": "object"
                 },
                 "response": {
                     "type": "string"

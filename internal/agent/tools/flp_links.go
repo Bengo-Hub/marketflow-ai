@@ -34,6 +34,34 @@ var flpStoreByCountry = map[string]string{
 	"US": "USA", "GB": "GBR", "DE": "DEU", "FR": "FRA", "IN": "IND", "AE": "ARE",
 }
 
+// flpCategories is marketflow-api's flp/shop.Categories: the names the shop's own menu links to.
+var flpCategories = []string{"Drinks", "NutritionalSupplements", "PersonalCare", "BeeProducts", "WeightManagement", "FlawlesBySonya", "ComboPacks", "EssentialOils"}
+
+// flpCategoryWords leads the names people use to the shop's own.
+var flpCategoryWords = map[string]string{
+	"drink": "Drinks", "supplement": "NutritionalSupplements", "nutrition": "NutritionalSupplements", "skin": "PersonalCare", "personal": "PersonalCare", "hair": "PersonalCare",
+	"bee": "BeeProducts", "weight": "WeightManagement", "sonya": "FlawlesBySonya", "combo": "ComboPacks", "pack": "ComboPacks", "oil": "EssentialOils",
+}
+
+// flpCategory is the shop's name for a category, whatever way it was written.
+func flpCategory(name string) (string, bool) {
+	key := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), " ", ""))
+	for _, c := range flpCategories {
+		if strings.ToLower(c) == key {
+			return c, true
+		}
+	}
+	// In the shop's order, so a name that fits two words always gives the same page.
+	for _, c := range flpCategories {
+		for word, target := range flpCategoryWords {
+			if target == c && strings.Contains(key, word) {
+				return c, true
+			}
+		}
+	}
+	return "", false
+}
+
 // flpForTenant mirrors marketflow-api flp.ForTenant; ok is false without a distributor ID.
 func flpForTenant(slug, distribID, storeCode, language, country string) (flpLinks, bool) {
 	d := strings.TrimSpace(distribID)

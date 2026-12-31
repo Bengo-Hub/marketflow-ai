@@ -9,6 +9,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/careers"
 	"github.com/bengobox/marketflow-ai/internal/compliance"
 	"github.com/bengobox/marketflow-ai/internal/llm"
+	"github.com/bengobox/marketflow-ai/internal/salesplay"
 	"github.com/bengobox/marketflow-ai/internal/sessions"
 	"github.com/bengobox/marketflow-ai/internal/tasks"
 	"github.com/google/uuid"
@@ -125,6 +126,12 @@ type ChatInput struct {
 	carded bool
 	// toolRun marks the prompt of a run that has tools, which may book a time for the visitor.
 	toolRun bool
+	// NoForm says that the visitor closed or sent the form under a reply: none is offered again.
+	NoForm bool
+	// What this question is about and what was looked up for it (settleTopic, closing.go).
+	topic string
+	place *salesplay.Place
+	items []salesplay.Item
 }
 
 // ChatResult contains the AI response and metadata.
@@ -140,6 +147,10 @@ type ChatResult struct {
 	// scarcity, a "was" price). Advice for a signed-in person only, never set for a public visitor;
 	// the answer is sent as it is.
 	ReviewNotes []string `json:"review_notes,omitempty"`
+	// Next is what opens under the reply in the chat window: a form, a video, a call (closing.go).
+	Next *Next `json:"next,omitempty"`
+	// confirm is the form for an answer that promises to confirm something (NextFor).
+	confirm *Next
 }
 
 // NewPipeline creates a new RAG pipeline.

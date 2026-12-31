@@ -27,6 +27,14 @@ import (
 //  8. Agentic loop (2-4s) — only when KB is insufficient AND needs_live_info
 //  9. Web search — last resort, inside the agent loop
 func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, error) {
+	res, err := p.chat(ctx, &input)
+	return withNext(res, input), err
+}
+
+// chat answers; what it settles about the question stays in in for withNext.
+func (p *Pipeline) chat(ctx context.Context, in *ChatInput) (*ChatResult, error) {
+	input := *in
+	defer func() { *in = input }()
 	started := time.Now()
 
 	// ── Jailbreak / prompt-injection guard ───────────────────────────────
@@ -60,6 +68,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 		return &ChatResult{Response: unclearReply(input), Intent: IntentUnclear, Confidence: 1.0, Model: "template"}, nil
 	}
 	input = p.withCard(ctx, input)
+	settleTopic(&input, "") // from the words alone; again below, once the intent is known
 
 	// ── L1: exact cache ──────────────────────────────────────────────────
 	// Skip caches when conversation history exists — the response must be
@@ -72,7 +81,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// An applicant's answer depends on today's intake (applicant.go), and one to a message with the
 	// visitor's own number may carry their name (visitor.go).
 	skipCache := len(input.History) > 0 || input.formTurn || input.Sales != nil || input.Owner != "" ||
-		ai.ApplicantKind(input.Question) != "" || personal(input)
+		ai.ApplicantKind(input.Question) != "" || personal(input) || ownFacts(input)
 	if !skipCache {
 		if resp, ok := p.cache.getExact(ctx, input.TenantID, p.cacheAudience(ctx, input), input.Question); ok {
 			p.logger.Debug("L1 exact cache hit", zap.Duration("latency", time.Since(started)))
@@ -88,7 +97,8 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	if p.offTopicCovered(ctx, input, intent) {
 		intent = ai.IntentSupportRequest
 	}
-	if input.applicant != "" {
+	settleTopic(&input, intent)
+	if input.applicant != "" || ownFacts(input) {
 		skipCache = true
 	}
 	// A call or a meeting is about this visitor's own time, so no stored answer fits it either.
@@ -174,7 +184,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 	// A sales reply needs the model with the campaign brief, never a stored knowledge base answer.
 	// An applicant's answer needs today's intake, which no stored text has.
 	if intent != ai.IntentTaskExecute && intent != ai.IntentDataQuery && intent != ai.IntentRecruitment && !input.formTurn &&
-		input.applicant == "" && input.Sales == nil && input.Owner == "" && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
+		input.applicant == "" && input.Sales == nil && input.Owner == "" && !modelOnly(input) && p.routeTrusted(ctx, input.TenantID, string(intent), RouteKBDirect) {
 		if answer, ok := p.kbDirect(ctx, input, embedding, contextChunks); ok {
 			answer = withHelpLink(answer, contextChunks) // cite the help article (C4)
 			return &ChatResult{
@@ -239,7 +249,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 		withTools := input
 		withTools.toolRun = true
 		sys := p.agentPrompt(ctx, input, intent) + questionKnowledge(contextChunks) +
-			salesBrief(input.Sales) + ownerBrief(input.Owner) + p.voiceRule(ctx, withTools)
+			salesBrief(input.Sales) + ownerBrief(input.Owner) + closing(withTools) + p.voiceRule(ctx, withTools)
 		agentInput := agent.Input{
 			TenantID:     input.TenantID,
 			SystemPrompt: sys,
@@ -297,7 +307,7 @@ func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, erro
 
 	// ── Single-shot LLM with KB context ─────────────────────────────────
 	systemPrompt := p.answerPrompt(ctx, input, intent, contextChunks) + salesBrief(input.Sales) + ownerBrief(input.Owner) +
-		handoffRule(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
+		handoffRule(input) + closing(input) + p.applicantRule(ctx, input) + p.voiceRule(ctx, input)
 	messages := ai.Conversation(systemPrompt, input.History, ai.DefaultReplayMessages, input.Question)
 
 	// Provider fallback, breakers and metering live in the model router. When

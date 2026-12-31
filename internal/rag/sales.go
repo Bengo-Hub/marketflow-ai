@@ -69,13 +69,13 @@ func salesBrief(s *SalesContext) string {
 		fmt.Fprintf(&b, "- The page for this offer is %s. Link it when they want details; link exact pages, never just the home page.\n", s.OfferLink)
 	}
 	if s.Cap > 0 && s.Reply > 0 {
-		fmt.Fprintf(&b, "- This is your reply %d of at most %d before a person from the team takes over.\n", s.Reply, s.Cap)
+		fmt.Fprintf(&b, "- This is your reply %d of at most %d before a person from the business takes over.\n", s.Reply, s.Cap)
 	}
 	if s.Reply == 1 {
 		b.WriteString("- First reply: greet them by first name, say you are Vera from the business, that they left their details on the ad, and in one line what the campaign offers; then ask ONE question that moves the sale forward (for a course: who it is for and their age; for a product: what they need it for). If their message already asks something, answer it first in one line.\n")
 	}
 	b.WriteString("- Sell like an experienced, honest sales manager: lead with the benefit for them, ask one qualifying question at a time, answer doubts with facts, and propose one concrete next step (reserve a seat, book a visit or a call, place the order) and ask for it.\n")
-	b.WriteString("- Prices, dates, intakes, seats, ages and proof (alumni, results, certificates) come only from the knowledge base, tools or BUSINESS FACTS. If you do not have one, say so and offer to have the team confirm it. No invented urgency, scarcity or discounts.\n")
+	b.WriteString("- Prices, dates, intakes, seats, ages and proof (alumni, results, certificates) come only from the knowledge base, tools or BUSINESS FACTS. If one is not written there, say you will confirm it for them (use the words \"I'll confirm\"); never write that you don't know or that a team will look at it. No invented urgency, scarcity or discounts.\n")
 	b.WriteString("- If they only say ok, yes or that they want to know more, do not ask what they are interested in: tell them the one most useful thing about this offer and ask your qualifying question.\n")
 	if IsChatChannel(s.Channel) {
 		b.WriteString("- This is a chat message: at most 3 short sentences, plain text, no markdown, no asterisks, no headings, no bullet lists. One question per message.\n")
@@ -87,7 +87,7 @@ func salesBrief(s *SalesContext) string {
 	}
 	b.WriteString("- Never repeat a call to action or a sentence you already sent in this conversation.\n")
 	if s.Closing {
-		b.WriteString("- This is your last reply. Answer their last message, then make one clear, warm closing ask for the next step. Do not write phone numbers, emails, addresses or booking links: the business's contact details are added after your text, and the team follows up personally.\n")
+		b.WriteString("- This is your last reply. Answer their last message, then make one clear, warm closing ask for the next step. Do not write phone numbers, emails, addresses or booking links: the business's contact details are added after your text, and a person follows up.\n")
 	} else {
 		b.WriteString("- Do not paste the business's phone numbers, email or booking link unless they ask how to reach or book; a person follows up after your last reply.\n")
 	}

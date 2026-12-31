@@ -10,7 +10,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// GetProduct looks up a product KB entry by product code (e.g. "015" for Aloe Vera Gel).
+// GetProduct looks up a product KB entry by product code or name (e.g. "022" or "Aloe Lips").
 type GetProduct struct {
 	db     *sql.DB
 	logger *zap.Logger
@@ -22,7 +22,7 @@ func NewGetProduct(db *sql.DB, logger *zap.Logger) *GetProduct {
 
 func (*GetProduct) Name() string { return "get_product" }
 func (*GetProduct) Description() string {
-	return "Look up a specific Forever Living product by its product code (e.g. '015', '022', 'C9'). Returns title, category, and full chunk text. Use when the user references a product code or exact product name."
+	return "Look up a specific Forever Living product by its product code (e.g. '022') or name (e.g. 'Aloe Lips'). Returns title, category, and full chunk text. Use when the user references a product code or exact product name."
 }
 func (*GetProduct) Schema() map[string]any {
 	return map[string]any{
@@ -150,7 +150,7 @@ func (*GetComplianceRules) Invoke(ctx context.Context, _ uuid.UUID, _ string) (s
 			"require_disclaimer": "Any mention of earnings must include an income disclaimer.",
 		},
 		"product_claims": map[string]any{
-			"require_citation": "Cite product code (e.g. #015) and CC value when making a recommendation.",
+			"naming":           "Name the product and link it to the shop. Product codes and CC values are for the business owner, never in text a customer reads.",
 			"aloe_facts":       "Up to 99.7% pure stabilized aloe vera gel, IASC certified, USDA/EU organic farms.",
 		},
 	}

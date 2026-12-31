@@ -53,6 +53,20 @@ func TestGenerateLinksRefusesForeverLinkWithoutDistributor(t *testing.T) {
 	}
 }
 
+// The shop shows an empty page for a category name it does not know ("Skin Care", "Skin_Care").
+func TestCategoryLinksUseTheShopsNames(t *testing.T) {
+	g := NewGenerateLinks(zap.NewNop())
+	for in, want := range map[string]string{
+		"Skin Care": "categoryName=PersonalCare", "bee products": "categoryName=BeeProducts", "WeightManagement": "categoryName=WeightManagement",
+		"Nutritional Supplements": "categoryName=NutritionalSupplements", "Flawless by Sonya": "categoryName=FlawlesBySonya", "Shoes": "",
+	} {
+		out, err := g.Invoke(context.Background(), uuid.New(), `{"link_type":"category","category":"`+in+`","distrib_id":"910000123"}`)
+		if err != nil || !strings.Contains(out, "Shop.do") || !strings.Contains(out, want) || (want == "") == strings.Contains(out, "categoryName") {
+			t.Errorf("%q: %s %v", in, out, err)
+		}
+	}
+}
+
 // get_fbo_profile reads only the caller's own profile and never falls back to another tenant.
 func TestGetFBOProfileOwnTenantOnly(t *testing.T) {
 	tenant := uuid.New()

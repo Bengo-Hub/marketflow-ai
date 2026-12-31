@@ -66,7 +66,7 @@ func (o oneProvider) Provider(_ context.Context, name string) (llm.Provider, boo
 // misses) and no embedder, so the knowledge base is empty.
 func testPipeline(model *fakeModel) *Pipeline {
 	router := llm.NewRouter(llm.Config{Providers: oneProvider{model}, Defaults: llm.DefaultPolicy(llm.Defaults{}), Logger: zap.NewNop()})
-	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", MaxRetries: -1})
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", MaxRetries: -1, DialerRetries: 1})
 	return NewPipeline(Config{
 		Redis: rdb, LLM: router, Router: ai.NewRouter(router.Client(llm.Nano), "", zap.NewNop()),
 		RedisNamespace: "test", Logger: zap.NewNop(),

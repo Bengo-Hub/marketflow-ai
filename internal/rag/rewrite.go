@@ -84,7 +84,7 @@ func (p *Pipeline) rewriteIfBlocked(ctx context.Context, input ChatInput, messag
 	giveUp := func(reason string) string {
 		if len(outward) > 0 {
 			p.logger.Warn("outward check failed; sending the fallback", zap.String("reason", reason), zap.Strings("broken", outward))
-			return FallbackReply(input.BusinessType)
+			return fallbackFor(input)
 		}
 		return raw
 	}
@@ -113,13 +113,13 @@ func (p *Pipeline) rewriteIfBlocked(ctx context.Context, input ChatInput, messag
 	_, againOut := p.violations(input, again, allowed)
 	if len(againOut) > 0 {
 		p.logger.Warn("rewrite still states figures or commitments the business never gave", zap.Strings("broken", againOut), zap.String("model", call.Model))
-		return FallbackReply(input.BusinessType)
+		return fallbackFor(input)
 	}
 	if p.filter != nil {
 		if _, blocked, reason := p.filter.CheckChat(again, input.BusinessType, nil); blocked {
 			p.logger.Warn("compliance rewrite still blocked; sending the fallback", zap.String("reason", reason), zap.String("model", call.Model))
 			if len(outward) > 0 {
-				return FallbackReply(input.BusinessType)
+				return fallbackFor(input)
 			}
 			return raw
 		}

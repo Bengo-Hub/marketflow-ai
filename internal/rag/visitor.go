@@ -11,6 +11,7 @@ import (
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/chatlead"
+	"github.com/bengobox/marketflow-ai/internal/salesplay"
 )
 
 // The visitor of a business's own page. A review of the Forever chats of 28 and 29 December 2026
@@ -20,11 +21,14 @@ import (
 // The replies here name the business, give a way to reach it, and never turn a visitor away for
 // typing fast. Codevertex's own site keeps its texts.
 
-// BusinessCard is who the visitor is talking to: the name and the ways to reach the business.
+// BusinessCard is who the visitor is talking to: the name, the ways to reach the business and what
+// it sells with (closing.go).
 type BusinessCard struct {
 	Name     string
 	WhatsApp string
 	Booking  string // the booking page
+	Shop     string // the online shop, with the business's own link
+	Sales    salesplay.Sales
 }
 
 // cardWait bounds the wait for the card: without it a reply leaves the name out.
@@ -36,12 +40,17 @@ func (p *Pipeline) withCard(ctx context.Context, input ChatInput) ChatInput {
 		return input
 	}
 	input.carded = true
-	if p.card == nil || input.TenantID == uuid.Nil || !visitorFacing(input) || promptPersona(input.BusinessType) == "codevertex" {
+	if p.card == nil || input.TenantID == uuid.Nil || !visitorFacing(input) {
 		return input
 	}
 	cctx, cancel := context.WithTimeout(ctx, cardWait)
 	defer cancel()
-	input.card = p.card(cctx, input.TenantID)
+	card := p.card(cctx, input.TenantID)
+	if promptPersona(input.BusinessType) == "codevertex" {
+		// Its prompt and fixed replies have the name and the contacts already.
+		card = BusinessCard{Booking: card.Booking, Sales: card.Sales}
+	}
+	input.card = card
 	return input
 }
 
@@ -192,14 +201,17 @@ func unclearReply(input ChatInput) string {
 // handoverLines say that a person takes over; the wording is what IsHandoff recognises, so the
 // business is alerted at once.
 var handoverLines = []string{
-	"I've passed your message to the team and someone will get back to you.",
-	"I've shared this with our team, and a person will follow up with you.",
+	"Of course. I'll arrange for you to speak with a person directly.",
+	"Gladly. I'll arrange for a person to talk with you.",
 }
 
-// personReply answers a visitor who asks for a person.
+// personReply answers a visitor who asks for a person. The chat window opens a form under it.
 func personReply(input ChatInput) string {
 	reply := pick(input, handoverLines...)
-	if !phoneGiven(input) {
+	switch {
+	case formOpens(input):
+		reply += " Leave your name and phone number in the short form below, and a time that suits you."
+	case !phoneGiven(input):
 		reply += " What's your name and the best phone number to reach you on?"
 	}
 	if r := input.card.reach(); r != "" && !saidBefore(input.History)(r) {
@@ -215,7 +227,7 @@ var (
 		"Sure, let's talk. Fill in the short form below with a time that suits you and we'll call.",
 	}
 	callSwahili = []string{
-		"Sawa, tutakupigia! Andika jina lako, nambari ya simu na saa nzuri kwenye fomu iliyo hapa chini.",
+		"Sawa, tutakupigia! Weka jina, phone number na time inayokufaa kwa form hapa chini.",
 	}
 )
 
@@ -242,7 +254,7 @@ func contactFor(input ChatInput) string {
 		if r := input.card.reach(); r != "" {
 			return r
 		}
-		return "You can also leave your number here and someone will call you."
+		return "You can also leave your number here and I'll have you called."
 	}
 	return contactLine(promptPersona(input.BusinessType))
 }
@@ -355,15 +367,15 @@ READING THE VISITOR:
 - One word is still a question: a product, a topic or a worry gets a short answer about it. When you truly cannot tell what they mean, say so in one friendly line and offer two or three things to choose from.
 - "I need your help", "I'm new" or "why" asks for guidance: say in one line what the business can do for them, then ask one easy question.
 - Never say that something is outside your expertise or your scope, and never list what you may discuss. When a request clearly has nothing to do with this business (a loan, football, homework), say kindly in one short line that the business does not do that and name one thing it does; use other words if they ask again.
-- When they show interest (a price, an order, a visit, joining), answer first, then ask once for their name and phone number so a person can follow up.`)
+- When they show interest (a price, an order, a visit, joining), answer first, then bring them to the next step under HOW YOU SELL.`)
 	if !input.toolRun {
-		b.WriteString("\n- You cannot take an order, a payment or a booking in this chat, so never say one is made. Point to the link or the number in BUSINESS FACTS, or say the team will call them.")
+		b.WriteString("\n- You cannot take an order, a payment or a booking in this chat, so never say one is made. Point to the order link, the booking link or the number in BUSINESS FACTS, or say you will confirm it with them.")
 	}
 	if promptPersona(input.BusinessType) != "codevertex" {
 		b.WriteString("\n- Talk only about this business. Never describe the software, ledger or payment system behind it.")
 	}
 	if phoneGiven(input) {
-		b.WriteString("\n- The visitor has given a phone number and the team has it. Thank them if they just typed it, say someone will contact them, and do not ask for a number again.")
+		b.WriteString("\n- The visitor has given a phone number and it is saved. Thank them if they just typed it, say you will reach them on it, and do not ask for a number again.")
 	}
 	return b.String()
 }

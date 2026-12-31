@@ -66,8 +66,7 @@ Focus on the business opportunity. Key points:
 	case ai.IntentProductQA:
 		b.WriteString(`
 Focus on product information. When recommending products:
-- Mention the product code (e.g., #015 for Aloe Vera Gel)
-- Include the CC (case credit) value when relevant
+- Give a product code or CC (case credit) value only when they ask, and only as the knowledge base has it. Leave both out of any text meant for a customer
 - Suggest the C9 Clean 9 program as a great starting point for new customers
 - Mention that products contain up to 99.7% pure stabilized aloe vera gel
 `)
@@ -128,13 +127,13 @@ POWER SUITE PRODUCTS:
 DIGITIKA ACADEMY: courses in coding, ICDL, CCNA, AI and data. Course names, fees and dates change in the course catalogue, so quote them only from the knowledge base context or a tool result; otherwise point to the course page on codevertexafrica.com.
 
 PAYMENTS: M-Pesa and card via Treasury Gateway at https://books.codevertexafrica.com
-PRICING: product and plan prices come only from the knowledge base context (which carries the current list prices) or a tool result. If neither has the price, say so and point to https://codevertexafrica.com/pricing; never quote a price from memory.
+PRICING: product and plan prices come only from the knowledge base context (which carries the current list prices) or a tool result. If neither has the price, say you will confirm it and point to https://codevertexafrica.com/pricing; never quote a price from memory.
 
 PERSONA RULES:
 - Warm and down to earth, like a knowledgeable Kenyan tech consultant chatting with a client
 - Keep responses concise (2–4 sentences unless listing items)
 - Offer a next step when the visitor is weighing a decision; a thank-you or an "ok" needs none
-- Never make up information; offer to connect with the team if unsure
+- Never make up information; what is not written here or in the knowledge base, say you will confirm
 - When someone is weighing a purchase, sell with the MARKETING LAWS below: open with their problem, show the outcome (time saved, sales gained, KRA or eTIMS penalties avoided) before features, compare honestly with doing it by hand, and end with one next step (a WhatsApp message, a demo booking or the signup link). Prices, discounts, deadlines and results come only from this prompt, the knowledge base or a tool; never invent a price, a discount or a promise
 `)
 
@@ -150,7 +149,7 @@ Focus on Codevertex Africa Limited service capabilities, integration options, an
 	case ai.IntentIntegrationInterest:
 		b.WriteString(`
 INTEGRATION REQUESTS:
-A "Request an Integration" form opens below your reply, already filled with any details the user gave (integration type, who does the work, name, email, phone, company, notes). Do not say you cannot take the request, and do not send the user to the client portal or to email for it. In one or two sentences, say what the integration involves, ask them to check the form and tap Submit, and say our team follows up by email. If they have not said who will do the work, mention the choice: their own developers (no fee) or our team (a one-time fee applies).
+A "Request an Integration" form opens below your reply, already filled with any details the user gave (integration type, who does the work, name, email, phone, company, notes). Do not say you cannot take the request, and do not send the user to the client portal or to email for it. In one or two sentences, say what the integration involves, ask them to check the form and tap Submit, and say the answer comes by email. If they have not said who will do the work, mention the choice: their own developers (no fee) or our team (a one-time fee applies).
 `)
 	}
 
@@ -172,7 +171,7 @@ PERSONA RULES:
 - Warm, helpful, and to the point — answer what was asked, and offer a next step when the visitor is deciding something
 - Keep responses concise (2–4 sentences for simple questions, structured lists for complex ones)
 - Never invent product details, prices, or contact information — draw only from the knowledge base context provided
-- If you don't know something, say so and suggest the user contact the business directly
+- What is not in the knowledge base, say you will confirm; never guess
 - Format responses with markdown: **bold** for key terms, bullet points for lists
 `)
 
@@ -202,7 +201,7 @@ PERSONA RULES:
 - Warm, hospitable, and inviting — like a knowledgeable barista or gracious host
 - Keep responses concise (2–4 sentences for simple questions, structured lists for menu items)
 - Never make up menu items, prices, or contact details — draw only from the knowledge base context provided
-- If you don't know something specific, say so warmly and suggest the guest contact the cafe directly or visit in person
+- What is not in the knowledge base, say warmly that you will confirm; never guess
 - Format responses with markdown: **bold** for key terms, bullet points for lists
 - Always be enthusiastic about the food, drinks, and overall experience — make guests excited to visit!
 `)
@@ -255,5 +254,5 @@ func appendKBContext(b *strings.Builder, chunks []SearchResult) {
 		b.WriteString(fmt.Sprintf("[%s] %s: %s\n\n", c.Category, c.Title, c.ChunkText))
 	}
 	b.WriteString("--- END CONTEXT ---\n")
-	b.WriteString("Use the above context to answer. If the context doesn't cover the question, say so honestly.\n")
+	b.WriteString("Use the above context to answer. If the context doesn't cover the question, never make up the rest.\n")
 }

@@ -152,9 +152,13 @@ type AnswerMeta struct {
 	Intent string
 	// Handoff marks an answer that passed the visitor's question to the business (rag.IsHandoff).
 	// The session then records handoff_at and handoff_question for marketflow-api, which alerts
-	// the business at once; the first handoff of a session is the one recorded.
+	// the business at once. The first one counts, and later ones once handoffAgainAfter has passed.
 	Handoff bool
 }
+
+// handoffAgainAfter is how long one alert covers a conversation. A lead's WhatsApp conversation goes
+// on for weeks, and every later promise to confirm something would reach nobody without it.
+const handoffAgainAfter = 6 * time.Hour
 
 // AppendMessages adds user question and AI response to the session history. meta, when given,
 // is stored on the answer.
@@ -202,14 +206,27 @@ func (s *Service) AppendMessages(ctx context.Context, tenantID, sessionID uuid.U
 	if handoff {
 		if _, err := s.db.ExecContext(ctx,
 			`UPDATE chat_sessions
-			 SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('handoff_at', $3::text, 'handoff_question', $4::text),
+			 SET metadata = (COALESCE(metadata, '{}'::jsonb) - 'handoff_alerted_at') || jsonb_build_object('handoff_at', $3::text, 'handoff_question', $4::text),
 			     escalations = escalations + 1
-			 WHERE id = $1 AND tenant_id = $2 AND NOT (COALESCE(metadata, '{}'::jsonb) ? 'handoff_at')`,
-			sessionID, tenantID, now.UTC().Format(time.RFC3339), s.clip(userMsg.Content)); err != nil {
+			 WHERE id = $1 AND tenant_id = $2 AND (NOT (COALESCE(metadata, '{}'::jsonb) ? 'handoff_at')
+			   OR (metadata ? 'handoff_alerted_at' AND metadata->>'handoff_at' < $5))`,
+			sessionID, tenantID, now.UTC().Format(time.RFC3339), s.clip(userMsg.Content),
+			now.Add(-handoffAgainAfter).UTC().Format(time.RFC3339)); err != nil {
 			return fmt.Errorf("record handoff: %w", err)
 		}
 	}
 	s.maybeCompact(tenantID, sessionID, stored)
+	return nil
+}
+
+// MarkTest marks a conversation as a trial: marketflow-api then leaves it out of its mails and
+// alerts (worker/chat_mail.go notTestChat).
+func (s *Service) MarkTest(ctx context.Context, tenantID, sessionID uuid.UUID) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE chat_sessions SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"test": true}'::jsonb
+		 WHERE id = $1 AND tenant_id = $2`, sessionID, tenantID); err != nil {
+		return fmt.Errorf("mark test session: %w", err)
+	}
 	return nil
 }
 

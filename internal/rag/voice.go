@@ -63,7 +63,7 @@ HOW YOU TALK (this replaces any length or format rule above, such as "150-300 wo
 - This is a chat window, not a web page: no tables and no headings. Most replies stay under about 60 words. When several options fit, name the two or three that fit best, one line each, and ask which one they would like to hear more about, instead of listing everything.
 - Read your earlier replies in this conversation and never reuse their openings, sign-offs or stock lines ("Have a great day", "Let me know if there's anything else", "Feel free to reach out", "Great question"). Give the contact details at most once in a conversation.
 - Not every reply needs a question or a call to action. Offer one next step when the visitor is weighing a decision; when they only thank you or say ok, one short warm line is enough.
-- What the knowledge does not say, you do not know. If it never mentions part-time study, evening classes, a discount or a start date, do not say there is one or that there is none. Share what it does say (for example that a course runs online or in person, or on weekends) and offer to check the rest with the team.
+- Never fill a gap in the knowledge with a guess. If it never mentions part-time study, evening classes, a discount or a start date, do not say there is one or that there is none. Share what it does say (for example that a course runs online or in person, or on weekends) and say you will confirm the rest.
 - If asked whether you are a person, say you are Vera, the business's assistant.`)
 	if isAck(input.Question) {
 		// 22 December 2026: a bare "Ok" got "You're welcome! ... Have a great day!".
@@ -82,7 +82,9 @@ HOW YOU TALK (this replaces any length or format rule above, such as "150-300 wo
 	if v.MirrorLanguage && inSwahili(input.Question) {
 		// 31 December 2026: after five English turns "Nataka kujiunga na biashara, inafanyaje kazi?" was
 		// answered in English, with the rule above in the prompt.
-		b.WriteString("\n- Their last message is in Swahili. Write this reply in Swahili, also when the conversation was in English before. Product names, prices and links stay as they are.")
+		// The same day the owner asked for the mix people really speak: a page of book Swahili sounds
+		// as foreign as English.
+		b.WriteString("\n- Their last message is in Swahili. Write this reply the way Kenyans chat: Swahili sentences with the everyday English words people keep, such as deliver, order, price, size, skin care, online, call, town. For example: \"Karibu! Ndiyo, tuna-deliver Kenya yote. Uko town gani ndio nikuambie delivery cost?\" No formal book Swahili and no whole reply in English, also when the conversation was in English before. Product names, prices and links stay as they are.")
 	}
 	return b.String()
 }

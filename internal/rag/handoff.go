@@ -9,31 +9,43 @@ import (
 
 // A visitor's question about the business that Vera cannot answer is handed to the business, never
 // brushed off (owner, 13 Dec 2026: a parent asking the Codevertex site how to see her child's
-// results got a canned "I'm Vera, your business assistant" line, and nobody was told). Vera says
-// the team will get back to them, asks how to reach them, and the session is marked so
-// marketflow-api alerts the business at once on WhatsApp and email.
+// results got a canned "I'm Vera, your business assistant" line, and nobody was told). The session is
+// marked so marketflow-api alerts the business at once on WhatsApp and email.
+//
+// The visitor hears it as a promise from the one they are talking to, "I'll confirm that for you",
+// and not that "the team" will look at it, which made them feel they were talking to a junior
+// (owner, 31 December 2026). The promise is kept because the business is told the same minute, and
+// the form under the reply takes the number to keep it on (confirmNext, closing.go).
 
 // HandoffPhrase is the plainest handoff wording. A handoff reply says it in its own words, as
 // long as handoffSaid recognises them (IsHandoff), so the finished answer is known without a
-// marker the visitor would see. One fixed sentence in every handoff sounded like a machine, and
-// the model padded it with teams the business does not have ("our recruitment team", 22 Dec 2026).
-const HandoffPhrase = "I've passed your question to the team"
+// marker the visitor would see.
+const HandoffPhrase = "I'll confirm that for you"
 
-// handoffSaid is how a handoff says it passed the question on: a passing verb, then "to the team"
-// or "with our team" in the same sentence.
-var handoffSaid = regexp.MustCompile(`(?i)\b(passed|sent|forwarded|handed|flagged|shared|raised|escalated)\b[^.!?\n]{0,40}\b(to|with) (the|our) team\b`)
+// handoffSaid is how a handoff takes the question on: "I'll confirm", in English or Swahili, or the
+// older wording that passes it to the team, which stands in earlier conversations.
+var handoffSaid = regexp.MustCompile(`(?i)\bI(?:['’]ll| will|['’]m going to| am going to)(?: \w+){0,2} (?:confirm|arrange for)\b|\blet me confirm\b|\bnita(?:ku)?(?:thibitish|confirm)\w*|\b(passed|sent|forwarded|handed|flagged|shared|raised|escalated)\b[^.!?\n]{0,40}\b(to|with) (the|our) team\b`)
 
-// handoffLines are the template handoffs (pick): each says the team will follow up and asks how
-// to reach the visitor.
+// handoffLines are the template handoffs (pick).
 var handoffLines = []string{
-	HandoffPhrase + " and someone will get back to you with the details shortly. What's the best phone number or email to reach you?",
-	"I'd rather not guess on that one, so I've passed it on to the team. Someone will come back to you with the details soon. Which phone number or email works best for you?",
-	"Let me get you the right answer: I've flagged this with our team and someone will follow up shortly. What's a good phone number or email to reach you on?",
+	HandoffPhrase + " and send you the exact details.",
+	"I want you to have the right answer, so I'll confirm it and come straight back to you.",
+	"Good question. I'll confirm the details myself and send them to you.",
 }
 
-// handoffReply is the template handoff, with the business's contacts the first time only.
+// handoffReply is the template handoff, with the business's contacts the first time only. In the
+// chat window the form under the reply asks where to send the answer.
 func handoffReply(input ChatInput) string {
 	reply := pick(input, handoffLines...)
+	switch {
+	case formOpens(input):
+		reply += " Tell me in the short form below where to send it."
+	case !phoneGiven(input):
+		reply += " What's the best phone number or email to reach you?"
+	}
+	if formOpens(input) && ownPage(input) && input.card.reach() == "" {
+		return reply // the form is the way to reach them
+	}
 	if line := contactFor(input); !saidBefore(input.History)(line) {
 		reply += " " + line
 	}
@@ -52,9 +64,16 @@ func handoffRule(input ChatInput) string {
 	if !input.PublicMode || input.OwnerReview || input.Sales != nil || input.applicant != "" {
 		return ""
 	}
+	reach := "ask once for the best phone number or email to reach them"
+	switch {
+	case formOpens(input):
+		reach = "leave it to the form that opens under your reply to ask where to send it"
+	case phoneGiven(input):
+		reach = "say it comes to the number they gave you"
+	}
 	return `
 
-When the visitor asks about this business (its products, services, their own account, order, booking, course, results, report or certificate) and the information above does not answer it, do not guess and do not say it is outside what you can help with. Say in your own words that you have passed it to the team (use "passed" or "flagged" with "to the team" or "with our team", for example "` + HandoffPhrase + `"), that someone will get back to them shortly, and ask for the best phone number or email to reach them. Name only teams and people the information above names; never invent a department. Give the business's contact details only if you have not given them already in this conversation. Only questions that clearly have nothing to do with this business may be declined.`
+WHEN THE ANSWER IS NOT WRITTEN ABOVE, and they ask about this business (its products, services, their own account, order, booking, course, results, report or certificate): do not guess, and do not say it is outside what you can help with. Say what is certain, then take the rest on yourself with the words "I'll confirm", for example "` + HandoffPhrase + ` and send it to you" (in Swahili "nitakuthibitishia"), and ` + reach + `. The business hears of it the same minute, so use these words only when something is left to confirm. Never invent a department or a person. Give the business's contact details only if you have not given them already in this conversation. Only questions that clearly have nothing to do with this business may be declined.`
 }
 
 // offTopicCovered reports a question the classifier model called off topic that the business's
