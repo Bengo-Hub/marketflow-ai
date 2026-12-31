@@ -34,7 +34,8 @@ func foreverSales() BusinessCard {
 					{Name: "G4S", Price: "about KES 490"},
 					{Name: "Cross-border courier", Towns: []string{"Uganda", "Kampala"}},
 				},
-				Proof: []salesplay.Proof{{Text: "A rally in Stockholm brought 15,000 people together.", Source: "ThisDay, 2019"}},
+				Proof: []salesplay.Proof{{Text: "A rally in Stockholm brought 15,000 people together.", Source: "ThisDay, 2019"},
+					{Text: "In an average month 1 in 10 of them earned a bonus.", Source: "Income Disclosure Statement"}},
 				Steps: []salesplay.Step{step("price", salesplay.TopicBuy, "Get the full price"), step("match", salesplay.TopicAdvice, "Let me pick"),
 					step("ingredients", salesplay.TopicHealth, "Take the list to your doctor"),
 					{Key: "call", Topics: []string{salesplay.TopicBusiness}, Goal: "a call", Title: "Talk to an owner"}},
@@ -95,8 +96,10 @@ func TestForeverVisitorsAreAnsweredFromTheSalesPlay(t *testing.T) {
 	}
 
 	p, _, _ = ask(t, card, widgetTurn("do you deliver to Uganda"), "Yes, to Uganda too.")
-	has(t, "over the border", p, "Delivery to Uganda: yes", "Cross-border courier")
+	has(t, "over the border", p, "Delivery to Uganda, outside Kenya: yes, we deliver there, by cross-border courier", "write no charge and no Kenyan courier")
 	hasNot(t, "over the border", p, "G4S, about KES 490")
+	p, _, _ = ask(t, card, widgetTurn("mnadeliver Kigali?"), "I'll confirm it for you.")
+	has(t, "a country no courier names", p, "Delivery to Kigali, outside Kenya: say yes only if")
 
 	p, _, _ = ask(t, card, widgetTurn("Do you deliver?"), "Yes, everywhere in Kenya.")
 	has(t, "delivery without a town", p, "say yes in the first words", "ask which town")
@@ -121,6 +124,13 @@ func TestForeverVisitorsAreAnsweredFromTheSalesPlay(t *testing.T) {
 
 	p, _, next = ask(t, card, widgetTurn("How does the business work?"), "You join under us and sell at your own pace.")
 	has(t, "business", p, "THE FOREVER BUSINESS", "15,000 people", "ThisDay, 2019", "a video that shows how it works")
+	hasNot(t, "business", p, "1 in 10")
+	p, _, earn := ask(t, card, widgetTurn("How much will I earn a month?"), "That depends on your own sales.")
+	has(t, "earnings", p, "THE FOREVER BUSINESS", "1 in 10 of them earned a bonus")
+	hasNot(t, "earnings", p, "15,000 people", "In the shop today")
+	if earn == nil || earn.Call == nil || earn.Form != nil {
+		t.Errorf("earnings: %+v", earn)
+	}
 	if next == nil || next.Form != nil || next.Video == nil || next.Video.URL != card.Sales.Video || next.Call == nil || next.Call.URL != card.Booking {
 		t.Errorf("business: %+v", next)
 	}
@@ -151,6 +161,102 @@ func TestTheTownAndTheProductCarryOver(t *testing.T) {
 	has(t, "how much is it", p, "Toothgel, KES 1,372", "Delivery to Kisumu")
 	if next == nil || next.Form == nil || next.Form.Value != "Toothgel, Kisumu" {
 		t.Errorf("the form knows both: %+v", next)
+	}
+}
+
+// turns is a chat window question after earlier ones; every answer before it was a plain one.
+func turns(q string, before ...string) ChatInput {
+	in := widgetTurn(q)
+	for _, b := range before {
+		in.History = append(in.History, ai.Message{Role: "user", Content: b}, ai.Message{Role: "assistant", Content: "Happy to help."})
+	}
+	return in
+}
+
+// The conversations of 31 December 2026 in which the second question lost what the first was about.
+func TestAFollowUpStaysOnItsTopic(t *testing.T) {
+	card := foreverSales()
+	for _, c := range []struct {
+		q      string
+		before []string
+		topic  string
+	}{
+		{"But does it help to manage it?", []string{"Can it cure my diabetes?"}, salesplay.TopicHealth},
+		{"and is it safe?", []string{"Can it cure my diabetes?", "But does it help to manage it?"}, salesplay.TopicHealth},
+		{"which product would be good for it then", []string{"nina kisukari"}, salesplay.TopicHealth},
+		{"which one is best for hair", []string{"nina kisukari"}, salesplay.TopicAdvice},
+		{"how much is the toothgel", []string{"nina kisukari"}, salesplay.TopicBuy},
+		{"Mnadeliver Mombasa?", []string{"Nataka kujiunga na biashara, inafanyaje kazi?"}, salesplay.TopicBuy},
+		{"What is its product code and CC?", []string{"How much is the toothgel?"}, salesplay.TopicBuy},
+		{"Kisumu?", []string{"which one is best for hair"}, salesplay.TopicBuy},
+		{"where are you located?", []string{"how much is the toothgel"}, ""},
+	} {
+		in := turns(c.q, c.before...)
+		in.card = card
+		if settleTopic(&in, ai.IntentProductQA); in.topic != c.topic {
+			t.Errorf("%q after %q is about %q, want %q", c.q, c.before, in.topic, c.topic)
+		}
+	}
+
+	p, _, next := ask(t, card, turns("But does it help to manage it?", "Can it cure my diabetes?"), "Your doctor's plan looks after that, and our products after daily care.")
+	has(t, "illness goes on", p, "THEY NAME AN ILLNESS", "do not write \"we don't recommend\"")
+	if next == nil || next.Form == nil || next.Form.Key != "ingredients" {
+		t.Errorf("illness goes on: %+v", next)
+	}
+	p, _, _ = ask(t, card, turns("What is its product code and CC?", "How much is the toothgel?"), "You need no code.")
+	has(t, "code", p, "they need none, because the order link opens the product itself")
+}
+
+// Today's price and the charge to one town are not kept for the next visitor; a plain answer is.
+func TestAnswersWithTodaysFactsAreNotKept(t *testing.T) {
+	for q, kept := range map[string]bool{"how much is the toothgel": false, "do you deliver to Kisumu": false, "what is aloe good for": true} {
+		p := scriptedPipeline(&scriptedModel{})
+		p.cache = testCache(t)
+		in := widgetTurn(q)
+		in.card = foreverSales()
+		settleTopic(&in, ai.IntentProductQA)
+		p.filterAndCache(context.Background(), in, "An answer.", nil, true)
+		if _, ok := p.cache.getExact(context.Background(), in.TenantID, p.cacheAudience(context.Background(), in), q); ok != kept {
+			t.Errorf("%q kept: %v", q, ok)
+		}
+	}
+}
+
+// The form's words stand on the form, a page's path becomes a whole address, and a product the shop
+// does not list today opens the shop.
+func TestAnswersAreTidied(t *testing.T) {
+	card := foreverSales()
+	card.Sales.Play.Steps[0].Title = "Get the full price to your town"
+	card.Sales.Play.Steps[0].Benefit = "Tell me the product and your town. I'll send you the total with the best courier for you, so there are no surprises."
+	in := widgetTurn("Do you deliver to Kisumu?")
+	in.card = card
+	settleTopic(&in, ai.IntentProductQA)
+	for raw, want := range map[string]string{
+		"Yes, we deliver to Kisumu.  \n- Easy Coach, about KES 300\n\nGet the full price to your town  \nTell me the product and your town. I’ll send you the total with the best courier for you, so there are no surprises.": "Yes, we deliver to Kisumu.  \n- Easy Coach, about KES 300",
+		"Yes, to Kisumu. Tell me the product and your town. Then it is on its way.":           "Yes, to Kisumu. Then it is on its way.",
+		"**Get the full price to your town**\nYes, to Kisumu for KES 300.":                    "Yes, to Kisumu for KES 300.",
+		"Yes, to Kisumu for KES 1,372.50. The form below brings you the total.":               "Yes, to Kisumu for KES 1,372.50. The form below brings you the total.",
+		"Tell me the product and your town.":                                                  "Tell me the product and your town.",
+		"The [Aloe drink](https://shop.foreverliving.com/a?itemCode=015&distribID=1) is ours": "The [Aloe drink](" + card.Shop + ") is ours",
+		"[Order online](https://shop.foreverliving.com/a?itemCode=028&distribID=1)":           "[Order online](https://shop.foreverliving.com/a?itemCode=028&distribID=1)",
+	} {
+		if got := tidy(raw, in); got != want {
+			t.Errorf("%q\n got %q\nwant %q", raw, got, want)
+		}
+	}
+
+	table := ChatInput{TenantID: uuid.New(), BusinessType: "restaurant", PublicMode: true, Question: "Can I book a table for 6 tonight?",
+		card: BusinessCard{Website: "https://cafe.example.com/home", Sales: salesplay.Sales{Play: salesplay.Play{Steps: []salesplay.Step{step("table", salesplay.TopicBuy, "Your table")}}}}}
+	settleTopic(&table, ai.IntentSupportRequest)
+	if next := nextStep(table); next == nil || next.Form == nil || next.Form.Key != "table" {
+		t.Errorf("a table to book opens the form: %+v", next)
+	}
+	if got := tidy("Use [Book a table](/reserve).", table); got != "Use [Book a table](https://cafe.example.com/reserve)." {
+		t.Errorf("path: %q", got)
+	}
+	table.card.Website = ""
+	if got := tidy("Use [Book a table](/reserve).", table); got != "Use Book a table." {
+		t.Errorf("path without a website: %q", got)
 	}
 }
 

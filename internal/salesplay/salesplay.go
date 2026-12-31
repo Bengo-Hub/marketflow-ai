@@ -105,9 +105,14 @@ func (s Sales) StepFor(topic string) (Step, bool) {
 
 var (
 	healthRe = regexp.MustCompile(`(?i)\b(diabet\w*|blood sugar|sugar levels?|kisukari|blood pressure|hypertens\w*|high pressure|pressure ya|presha|cancer|saratani|ulcers?|vidonda vya tumbo|asthma|arthritis|hiv|aids|ukimwi|malaria|typhoid|stroke|epilep\w*|hepatitis|fibroids?|tumou?rs?|kidneys?|infections?|pcos|infertil\w*|pregnan\w*|mjamzito|ujauzito|breast ?feed\w*|newborns?|illness|disease|sick|ugonjwa|mgonjwa|cures?|cured|treats?|treatment|heals?|tibu|inatibu|ponya|inaponya|prescri\w+|medication|insulin)\b`)
-	buyRe    = regexp.MustCompile(`(?i)\b(price[sd]?|pricing|costs?|charges?|charged|how much|orders?|ordering|buy|buying|purchase|pay|payment|deliver\w*|shipp?\w*|courier\w*|parcel|send (it|them|me) (to|in)|in stock|available|availability|discounts?|offers?|quote|quotation|booking|reserve|reservation|appointment|bei|gharama|inagharimu|pesa ngapi|ngapi|nunua|kununua|ninunue|lipa|kulipa|agiza|kuagiza|mnatuma|kutuma|mtaleta|mnaleta|kuletewa|m-?pesa)\b`)
-	// deliveryRe is the part of buying that is about getting it there.
-	deliveryRe = regexp.MustCompile(`(?i)\b(deliver\w*|shipp?\w*|courier\w*|parcel|(send|bring) (it|them|this|me)|reach me|sent to|g4s|wells ?fargo|fargo|easy ?coach|ena ?coach|guardian|mnatuma|kutuma|mtanitumia|mtaleta|mnaleta|kuletewa|mzigo|usafiri)\b`)
+	buyRe    = regexp.MustCompile(`(?i)\b(price[sd]?|pricing|costs?|charges?|charged|how much|orders?|ordering|buy|buying|purchase|pay|payment|in stock|available|availability|discounts?|offers?|quote|quotation|book|booking|reserve|reservation|appointment|bei|gharama|inagharimu|pesa ngapi|ngapi|nunua|kununua|ninunue|lipa|kulipa|agiza|kuagiza|m-?pesa)\b`)
+	// deliveryRe is the part of buying that is about getting it there. Kenyans put a Swahili beginning
+	// on the English word: "mnadeliver", "mtadeliver", "kudeliver".
+	deliveryRe = regexp.MustCompile(`(?i)\b(\w*deliver\w*|(mna|una|mta|ku)?shipp?(s|ing|ed|ment)?|couriers?|parcels?|bring (it|them|this)|send (it|them|this|me) (to|in|here)|reach me|sent to|g4s|wells ?fargo|fargo|easy ?coach|ena ?coach|guardian|(mna|mta|una|uta|ku)(tuma|leta|peleka|fikisha|safirisha)|(mna|mta|una|uta|ku|m|u)?ni(tumie|letee|pelekee)|(mta|uta|mna|una|ku)ni(tumia|letea|pelekea)|kuletewa|kutumiwa|mzigo|usafiri)\b`)
+	// earnRe asks what the business pays. "Faida" is left out: it is also the word for a benefit.
+	earnRe = regexp.MustCompile(`(?i)\b(earn(s|ed|ing|ings)?|income|salary|commissions?|bonus(es)?|get paid|make (good |more |some |extra )?money|how much (can|will|do|would|could) (i|you|we|one|people|they|someone) make|mapato|mshahara|nitapata (pesa )?ngapi|nitalipwa|pesa ngapi kwa mwezi)\b`)
+	// codeRe asks for a product code or case credits, never for a discount code.
+	codeRe     = regexp.MustCompile(`(?i)\b((product|item|stock|its|the|this) codes?|codes? (of|for|ya|za)|sku|cc|case credits?)\b`)
 	businessRe = regexp.MustCompile(`(?i)\b(how (does|do|will|would|can) (it|this|the (business|company|opportunity|system|program(me)?)|your (business|company|service|services|system)|you(r business)?|forever|the forever business) work|how it works|(tell me|more|info\w*|details|explain) (more )?(about|on) (the|your|this) (business|company|opportunity)|about the opportunity|who are you( people)?|about (you|your company|your business)|why (should i )?(choose|trust|buy from|work with) you|business opportunity|(join|start|register for|sign up for) (the|this|your|a|my own|forever) (forever )?(business|opportunity|team)|become (a|an) (distributor|fbo|member|agent)|distributor|success (story|stories)|testimon\w*|(biashara|kazi) (hii |ya forever |yenu )?(inafanyaje|inafanya|inakuwaje)|inafanyaje kazi|inafanya kazi (aje|vipi)|kujiunga|najiunga|nijiunge)\b`)
 	adviceRe   = regexp.MustCompile(`(?i)\b(which|recommend\w*|suggest\w*|best|what (products?|services?|do you (have|sell|offer|do))|what should i|good for|something for|help (me )?(with|choose|pick)|for (my|the) \w+|options?|catalogue?|menu|gani|nzuri|nisaidie|mna nini|mnauza nini)\b`)
 )
@@ -116,13 +121,20 @@ var (
 func AsksDelivery(text string) bool { return deliveryRe.MatchString(text) }
 
 // AsksToBuy reports a question about a price, an order, a delivery or a booking.
-func AsksToBuy(text string) bool { return buyRe.MatchString(text) }
+func AsksToBuy(text string) bool { return buyRe.MatchString(text) || AsksDelivery(text) }
+
+// AsksEarnings reports a question about what one earns with the business. It is also how a published
+// fact about money is told from a story.
+func AsksEarnings(text string) bool { return earnRe.MatchString(text) }
+
+// AsksCode reports a question for a product code or case credits.
+func AsksCode(text string) bool { return codeRe.MatchString(text) }
 
 // TopicOf reads the topic from the visitor's own words, "" when they hold none. An illness comes
 // first: nobody who names one is answered with a price alone. A pharmacy is asked for medicines all
 // day, so there a price or stock question stays one.
 func TopicOf(text, businessType string) string {
-	health, buy := healthRe.MatchString(text), buyRe.MatchString(text)
+	health, buy := healthRe.MatchString(text), AsksToBuy(text)
 	switch {
 	case health && !(buy && businessType == "pharmacy"):
 		return TopicHealth
@@ -138,15 +150,11 @@ func TopicOf(text, businessType string) string {
 
 // ── Towns ────────────────────────────────────────────────────────
 
-// abroad are the places outside Kenya a courier that names no town does not reach.
-var abroad = map[string]bool{}
+// abroad are the places outside Kenya: a courier that names no town does not reach them.
+var abroad = []string{"uganda", "kampala", "entebbe", "jinja", "mbale uganda", "mbarara", "gulu", "tanzania", "arusha", "moshi", "mwanza", "dar es salaam",
+	"dodoma", "zanzibar", "rwanda", "kigali", "burundi", "bujumbura", "south sudan", "juba", "ethiopia", "addis ababa", "somalia", "mogadishu", "congo", "drc"}
 
-func init() {
-	for _, p := range []string{"uganda", "kampala", "entebbe", "jinja", "mbale uganda", "mbarara", "gulu", "tanzania", "arusha", "moshi", "mwanza", "dar es salaam",
-		"dodoma", "zanzibar", "rwanda", "kigali", "burundi", "bujumbura", "south sudan", "juba", "ethiopia", "addis ababa", "somalia", "mogadishu", "congo", "drc"} {
-		abroad[p] = true
-	}
-}
+func isAbroad(place string) bool { return slices.Contains(abroad, words(place)) }
 
 // kenyaTowns are towns people ask about that no courier list names: every courier without a town
 // list reaches them.
@@ -163,6 +171,8 @@ type Place struct {
 	// Fee is set for the business's own delivery area.
 	Fee      string
 	Couriers []Courier
+	// Abroad is a place outside Kenya: the usual charges of the couriers do not hold there.
+	Abroad bool
 }
 
 // maxWays bounds the couriers named for one town.
@@ -198,11 +208,28 @@ func (s Sales) PlaceIn(text string) (Place, bool) {
 	for _, n := range kenyaTowns {
 		try(n, Place{Name: n})
 	}
+	for _, n := range abroad {
+		try(n, Place{Name: title(n)})
+	}
 	if longest == 0 {
 		return Place{}, false
 	}
-	best.Couriers = s.waysTo(best.Name)
+	best.Couriers, best.Abroad = s.waysTo(best.Name), isAbroad(best.Name)
 	return best, true
+}
+
+// title writes a place of the lowercase list as a name.
+func title(name string) string {
+	if name == "drc" {
+		return "DRC"
+	}
+	parts := strings.Fields(name)
+	for i, p := range parts {
+		if p != "es" {
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // waysTo is the couriers that go to a town: those that name it, then those that go everywhere in
@@ -212,7 +239,7 @@ func (s Sales) waysTo(town string) []Courier {
 	var named, everywhere []Courier
 	for _, c := range s.Play.Couriers {
 		if len(c.Towns) == 0 {
-			if !abroad[key] {
+			if !isAbroad(town) {
 				everywhere = append(everywhere, c)
 			}
 			continue
@@ -226,6 +253,28 @@ func (s Sales) waysTo(town string) []Courier {
 }
 
 // ── Products ─────────────────────────────────────────────────────
+
+// itemLink is a product page of the Forever shop; every distributor's link differs, the code does not.
+var itemLink = regexp.MustCompile(`(?i)[?&]itemCode=(\w+)`)
+
+// Listed reports whether the product page a link opens is in today's shop. The shop answers the
+// address of a product it does not list with its front page, so such a link shows no product. Without
+// a list, or for any other link, nothing is known and it counts as listed.
+func (s Sales) Listed(link string) bool {
+	m := itemLink.FindStringSubmatch(link)
+	if m == nil || len(s.Items) == 0 {
+		return true
+	}
+	known := false
+	for _, it := range s.Items {
+		if n := itemLink.FindStringSubmatch(it.Link); n != nil {
+			if known = true; strings.EqualFold(n[1], m[1]) {
+				return true
+			}
+		}
+	}
+	return !known
+}
 
 // weakWords stand in half the product names or in every question, so they find nothing alone.
 var weakWords = func() map[string]bool {

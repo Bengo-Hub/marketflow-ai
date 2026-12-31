@@ -70,15 +70,15 @@ const (
 // BusinessCard is what a visitor's reply needs to know about the business: its name, how a visitor
 // reaches it and what it sells with.
 type BusinessCard struct {
-	Name, Phone, WhatsApp, Booking, Shop string
-	Sales                                salesplay.Sales
+	Name, Phone, WhatsApp, Booking, Shop, Website string
+	Sales                                         salesplay.Sales
 }
 
 // Card reads the business card from the same cached facts; empty when they are not there in time.
 func (s *APISource) Card(ctx context.Context, tenantID uuid.UUID) BusinessCard {
 	f, _ := s.facts(ctx, tenantID)
 	return BusinessCard{Name: strings.TrimSpace(f.Name), Phone: strings.TrimSpace(f.Phone),
-		WhatsApp: strings.TrimSpace(f.WhatsApp), Booking: strings.TrimSpace(f.BookingURL), Shop: strings.TrimSpace(f.ShopURL),
+		WhatsApp: strings.TrimSpace(f.WhatsApp), Booking: strings.TrimSpace(f.BookingURL), Shop: strings.TrimSpace(f.ShopURL), Website: strings.TrimSpace(f.Website),
 		Sales: salesplay.Sales{Play: f.Sales, Video: strings.TrimSpace(f.VideoURL), Privacy: strings.TrimSpace(f.PrivacyURL), Items: f.ShopItems, Areas: f.DeliveryAreas}}
 }
 

@@ -50,9 +50,11 @@ func newCacheLayer(r *redis.Client, ns string, logger *zap.Logger) *cacheLayer {
 // short results and the answers made from them were cached; v10 (2026-12-30) after visitors of
 // other businesses were answered from Codevertex's own product texts, and Forever visitors got a
 // company product list instead of the distributor's own; v11 (2026-12-31) after answers that said
-// "I don't have that detail" about a delivery or a price, and named product codes (closing.go).
+// "I don't have that detail" about a delivery or a price, and named product codes (closing.go);
+// v12 (2026-12-31) after "how does the business work" opened with how few earn a bonus and answers
+// wrote out the text of the form under them.
 // Old keys expire on their own TTL.
-const answerCacheVersion = "v11"
+const answerCacheVersion = "v12"
 
 // Audiences. A public visitor never receives an answer written for a signed-in person (which may
 // carry CRM or business data), and the other way round (Sprint 26, owner decision G8).

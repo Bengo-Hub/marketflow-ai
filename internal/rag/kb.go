@@ -105,7 +105,7 @@ func (p *Pipeline) searchPgVector(ctx context.Context, tenantID uuid.UUID, query
 // notes once in a conversation; a signed-in person may copy any one reply into a post, so each of
 // those keeps its own.
 func (p *Pipeline) applyFilter(raw string, input ChatInput) string {
-	raw = forCustomer(raw, input) // closing.go
+	raw = tidy(raw, input) // closing.go
 	var earlier []string
 	if visitorFacing(input) {
 		for _, m := range input.History {
@@ -182,8 +182,9 @@ func FallbackReply(businessType string) string {
 // turn (session-specific), or when cacheable is false: an agent answer that read tools or outside
 // text is never reused for someone else.
 func (p *Pipeline) filterAndCache(ctx context.Context, input ChatInput, raw string, emb []float32, cacheable bool) string {
-	// An applicant's answer depends on today's intake, so it is never reused.
-	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" && input.applicant == "" && !personal(input) {
+	// An applicant's answer depends on today's intake, so it is never reused; nor is one with today's
+	// price or the charge to one visitor's town.
+	if cacheable && len(input.History) == 0 && !input.formTurn && input.Sales == nil && input.Owner == "" && input.applicant == "" && !personal(input) && !ownFacts(input) {
 		aud := p.cacheAudience(ctx, input)
 		p.cache.setExact(ctx, input.TenantID, aud, input.Question, raw)
 		p.cache.setSemantic(ctx, input.TenantID, aud, input.Question, emb, raw)

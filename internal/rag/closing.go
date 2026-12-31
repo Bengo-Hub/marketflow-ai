@@ -1,6 +1,7 @@
 package rag
 
 import (
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -52,13 +53,20 @@ type NextCall struct {
 	URL   string `json:"url,omitempty"`
 }
 
-// inheritWords bounds a follow-up that carries on the last question's topic ("Kisumu", "and the
-// lotion?").
-const inheritWords = 6
+const (
+	// inheritWords bounds a follow-up that carries on the last question's topic ("Kisumu", "and the
+	// lotion?").
+	inheritWords = 6
+	// healthWords is the same for an illness, which holds longer: "But does it help to manage it?" was
+	// answered as a question about products in general (31 December 2026).
+	healthWords = 20
+)
 
 var (
-	troubleRe = regexp.MustCompile(`(?i)\b(problem|issue|not working|does(n'?t| not) work|broken|damaged|refund|complain\w*|never (came|arrived|received)|not (yet )?(arrived|received|delivered)|wrong (item|order|product)|still waiting|haijafika|imeharibika|shida)\b`)
-	placeAsk  = regexp.MustCompile(`(?i)\b(where (are|is|can)|located|location|directions|what time|opening|closing time|(open|close) (on|today|at|now)|hours|contacts?|phone number|email address|mko wapi|iko wapi|mnafungua|mnafunga|saa ngapi)\b`)
+	// pointsBack is a question about what was just spoken of: "which one is good for it?".
+	pointsBack = regexp.MustCompile(`(?i)\b(it|this|that|these|me|hii|hiyo|huo|yangu)\b`)
+	troubleRe  = regexp.MustCompile(`(?i)\b(problem|issue|not working|does(n'?t| not) work|broken|damaged|refund|complain\w*|never (came|arrived|received)|not (yet )?(arrived|received|delivered)|wrong (item|order|product)|still waiting|haijafika|imeharibika|shida)\b`)
+	placeAsk   = regexp.MustCompile(`(?i)\b(where (are|is|can)|located|location|based|mnapatikana|directions|what time|opening|closing time|(open|close) (on|today|at|now)|hours|contacts?|phone number|email address|mko wapi|iko wapi|mnafungua|mnafunga|saa ngapi)\b`)
 )
 
 // settleTopic works out what the visitor is after and looks up what this one answer needs: the
@@ -86,24 +94,24 @@ func settleTopic(input *ChatInput, intent ai.Intent) {
 		return
 	}
 	flp := promptPersona(input.BusinessType) == "flp"
-	topic := salesplay.TopicOf(q, input.BusinessType)
-	if topic == "" && len(strings.Fields(q)) <= inheritWords {
-		for i := len(input.History) - 1; i >= 0; i-- {
-			if input.History[i].Role == "user" {
-				topic = salesplay.TopicOf(input.History[i].Content, input.BusinessType)
-				break
-			}
+	sales := input.card.Sales
+	topic := goesOn(carried(input.History, input.BusinessType), q, input.BusinessType)
+	switch {
+	case flp && topic != salesplay.TopicHealth && salesplay.AsksCode(q):
+		topic = salesplay.TopicBuy // about the product they are looking at
+	case flp && topic != salesplay.TopicHealth && (intent == ai.IntentBusinessOpp || intent == ai.IntentRecruitment || salesplay.AsksEarnings(q)) && !salesplay.AsksDelivery(q):
+		topic = salesplay.TopicBusiness
+	case (topic == "" || topic == salesplay.TopicAdvice) && len(strings.Fields(q)) <= inheritWords && !placeAsk.MatchString(q):
+		// A town alone asks whether we come there.
+		if _, ok := sales.PlaceIn(q); ok {
+			topic = salesplay.TopicBuy
 		}
 	}
-	switch {
-	case flp && topic != salesplay.TopicHealth && (intent == ai.IntentBusinessOpp || intent == ai.IntentRecruitment):
-		topic = salesplay.TopicBusiness
-	case topic == "" && (intent == ai.IntentProductQA || intent == ai.IntentServiceInquiry) && !placeAsk.MatchString(q):
+	if topic == "" && (intent == ai.IntentProductQA || intent == ai.IntentServiceInquiry) && !placeAsk.MatchString(q) {
 		topic = salesplay.TopicAdvice
 	}
 	input.topic = topic
 
-	sales := input.card.Sales
 	switch topic {
 	case salesplay.TopicBuy:
 		input.items = sales.Matches(q, 3, false)
@@ -132,6 +140,33 @@ func settleTopic(input *ChatInput, intent ai.Intent) {
 			return
 		}
 	}
+}
+
+// carried is the topic the conversation was on before this message.
+func carried(history []ai.Message, businessType string) string {
+	topic := ""
+	for _, m := range history {
+		if m.Role == "user" {
+			topic = goesOn(topic, m.Content, businessType)
+		}
+	}
+	return topic
+}
+
+// goesOn is the topic of a message in a conversation that was on another one. A short follow-up
+// stays on it. An illness stays until they turn to something else: which product is good "for it" is
+// still about the illness, a price or a delivery is not.
+func goesOn(was, q, businessType string) string {
+	topic, n := salesplay.TopicOf(q, businessType), len(strings.Fields(q))
+	switch {
+	case topic == salesplay.TopicAdvice && was == salesplay.TopicHealth && pointsBack.MatchString(q):
+		return was
+	case topic != "" || placeAsk.MatchString(q):
+		return topic
+	case n <= inheritWords, was == salesplay.TopicHealth && n <= healthWords:
+		return was
+	}
+	return ""
 }
 
 // ownFacts reports a turn answered with facts of today or of the visitor's town: such an answer is
@@ -242,6 +277,17 @@ func turnFacts(input ChatInput) string {
 		switch {
 		case pl.Fee != "":
 			line("Delivery to " + pl.Name + ": yes. Our fee there is " + pl.Fee + ".")
+		case pl.Abroad:
+			const noCharge = " The courier charges in BUSINESS FACTS are for Kenya and do not hold there: write no charge and no Kenyan courier, and say you will confirm the exact charge before they pay."
+			if len(pl.Couriers) == 0 {
+				line("Delivery to " + pl.Name + ", outside Kenya: say yes only if Delivery in BUSINESS FACTS reaches that country or the whole region, otherwise that you will confirm it for them." + noCharge)
+				break
+			}
+			var ways []string
+			for _, c := range pl.Couriers {
+				ways = append(ways, strings.ToLower(c.Name))
+			}
+			line("Delivery to " + pl.Name + ", outside Kenya: yes, we deliver there, by " + strings.Join(ways, " or ") + "." + noCharge)
 		case len(pl.Couriers) > 0:
 			var ways []string
 			for _, c := range pl.Couriers {
@@ -283,17 +329,30 @@ func turnFacts(input ChatInput) string {
 		}
 		line(s)
 	}
+	flp := promptPersona(input.BusinessType) == "flp"
+	if flp && salesplay.AsksCode(input.Question) {
+		line("They ask for a product code or CC. Say in one easy sentence that they need none, because the order link opens the product itself. Say nothing about records, internal details or what you may not share.")
+	}
 	if len(input.items) > 0 {
 		line("Give the price of the one they mean, with its order link. Leave out one that is not what they asked for. Never add a price and a delivery charge together: the total comes to them with the next step.")
 	} else if input.topic == salesplay.TopicBuy && !salesplay.AsksDelivery(input.Question) && input.place == nil {
 		s := "If they ask for a price that is not written above, do not say that you don't have it: say you will confirm today's price for them"
+		if flp && len(sales.Items) > 0 {
+			s = "If they name a product, the online shop does not list it today. Do not promise that it is there and do not say that you don't have it: say in a few words what it is good for, and that you will confirm for them that it is ready to order, with today's price"
+		}
 		if input.card.Shop != "" && onWidget(input) {
 			s += ", and that they can order here: [Order online](" + input.card.Shop + ")"
 		}
 		line(s + ".")
 	}
 	if input.topic == salesplay.TopicBusiness {
+		money := salesplay.AsksEarnings(input.Question)
 		for _, p := range sales.Play.Proof {
+			// "How does it work?" was opened with how few earn a bonus (31 December 2026). The fact
+			// about earnings answers the question about earnings; the story opens the other one.
+			if salesplay.AsksEarnings(p.Text) != money {
+				continue
+			}
 			s := "True and published: " + strings.TrimSpace(p.Text)
 			if p.Source != "" {
 				s += " (" + p.Source + ")"
@@ -325,11 +384,11 @@ HOW YOU SELL (this replaces anything above about passing a question on to a team
 	switch {
 	case next != nil && next.Form != nil:
 		b.WriteString("- What you are working towards: " + st.Goal + ".\n")
-		b.WriteString("- A short form opens under your reply by itself. Its title is \"" + next.Form.Title + "\" and it says: \"" + next.Form.Benefit + "\" End with one short line that makes them want that, in your own words, and point to the form below. Do not ask for a name, a number or an email in your text.\n")
+		b.WriteString("- A short form opens under your reply by itself, with its own title and text (" + next.Form.Benefit + "). That text already stands there, so never write it again, whole or in part. End with one short sentence of your own that makes them want it and points to the form below. Do not ask for a name, a number or an email in your text.\n")
 	case next != nil && next.Call != nil:
 		b.WriteString("- What you are working towards: a short one-to-one call.\n- Under your reply opens ")
 		if next.Video != nil {
-			b.WriteString("a video that shows how it works, ready to play, and a \"Book a call\" button. End with one line that invites them to both.\n")
+			b.WriteString("a video that shows how it works, ready to play, and a \"Book a call\" button for a talk with one of us. They are two things: the video is there to watch now, the call is a conversation. End with one line that invites them to both, without writing a link to either.\n")
 		} else {
 			b.WriteString("a \"Book a call\" button. End with one line that invites them to it.\n")
 		}
@@ -390,6 +449,93 @@ func forCustomer(text string, input ChatInput) string {
 		}
 		return m[1] + named(label, m[2])
 	})
+}
+
+// tidy is everything code still sets right in an answer before the visitor reads it: codes and
+// credits, links that lead nowhere, and the form's own words.
+func tidy(text string, input ChatInput) string {
+	text = forCustomer(text, input)
+	if !onWidget(input) {
+		return text
+	}
+	text = goodLinks(text, input.card)
+	if next := nextStep(input); next != nil && next.Form != nil {
+		text = withoutForm(text, next.Form)
+	}
+	return text
+}
+
+var pathLink = regexp.MustCompile(`\[([^\]\n]+)\]\((/[^\s)]*)\)`)
+
+// goodLinks completes a link that holds only the path of a page ("/reserve", from the text of the
+// business's website): the chat opens on other pages too, where the path leads nowhere. A product
+// the shop does not list today opens the shop's front page, so its link says and opens the shop.
+func goodLinks(text string, card BusinessCard) string {
+	text = pathLink.ReplaceAllStringFunc(text, func(s string) string {
+		m := pathLink.FindStringSubmatch(s)
+		site, err := url.Parse(card.Website)
+		if err != nil || site.Host == "" || (site.Scheme != "https" && site.Scheme != "http") || strings.HasPrefix(m[2], "//") {
+			return m[1]
+		}
+		return "[" + m[1] + "](" + site.Scheme + "://" + site.Host + m[2] + ")"
+	})
+	if card.Shop == "" {
+		return text
+	}
+	return shopLink.ReplaceAllStringFunc(text, func(s string) string {
+		m := shopLink.FindStringSubmatch(s)
+		if card.Sales.Listed(m[2]) {
+			return s
+		}
+		return "[" + m[1] + "](" + card.Shop + ")"
+	})
+}
+
+var (
+	shopLink = regexp.MustCompile(`\[([^\]\n]+)\]\((https?://shop\.foreverliving\.com/[^\s)]+)\)`)
+	sentence = regexp.MustCompile(`[^.!?]+(?:[.!?]+|$)\s*`)
+	notWords = regexp.MustCompile(`[^\p{L}\p{N}]+`)
+)
+
+// withoutForm takes the form's title and text out of an answer. They stand on the form right under
+// it, and small models like to write them once more. An answer that was nothing else stays.
+func withoutForm(text string, f *NextForm) string {
+	plain := func(s string) string { return strings.TrimSpace(notWords.ReplaceAllString(strings.ToLower(s), " ")) }
+	theirs := map[string]bool{plain(f.Title): true}
+	for _, s := range sentence.FindAllString(f.Benefit, -1) {
+		if len(strings.Fields(s)) > 3 {
+			theirs[plain(s)] = true
+		}
+	}
+	var out []string
+	cut := false
+	for _, line := range strings.Split(text, "\n") {
+		if theirs[plain(line)] {
+			cut = true
+			continue
+		}
+		if strings.Contains(line, "://") { // a full stop inside a link ends no sentence
+			out = append(out, line)
+			continue
+		}
+		left := line
+		for _, s := range sentence.FindAllString(line, -1) {
+			if theirs[plain(s)] {
+				left = strings.Replace(left, s, "", 1)
+			}
+		}
+		if left != line {
+			if cut = true; strings.TrimSpace(left) == "" {
+				continue
+			}
+			line = strings.TrimRight(left, " ")
+		}
+		out = append(out, line)
+	}
+	if left := strings.TrimSpace(strings.Join(out, "\n")); cut && left != "" {
+		return left
+	}
+	return text
 }
 
 // named writes a link under a name; a full stop or comma after the address stays behind it.

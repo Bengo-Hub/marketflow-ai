@@ -28,6 +28,7 @@ type BusinessCard struct {
 	WhatsApp string
 	Booking  string // the booking page
 	Shop     string // the online shop, with the business's own link
+	Website  string
 	Sales    salesplay.Sales
 }
 

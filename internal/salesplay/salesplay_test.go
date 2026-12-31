@@ -73,6 +73,7 @@ func TestPlaceInGivesTheTownItsCouriers(t *testing.T) {
 		"I'm in Mbale":                 "Mbale: Bus Express",
 		"am in south b":                "South B: Rider Express",
 		"do you reach Lodwar":          "Lodwar: Express", // no list names it, the countrywide one goes there
+		"mnadeliver kigali?":           "Kigali:",         // over the border, and no courier names it
 		"Homabay or somewhere":         "",
 		"do you deliver?":              "",
 	} {
@@ -85,6 +86,11 @@ func TestPlaceInGivesTheTownItsCouriers(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%q: %q, want %q", q, got, want)
+		}
+	}
+	for q, want := range map[string]bool{"deliver to Kisumu": false, "deliver to Uganda": true, "Dar es Salaam?": true, "to Mbale": false, "to Mbale Uganda": true} {
+		if p, _ := s.PlaceIn(q); p.Abroad != want {
+			t.Errorf("%q: outside Kenya is %v", q, p.Abroad)
 		}
 	}
 
@@ -111,6 +117,12 @@ func TestTopicOf(t *testing.T) {
 		{"how much is the toothgel", "flp", TopicBuy},
 		{"do you deliver to Kisumu", "flp", TopicBuy},
 		{"mnatuma mpaka Busia?", "flp", TopicBuy},
+		{"Mnadeliver Mombasa?", "flp", TopicBuy},
+		{"mtaniletea mpaka Kitale?", "flp", TopicBuy},
+		{"niletee moja tafadhali", "flp", TopicBuy},
+		{"unatumia vipi hii?", "flp", ""}, // "how do you use it", not "do you send it"
+		{"faida za aloe vera", "flp", ""},
+		{"Can I book a table for 6 tonight?", "restaurant", TopicBuy},
 		{"How does the business work?", "flp", TopicBusiness},
 		{"biashara hii inafanyaje kazi", "flp", TopicBusiness},
 		{"nataka kujiunga", "flp", TopicBusiness},
@@ -127,6 +139,31 @@ func TestTopicOf(t *testing.T) {
 	}
 	if !AsksDelivery("Do you deliver to Kisumu?") || AsksDelivery("how much is the toothgel") {
 		t.Error("delivery is told apart from a price")
+	}
+	for q, want := range map[string]bool{"How much will I earn a month?": true, "how much can someone make": true, "nitapata pesa ngapi": true,
+		"how much is the toothgel": false, "how much do I get it for": false, "faida za aloe": false} {
+		if AsksEarnings(q) != want {
+			t.Errorf("earnings, %q: want %v", q, want)
+		}
+	}
+	for q, want := range map[string]bool{"What is its product code and CC?": true, "code ya toothgel": true, "do you have a discount code": false, "how much is the toothgel": false} {
+		if AsksCode(q) != want {
+			t.Errorf("code, %q: want %v", q, want)
+		}
+	}
+}
+
+// The shop opens its front page for a product it does not list.
+func TestListed(t *testing.T) {
+	const page = "https://shop.example.com/Shop.do?itemCode="
+	s := Sales{Items: []Item{{Name: "Toothgel", Link: page + "028&distribID=1"}, {Name: "No link"}}}
+	for link, want := range map[string]bool{page + "028&distribID=2": true, page + "015&distribID=2": false, "https://shop.example.com/Shop.do?distribID=2": true} {
+		if s.Listed(link) != want {
+			t.Errorf("%s: want %v", link, want)
+		}
+	}
+	if !(Sales{}).Listed(page+"015") || !(Sales{Items: []Item{{Name: "No link"}}}).Listed(page+"015") {
+		t.Error("without a list nothing is known, so the link stays")
 	}
 }
 
