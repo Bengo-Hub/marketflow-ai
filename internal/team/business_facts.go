@@ -202,6 +202,7 @@ func renderFacts(f businessFacts) string {
 	line("Order online (its own shop link)", f.ShopURL)
 	line("Join as a distributor (its own link)", f.JoinURL)
 	if len(f.Offerings) > 0 {
+		shop := salesplay.Sales{Items: f.ShopItems}
 		b.WriteString("- What it sells first (offer these before anything else that fits as well):\n")
 		for _, o := range f.Offerings {
 			b.WriteString("  - " + strings.TrimSpace(o.Name))
@@ -214,7 +215,14 @@ func renderFacts(f businessFacts) string {
 			if o.OutOfStock {
 				b.WriteString(" Not in the shop today.")
 			}
-			if l := strings.TrimSpace(o.Link); l != "" {
+			l := strings.TrimSpace(o.Link)
+			switch {
+			case l == "":
+			case !shop.Listed(l):
+				// Its page opens the front of the shop (salesplay.Listed), and "yes, we have it" was
+				// said about a product nobody can order there today.
+				b.WriteString(" (the online shop does not list it today: never say that it is there, say you will confirm that it is ready to order)")
+			default:
 				b.WriteString(" Link: " + l)
 			}
 			b.WriteString("\n")

@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/bengobox/marketflow-ai/internal/salesplay"
 )
 
 // The chat knows what the business sells, with its own links, and the card has the ways to reach it.
@@ -109,6 +111,23 @@ func TestRenderFactsListsOnlyWhatIsKnown(t *testing.T) {
 	}
 	if strings.Contains(got, "Address") || strings.Contains(got, "Email") {
 		t.Errorf("an empty fact was listed: %q", got)
+	}
+}
+
+// A product the shop does not list today is not promised, and its link (which opens the front of the
+// shop) is left out. Without the shop's list every link stays.
+func TestRenderFactsPromiseOnlyWhatTheShopLists(t *testing.T) {
+	const page = "https://shop.example.com/Shop.do?itemCode="
+	f := businessFacts{Name: "Amani Aloe", ShopItems: []salesplay.Item{{Name: "Toothgel", Link: page + "028"}},
+		Offerings: []factOffering{{Name: "Toothgel", Link: page + "028"}, {Name: "Aloe drink", Link: page + "015"}}}
+	got := renderFacts(f)
+	if !strings.Contains(got, "Toothgel Link: "+page+"028") || strings.Contains(got, page+"015") ||
+		!strings.Contains(got, "Aloe drink (the online shop does not list it today") {
+		t.Errorf("facts:\n%s", got)
+	}
+	f.ShopItems = nil
+	if got := renderFacts(f); !strings.Contains(got, page+"015") {
+		t.Errorf("without a list nothing is known, so the link stays:\n%s", got)
 	}
 }
 
