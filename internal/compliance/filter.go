@@ -76,8 +76,9 @@ func NewFilter() *Filter {
 // Returns (filteredResponse, blocked, reason). Applies FLP compliance rules.
 // For non-FLP tenants use CheckGeneric instead.
 func (f *Filter) Check(response string) (string, bool, string) {
+	read := plainLetters(response)
 	for _, re := range f.blockedPatterns {
-		if re.MatchString(response) {
+		if re.MatchString(read) {
 			return "", true, "blocked pattern: " + re.String()
 		}
 	}
@@ -123,7 +124,7 @@ func (f *Filter) CheckForTenant(response, businessType string) (string, bool, st
 	if t.Strict == TypeFLP {
 		return f.Check(response)
 	}
-	if reason, blocked := checkBlocks(t, response); blocked {
+	if reason, blocked := checkBlocks(t, plainLetters(response)); blocked {
 		return "", true, reason
 	}
 	return response, false, ""
@@ -146,6 +147,7 @@ type Breach struct{ Reason, Quote string }
 // Breaches lists every rule the text breaks for the business type; empty when the text passes.
 func (f *Filter) Breaches(response, businessType string) []Breach {
 	t := rules.lookup(businessType)
+	response = plainLetters(response)
 	var out []Breach
 	if t.Strict == TypeFLP {
 		for _, re := range f.blockedPatterns {

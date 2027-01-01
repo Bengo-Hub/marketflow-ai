@@ -296,6 +296,32 @@ func TestNothingIsBookedInTheChat(t *testing.T) {
 	}
 }
 
+// A product the shop does not list today is not called "here", also when a town was named before.
+func TestAnUnlistedProductIsNotPromised(t *testing.T) {
+	in := widgetTurn("Do you have the aloe vera gel drink, how much?")
+	in.card = foreverSales()
+	in.History = []ai.Message{{Role: "user", Content: "Do you deliver to Kampala?"}, {Role: "assistant", Content: "Yes, we do."}}
+	settleTopic(&in, ai.IntentProductQA)
+	has(t, "an unlisted product after a town", turnFacts(in), "the online shop does not list it today")
+	for raw, want := range map[string]string{
+		"Yes, we have the Aloe Vera Gel drink, but I’ll confirm today’s price and that it’s ready to order. Tell me your town.": "I’ll confirm today’s price and that it’s ready to order. Tell me your town.",
+		"Yes, we have it! I'll confirm for you that it is ready to order.":                                                      "I'll confirm for you that it is ready to order.",
+		"Ndiyo, tunayo, lakini nitakuconfirmia bei ya leo.":                                                                     "Nitakuconfirmia bei ya leo.",
+		"Aloe Vera Gel is the one people take in the morning. I'll confirm that it is ready to order.":                          "Aloe Vera Gel is the one people take in the morning. I'll confirm that it is ready to order.",
+		"Yes, we have a team in Kampala.":                                                                                       "Yes, we have a team in Kampala.",
+	} {
+		if got := tidy(raw, in); got != want {
+			t.Errorf("%q\n got %q\nwant %q", raw, got, want)
+		}
+	}
+	listed := in
+	listed.Question = "How much is the toothgel?"
+	settleTopic(&listed, ai.IntentProductQA)
+	if raw := "Yes, we have the Toothgel. I'll confirm your total with today's price."; tidy(raw, listed) != raw {
+		t.Errorf("a listed product: %q", tidy(raw, listed))
+	}
+}
+
 // Owner's rule: no characters that read as written by a machine.
 func TestNoLongDashesForVisitors(t *testing.T) {
 	in := widgetTurn("hello")

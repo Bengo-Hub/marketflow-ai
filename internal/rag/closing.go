@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/salesplay"
@@ -268,6 +269,16 @@ func closing(input ChatInput) string {
 	return turnFacts(input) + closingRule(input)
 }
 
+// asksPrice reports a buyer's question whose product has no price of today. A town counts only when
+// this message names it: on 1 January 2027 one named before hid the rule for what the shop does not list.
+func asksPrice(input ChatInput) bool {
+	if input.topic != salesplay.TopicBuy || len(input.items) > 0 || booking(input) || salesplay.AsksDelivery(input.Question) {
+		return false
+	}
+	_, here := input.card.Sales.PlaceIn(input.Question)
+	return !here
+}
+
 // turnFacts are the lines looked up for this one question.
 func turnFacts(input ChatInput) string {
 	var b strings.Builder
@@ -339,7 +350,7 @@ func turnFacts(input ChatInput) string {
 	}
 	if len(input.items) > 0 {
 		line("Give the price of the one they mean, with its order link. Leave out one that is not what they asked for. Never add a price and a delivery charge together: the total comes to them with the next step.")
-	} else if input.topic == salesplay.TopicBuy && !books && !salesplay.AsksDelivery(input.Question) && input.place == nil {
+	} else if asksPrice(input) {
 		s := "If they ask for a price that is not written above, do not say that you don't have it: say you will confirm today's price for them"
 		if flp && len(sales.Items) > 0 {
 			s = "If they name a product, the online shop does not list it today. Do not begin with \"Yes\" or \"we have\", do not promise that it is there and do not say that you don't have it: begin with its name and what people like about it, then say that you will confirm for them that it is ready to order, with today's price"
@@ -530,6 +541,35 @@ func notBooked(text string) string {
 }
 
 var (
+	saysInStock = regexp.MustCompile(`(?i)\bwe (do |still |also |always )?(have|stock|carry|sell)\b|\b(is|it's|are) (available|in stock)\b|\btuna(yo|zo)?\b|\b(ipo|iko|zipo|ziko)\b`)
+	toConfirm   = regexp.MustCompile(`(?i)\bready to order\b|\btoday's price\b|\bbei ya leo\b|\btayari ku`)
+	butThen     = regexp.MustCompile(`(?i),?\s+(?:but|though|lakini)\s+`)
+)
+
+// notPromised takes "Yes, we have it" out of an answer that goes on to say that it has to be confirmed.
+// The shop does not list that product today, so nobody can order it there.
+func notPromised(text string) string {
+	end := sentence.FindStringIndex(text)
+	if end == nil || end[0] != 0 {
+		return text
+	}
+	first, rest := text[:end[1]], text[end[1]:]
+	if strings.Contains(first, "](") || !saysInStock.MatchString(strings.ReplaceAll(first, "\u2019", "'")) ||
+		!toConfirm.MatchString(strings.ReplaceAll(text, "\u2019", "'")) {
+		return text
+	}
+	kept := strings.TrimSpace(rest)
+	if at := butThen.FindStringIndex(first); at != nil && at[1] < len(first) {
+		after := []rune(first[at[1]:])
+		kept = string(unicode.ToUpper(after[0])) + string(after[1:]) + rest
+	}
+	if kept == "" {
+		return text
+	}
+	return kept
+}
+
+var (
 	dashRange = regexp.MustCompile(`(\d)[ \t]*[\x{2013}\x{2014}][ \t]*((?:KES|KSh|USD|\$)?[ \t]?\d)`)
 	dashStart = regexp.MustCompile(`(?m)^([ \t]*)[\x{2013}\x{2014}][ \t]*`)
 	dashInner = regexp.MustCompile(`[ \t]*\x{2014}[ \t]*|[ \t]+\x{2013}[ \t]+`)
@@ -554,6 +594,9 @@ func tidy(text string, input ChatInput) string {
 	}
 	if booking(input) {
 		text = notBooked(text)
+	}
+	if len(input.card.Sales.Items) > 0 && visitorFacing(input) && asksPrice(input) {
+		text = notPromised(text)
 	}
 	if !onWidget(input) {
 		return text
