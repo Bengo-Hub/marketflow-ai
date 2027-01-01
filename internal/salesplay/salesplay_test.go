@@ -146,6 +146,12 @@ func TestTopicOf(t *testing.T) {
 			t.Errorf("earnings, %q: want %v", q, want)
 		}
 	}
+	for q, want := range map[string]bool{"Can I book a table for 6 tonight?": true, "I want an appointment on Saturday": true, "nihifadhie meza": true,
+		"naomba kuhifadhi meza": true, "do you reserve seats": true, "a book for my son": false, "how much is the toothgel": false} {
+		if AsksToBook(q) != want {
+			t.Errorf("booking, %q: want %v", q, want)
+		}
+	}
 	for q, want := range map[string]bool{"What is its product code and CC?": true, "code ya toothgel": true, "do you have a discount code": false, "how much is the toothgel": false} {
 		if AsksCode(q) != want {
 			t.Errorf("code, %q: want %v", q, want)

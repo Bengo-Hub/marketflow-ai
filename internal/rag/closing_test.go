@@ -260,6 +260,61 @@ func TestAnswersAreTidied(t *testing.T) {
 	}
 }
 
+// A restaurant's chat told a guest "A table for 6 tonight will be ready for you ... I'll lock it in"
+// (1 January 2027) before anybody had looked at the evening.
+func TestNothingIsBookedInTheChat(t *testing.T) {
+	in := ChatInput{TenantID: uuid.New(), BusinessType: "restaurant", PublicMode: true, Question: "Can I book a table for 6 tonight?",
+		card: BusinessCard{Sales: salesplay.Sales{Play: salesplay.Play{Steps: []salesplay.Step{step("table", salesplay.TopicBuy, "Your table")}}}}}
+	settleTopic(&in, ai.IntentSupportRequest)
+	for raw, want := range map[string]string{
+		"Lovely! A table for 6 tonight will be ready for you. I'll lock it in for you now.": "Lovely! I'll check that time and confirm it with you.",
+		"Your table is reserved for 7.30 pm. Our goat stew is the one to try.":              "I'll check that time and confirm it with you. Our goat stew is the one to try.",
+		"I’ve booked you in.": "I'll check that time and confirm it with you.",
+		"Six of you tonight, lovely. I'll check 7.30 pm and confirm it with you. It is all set.": "Six of you tonight, lovely. I'll check 7.30 pm and confirm it with you.",
+		"Your table is held once I confirm it. We are open until 10 pm.":                         "Your table is held once I confirm it. We are open until 10 pm.",
+		"We seat groups of six on the terrace. Tell me the time in the form below.":              "We seat groups of six on the terrace. Tell me the time in the form below.",
+	} {
+		if got := tidy(raw, in); got != want {
+			t.Errorf("%q\n got %q\nwant %q", raw, got, want)
+		}
+	}
+	has(t, "a booking", turnFacts(in), "Nothing is booked in this chat")
+	hasNot(t, "a booking", turnFacts(in), "today's price")
+
+	// "At seven then" still belongs to it, a question about the menu price does not become one.
+	later := in
+	later.History, later.Question = []ai.Message{{Role: "user", Content: in.Question}, {Role: "assistant", Content: "For what time?"}}, "at seven then"
+	settleTopic(&later, ai.IntentSupportRequest)
+	if got := tidy("Your table is reserved.", later); got != checksTime {
+		t.Errorf("a follow-up: %q", got)
+	}
+	price := in
+	price.Question = "How much is the goat stew?"
+	settleTopic(&price, ai.IntentProductQA)
+	if got := tidy("It will be ready in 20 minutes.", price); got != "It will be ready in 20 minutes." {
+		t.Errorf("a price: %q", got)
+	}
+}
+
+// Owner's rule: no characters that read as written by a machine.
+func TestNoLongDashesForVisitors(t *testing.T) {
+	in := widgetTurn("hello")
+	for raw, want := range map[string]string{
+		"Yes — we deliver to Kisumu.":                 "Yes, we deliver to Kisumu.",
+		"It costs KES 200–500, or KES 300 – KES 490.": "It costs KES 200 to 500, or KES 300 to KES 490.",
+		"Two ways:\n— Easy Coach\n– G4S":              "Two ways:\n- Easy Coach\n- G4S",
+		"Aloe gel – gentle on skin, well-known":       "Aloe gel, gentle on skin, well-known",
+	} {
+		if got := tidy(raw, in); got != want {
+			t.Errorf("%q\n got %q\nwant %q", raw, got, want)
+		}
+	}
+	owner := ChatInput{TenantID: uuid.New(), BusinessType: "flp", Question: "hello"}
+	if got := tidy("Yes — done.", owner); got != "Yes — done." {
+		t.Errorf("the owner's own text was changed: %q", got)
+	}
+}
+
 // A no is a no, and nobody is asked twice for a number they gave.
 func TestNoFormAfterANoOrANumber(t *testing.T) {
 	card := foreverSales()

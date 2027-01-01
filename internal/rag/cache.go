@@ -52,9 +52,9 @@ func newCacheLayer(r *redis.Client, ns string, logger *zap.Logger) *cacheLayer {
 // company product list instead of the distributor's own; v11 (2026-12-31) after answers that said
 // "I don't have that detail" about a delivery or a price, and named product codes (closing.go);
 // v12 (2026-12-31) after "how does the business work" opened with how few earn a bonus and answers
-// wrote out the text of the form under them.
+// wrote out the text of the form under them; v13 (2027-01-01) after a table was promised as booked.
 // Old keys expire on their own TTL.
-const answerCacheVersion = "v12"
+const answerCacheVersion = "v13"
 
 // Audiences. A public visitor never receives an answer written for a signed-in person (which may
 // carry CRM or business data), and the other way round (Sprint 26, owner decision G8).

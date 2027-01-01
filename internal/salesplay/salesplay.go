@@ -114,18 +114,25 @@ var (
 	// codeRe asks for a product code or case credits, never for a discount code.
 	codeRe     = regexp.MustCompile(`(?i)\b((product|item|stock|its|the|this) codes?|codes? (of|for|ya|za)|sku|cc|case credits?)\b`)
 	businessRe = regexp.MustCompile(`(?i)\b(how (does|do|will|would|can) (it|this|the (business|company|opportunity|system|program(me)?)|your (business|company|service|services|system)|you(r business)?|forever|the forever business) work|how it works|(tell me|more|info\w*|details|explain) (more )?(about|on) (the|your|this) (business|company|opportunity)|about the opportunity|who are you( people)?|about (you|your company|your business)|why (should i )?(choose|trust|buy from|work with) you|business opportunity|(join|start|register for|sign up for) (the|this|your|a|my own|forever) (forever )?(business|opportunity|team)|become (a|an) (distributor|fbo|member|agent)|distributor|success (story|stories)|testimon\w*|(biashara|kazi) (hii |ya forever |yenu )?(inafanyaje|inafanya|inakuwaje)|inafanyaje kazi|inafanya kazi (aje|vipi)|kujiunga|najiunga|nijiunge)\b`)
-	adviceRe   = regexp.MustCompile(`(?i)\b(which|recommend\w*|suggest\w*|best|what (products?|services?|do you (have|sell|offer|do))|what should i|good for|something for|help (me )?(with|choose|pick)|for (my|the) \w+|options?|catalogue?|menu|gani|nzuri|nisaidie|mna nini|mnauza nini)\b`)
+	// bookRe asks for a table, a room or a time. "A book for kids" is a thing to buy.
+	bookRe   = regexp.MustCompile(`(?i)\b(book (a|an|me|us|my|our|the|it|one|now|online|in)\b|bookings?\b|reserv(e|ing|ations?)\b|appointments?\b|(table|room|seats?) for\b|(hold|save|keep) (me |us )?(a|the) (table|seat|room|spot|place|slot)\b|(ku|ni|tu)?hifadhi(a|e|wa)?\b)`)
+	adviceRe = regexp.MustCompile(`(?i)\b(which|recommend\w*|suggest\w*|best|what (products?|services?|do you (have|sell|offer|do))|what should i|good for|something for|help (me )?(with|choose|pick)|for (my|the) \w+|options?|catalogue?|menu|gani|nzuri|nisaidie|mna nini|mnauza nini)\b`)
 )
 
 // AsksDelivery reports a question about getting something to the visitor.
 func AsksDelivery(text string) bool { return deliveryRe.MatchString(text) }
 
 // AsksToBuy reports a question about a price, an order, a delivery or a booking.
-func AsksToBuy(text string) bool { return buyRe.MatchString(text) || AsksDelivery(text) }
+func AsksToBuy(text string) bool {
+	return buyRe.MatchString(text) || AsksDelivery(text) || AsksToBook(text)
+}
 
 // AsksEarnings reports a question about what one earns with the business. It is also how a published
 // fact about money is told from a story.
 func AsksEarnings(text string) bool { return earnRe.MatchString(text) }
+
+// AsksToBook reports a wish for a table, a room or a time. A person confirms those.
+func AsksToBook(text string) bool { return bookRe.MatchString(text) }
 
 // AsksCode reports a question for a product code or case credits.
 func AsksCode(text string) bool { return codeRe.MatchString(text) }

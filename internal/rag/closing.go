@@ -333,12 +333,16 @@ func turnFacts(input ChatInput) string {
 	if flp && salesplay.AsksCode(input.Question) {
 		line("They ask for a product code or CC. Say in one easy sentence that they need none, because the order link opens the product itself. Say nothing about records, internal details or what you may not share.")
 	}
+	books := booking(input)
+	if books {
+		line("They want to book. Nothing is booked in this chat: say warmly that you will check that time and confirm it with them. Never say or hint that it is booked, held, reserved, locked in, ready or free.")
+	}
 	if len(input.items) > 0 {
 		line("Give the price of the one they mean, with its order link. Leave out one that is not what they asked for. Never add a price and a delivery charge together: the total comes to them with the next step.")
-	} else if input.topic == salesplay.TopicBuy && !salesplay.AsksDelivery(input.Question) && input.place == nil {
+	} else if input.topic == salesplay.TopicBuy && !books && !salesplay.AsksDelivery(input.Question) && input.place == nil {
 		s := "If they ask for a price that is not written above, do not say that you don't have it: say you will confirm today's price for them"
 		if flp && len(sales.Items) > 0 {
-			s = "If they name a product, the online shop does not list it today. Do not promise that it is there and do not say that you don't have it: say in a few words what it is good for, and that you will confirm for them that it is ready to order, with today's price"
+			s = "If they name a product, the online shop does not list it today. Do not begin with \"Yes\" or \"we have\", do not promise that it is there and do not say that you don't have it: begin with its name and what people like about it, then say that you will confirm for them that it is ready to order, with today's price"
 		}
 		if input.card.Shop != "" && onWidget(input) {
 			s += ", and that they can order here: [Order online](" + input.card.Shop + ")"
@@ -451,10 +455,106 @@ func forCustomer(text string, input ChatInput) string {
 	})
 }
 
+// bookingTurns bounds how far back a wish to book still counts ("for six", "at seven then").
+const bookingTurns = 3
+
+// booking reports a visitor who wants a table, a room or a time, in this message or just before. A
+// call has its own button, so it has no topic here.
+func booking(input ChatInput) bool {
+	if !visitorFacing(input) || input.topic == "" || input.topic == salesplay.TopicBusiness {
+		return false
+	}
+	if salesplay.AsksToBook(input.Question) {
+		return true
+	}
+	if input.topic != salesplay.TopicBuy {
+		return false
+	}
+	for i, left := len(input.History)-1, bookingTurns; i >= 0 && left > 0; i-- {
+		if input.History[i].Role != "user" {
+			continue
+		}
+		if salesplay.AsksToBook(input.History[i].Content) {
+			return true
+		}
+		left--
+	}
+	return false
+}
+
+const checksTime = "I'll check that time and confirm it with you."
+
+var (
+	// saysBooked is a booking told as done: "your table is reserved", "I'll lock it in for you", "a
+	// table for 6 tonight will be ready for you" (a restaurant's chat, 1 January 2027).
+	saysBooked = regexp.MustCompile(`(?i)\b(is|are|you're|it's|has been|have been|all) (now |all |already )?(booked|reserved|confirmed|secured|held|set aside|locked in|all set)\b|\b(i|we)('ve| have) (just |already )?(booked|reserved|secured|held|set aside|confirmed|locked)\b|\b(i|we|i'll|we'll|i can|we can|let me)( will)? (lock|hold|secure|reserve|set aside|book|save|keep) (it|that|this|you|your|a|the)\b|\bwill be (ready|waiting|held|reserved|free|set)\b|\b(we|i) have (a|your) (table|room|slot|seat|spot)s?\b`)
+	// onCondition is a sentence that says what has to come first.
+	onCondition = regexp.MustCompile(`(?i)\b(once|until|unless|before|after|when|if|as soon as|not|never)\b`)
+	// lineParts are the sentences of a line; a full stop inside a number or a time ends none.
+	lineParts = regexp.MustCompile(`.+?(?:[.!?]+(?:[ \t]+|$)|$)`)
+)
+
+// notBooked puts "I'll check that time" in the place of a booking told as done. Nobody has looked at
+// the day yet, and a guest who comes to a table nobody kept is lost.
+func notBooked(text string) string {
+	told, cut := strings.Contains(strings.ToLower(text), "confirm it with you"), false
+	lines := strings.Split(strings.ReplaceAll(text, "\u2019", "'"), "\n")
+	var out []string
+	for _, l := range lines {
+		if strings.Contains(l, "://") {
+			out = append(out, l)
+			continue
+		}
+		var kept strings.Builder
+		for _, s := range lineParts.FindAllString(l, -1) {
+			if !saysBooked.MatchString(s) || onCondition.MatchString(s) {
+				kept.WriteString(s)
+				continue
+			}
+			if cut = true; !told {
+				told = true
+				kept.WriteString(checksTime + " ")
+			}
+		}
+		if s := strings.TrimRight(kept.String(), " \t"); s != "" || strings.TrimSpace(l) == "" {
+			out = append(out, s)
+		}
+	}
+	if !cut {
+		return text
+	}
+	if left := strings.TrimSpace(strings.Join(out, "\n")); left != "" {
+		return left
+	}
+	return checksTime
+}
+
+var (
+	dashRange = regexp.MustCompile(`(\d)[ \t]*[\x{2013}\x{2014}][ \t]*((?:KES|KSh|USD|\$)?[ \t]?\d)`)
+	dashStart = regexp.MustCompile(`(?m)^([ \t]*)[\x{2013}\x{2014}][ \t]*`)
+	dashInner = regexp.MustCompile(`[ \t]*\x{2014}[ \t]*|[ \t]+\x{2013}[ \t]+`)
+)
+
+// noLongDashes writes an answer the way a person types in a chat.
+func noLongDashes(text string) string {
+	if !strings.ContainsAny(text, "\u2013\u2014") {
+		return text
+	}
+	text = dashStart.ReplaceAllString(dashRange.ReplaceAllString(text, "$1 to $2"), "$1- ")
+	return dashInner.ReplaceAllString(text, ", ")
+}
+
 // tidy is everything code still sets right in an answer before the visitor reads it: codes and
-// credits, links that lead nowhere, and the form's own words.
+// credits, long dashes, a booking nobody has confirmed, links that lead nowhere, and the form's own
+// words.
 func tidy(text string, input ChatInput) string {
 	text = forCustomer(text, input)
+	if visitorFacing(input) {
+		text = noLongDashes(text)
+	}
+	if booking(input) {
+		text = notBooked(text)
+	}
 	if !onWidget(input) {
 		return text
 	}
