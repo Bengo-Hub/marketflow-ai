@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
+	"github.com/bengobox/marketflow-ai/internal/speaker"
 )
 
 // What visitors of a Forever distributor's page really typed on 28 and 29 December 2026.
@@ -78,6 +79,37 @@ func TestMashIsAskedAboutWithoutAModel(t *testing.T) {
 	// The owner's own chat and a lead on WhatsApp go on as before.
 	if unclear(ChatInput{Question: "Bcjxud", BusinessType: "flp"}) || unclear(ChatInput{Question: "Bcjxud", PublicMode: true, OwnerReview: true}) {
 		t.Error("only the chat window asks again by a fixed line")
+	}
+}
+
+// A person speaks for the business (owner, 1 January 2027: "I'm Herine Health & Glow" makes no sense).
+func TestSpeaker(t *testing.T) {
+	say := func(card BusinessCard, sales *SalesContext, text string) string {
+		return spoken(&ChatResult{Response: text}, ChatInput{PublicMode: true, Sales: sales, card: card}).Response
+	}
+	amani := BusinessCard{Name: "Amani Health & Glow", Speaker: speaker.Speaker{Name: "Amani", From: "Health & Glow", Line: "Amani from Health & Glow"}}
+	if got := say(amani, &SalesContext{LeadName: "Joy"}, "Hi Joy, I'm Vera from Amani Health & Glow."); got != "Hi Joy, I'm Amani from Health & Glow." {
+		t.Errorf("a WhatsApp reply: %q", got)
+	}
+	if got := say(amani, &SalesContext{LeadName: "Vera Atieno"}, "Hi Vera, the gel is in stock."); got != "Hi Vera, the gel is in stock." {
+		t.Errorf("a customer called Vera: %q", got)
+	}
+	if spoken(nil, ChatInput{}) != nil {
+		t.Error("no reply stays no reply")
+	}
+	// A distributor who trades under their own name is greeted as a person.
+	in := widgetTurn("Hello")
+	in.BusinessType, in.carded = "flp", true
+	in.card = BusinessCard{Name: "Amani Otieno", Speaker: speaker.Speaker{Name: "Amani", Line: "Amani, your Forever Health & Wellness Coach"}}
+	if got := visitorGreeting(in, ""); !strings.HasPrefix(got, "Hello! I'm Amani, your Forever Health & Wellness Coach. ") {
+		t.Errorf("greeting: %q", got)
+	}
+	if got := visitorGreeting(in, "Poa sana!"); !strings.HasPrefix(got, "Poa sana! Mimi ni Amani, karibu! ") {
+		t.Errorf("Swahili greeting: %q", got)
+	}
+	in.card = amani
+	if got := visitorGreeting(in, ""); !strings.HasPrefix(got, "Hello! Welcome to Amani Health & Glow. ") {
+		t.Errorf("a business is a place to be welcomed to: %q", got)
 	}
 }
 

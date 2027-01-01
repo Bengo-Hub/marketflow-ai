@@ -348,7 +348,7 @@ func New(ctx context.Context, cfg *config.Config, logger *zap.Logger) (*App, err
 		// The name and the ways to reach the business, for the fixed replies its visitors get.
 		Card: func(ctx context.Context, tenantID uuid.UUID) rag.BusinessCard {
 			c := osContext.Card(ctx, tenantID)
-			return rag.BusinessCard{Name: c.Name, WhatsApp: c.WhatsApp, Booking: c.Booking, Shop: c.Shop, Website: c.Website, Sales: c.Sales}
+			return rag.BusinessCard{Name: c.Name, WhatsApp: c.WhatsApp, Booking: c.Booking, Shop: c.Shop, Website: c.Website, Sales: c.Sales, Speaker: c.Speaker}
 		},
 		// How Vera talks to the business's visitors, from the cached tenant context.
 		Voice: func(ctx context.Context, tenantID uuid.UUID) rag.Voice {

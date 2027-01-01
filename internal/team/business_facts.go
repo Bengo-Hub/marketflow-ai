@@ -16,6 +16,7 @@ import (
 
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
 	"github.com/bengobox/marketflow-ai/internal/salesplay"
+	"github.com/bengobox/marketflow-ai/internal/speaker"
 )
 
 // businessFacts mirrors marketflow-api marketingos.BusinessFacts.
@@ -46,6 +47,8 @@ type businessFacts struct {
 	PrivacyURL    string           `json:"privacy_url"`
 	ShopItems     []salesplay.Item `json:"shop_items"`
 	DeliveryAreas []salesplay.Area `json:"delivery_areas"`
+	// Who the chat speaks as; empty from an older marketflow-api.
+	Assistant speaker.Speaker `json:"assistant"`
 }
 
 type factOffering struct {
@@ -72,6 +75,7 @@ const (
 type BusinessCard struct {
 	Name, Phone, WhatsApp, Booking, Shop, Website string
 	Sales                                         salesplay.Sales
+	Speaker                                       speaker.Speaker
 }
 
 // Card reads the business card from the same cached facts; empty when they are not there in time.
@@ -79,7 +83,8 @@ func (s *APISource) Card(ctx context.Context, tenantID uuid.UUID) BusinessCard {
 	f, _ := s.facts(ctx, tenantID)
 	return BusinessCard{Name: strings.TrimSpace(f.Name), Phone: strings.TrimSpace(f.Phone),
 		WhatsApp: strings.TrimSpace(f.WhatsApp), Booking: strings.TrimSpace(f.BookingURL), Shop: strings.TrimSpace(f.ShopURL), Website: strings.TrimSpace(f.Website),
-		Sales: salesplay.Sales{Play: f.Sales, Video: strings.TrimSpace(f.VideoURL), Privacy: strings.TrimSpace(f.PrivacyURL), Items: f.ShopItems, Areas: f.DeliveryAreas}}
+		Sales:   salesplay.Sales{Play: f.Sales, Video: strings.TrimSpace(f.VideoURL), Privacy: strings.TrimSpace(f.PrivacyURL), Items: f.ShopItems, Areas: f.DeliveryAreas},
+		Speaker: f.Assistant}
 }
 
 // BusinessFacts returns what the chat may state as true about the business, as prompt text,

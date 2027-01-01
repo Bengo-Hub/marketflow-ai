@@ -20,7 +20,7 @@ func TestWidgetConfig(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/public/profile/acme":
-			_, _ = w.Write([]byte(`{"id":"1","name":"Acme","white_label":true,"whatsapp_number":"254700000000","metadata":{"logo_url":"https://cdn.example/acme.png"}}`))
+			_, _ = w.Write([]byte(`{"id":"1","name":"Acme","white_label":true,"whatsapp_number":"254700000000","assistant":{"name":"Vera","from":"Acme","line":"Vera from Acme"},"metadata":{"logo_url":"https://cdn.example/acme.png"}}`))
 		case "/api/v1/public/profile/plain":
 			_, _ = w.Write([]byte(`{"id":"2","name":"Plain","white_label":false,"site_chat":true,"metadata":{"logo_url":"javascript:alert(1)"}}`))
 		case "/api/v1/public/profile/broken":
@@ -46,8 +46,8 @@ func TestWidgetConfig(t *testing.T) {
 	cases := []struct {
 		query, want string
 	}{
-		{"?tenant=acme", `{"white_label":true,"logo_url":"https://cdn.example/acme.png","name":"Acme","site_chat":true}`},
-		{"?tenant=ACME", `{"white_label":true,"logo_url":"https://cdn.example/acme.png","name":"Acme","site_chat":true}`},
+		{"?tenant=acme", `{"white_label":true,"logo_url":"https://cdn.example/acme.png","name":"Acme","site_chat":true,"assistant":{"name":"Vera","from":"Acme","line":"Vera from Acme"}}`},
+		{"?tenant=ACME", `{"white_label":true,"logo_url":"https://cdn.example/acme.png","name":"Acme","site_chat":true,"assistant":{"name":"Vera","from":"Acme","line":"Vera from Acme"}}`},
 		// Only an https logo is passed on.
 		{"?tenant=plain", `{"white_label":false,"name":"Plain","site_chat":true}`},
 		{"?tenant=missing", `{"white_label":false,"site_chat":true}`},

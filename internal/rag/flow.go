@@ -28,7 +28,7 @@ import (
 //  9. Web search — last resort, inside the agent loop
 func (p *Pipeline) Chat(ctx context.Context, input ChatInput) (*ChatResult, error) {
 	res, err := p.chat(ctx, &input)
-	return withNext(res, input), err
+	return withNext(spoken(res, input), input), err
 }
 
 // chat answers; what it settles about the question stays in in for withNext.

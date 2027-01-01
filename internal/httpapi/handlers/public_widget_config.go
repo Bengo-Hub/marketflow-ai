@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"go.uber.org/zap"
+
+	"github.com/bengobox/marketflow-ai/internal/speaker"
 )
 
 // widgetConfig is what the Vera widget may change about itself for a tenant, read from the
@@ -29,6 +31,8 @@ type widgetConfig struct {
 	// buttons and the "Rate us on Google" prompt.
 	Contacts  []WidgetContact `json:"contacts,omitempty"`
 	ReviewURL string          `json:"review_url,omitempty"`
+	// Assistant is who the window speaks as: "Herine from Health & Glow" (owner, 1 January 2027).
+	Assistant *speaker.Speaker `json:"assistant,omitempty"`
 }
 
 // WithWidgetExtras sets where the widget config reads contacts and the review link from.
@@ -94,11 +98,15 @@ func (h *PublicFormsHandler) profileConfig(r *http.Request, slug string) widgetC
 		Metadata   struct {
 			LogoURL string `json:"logo_url"`
 		} `json:"metadata"`
+		Assistant *speaker.Speaker `json:"assistant"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxUpstreamBody)).Decode(&profile); err != nil {
 		return widgetConfig{SiteChat: true}
 	}
 	out := widgetConfig{WhiteLabel: profile.WhiteLabel, Name: strings.TrimSpace(profile.Name), SiteChat: profile.SiteChat == nil || *profile.SiteChat}
+	if a := profile.Assistant; a != nil && a.Name != "" && a.Line != "" {
+		out.Assistant = a
+	}
 	if len([]rune(out.Name)) > 80 {
 		out.Name = string([]rune(out.Name)[:80])
 	}

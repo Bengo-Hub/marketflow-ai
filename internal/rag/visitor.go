@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/chatlead"
 	"github.com/bengobox/marketflow-ai/internal/salesplay"
+	"github.com/bengobox/marketflow-ai/internal/speaker"
 )
 
 // The visitor of a business's own page. A review of the Forever chats of 28 and 29 December 2026
@@ -30,6 +31,19 @@ type BusinessCard struct {
 	Shop     string // the online shop, with the business's own link
 	Website  string
 	Sales    salesplay.Sales
+	// Speaker is who the chat speaks as (marketflow-api assistant.For).
+	Speaker speaker.Speaker
+}
+
+// spoken puts the business's own speaker into a finished reply: "I'm Herine from Health & Glow", not
+// Vera. The chat window does the same to a streamed reply (marketflow-ui public/widget/chat.js). A
+// customer who is called Vera keeps the name, so their reply is left as it is.
+func spoken(r *ChatResult, input ChatInput) *ChatResult {
+	if r == nil || (input.Sales != nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(input.Sales.LeadName)), "vera")) {
+		return r
+	}
+	r.Response = input.card.Speaker.Say(r.Response, input.card.Name)
+	return r
 }
 
 // cardWait bounds the wait for the card: without it a reply leaves the name out.
@@ -125,9 +139,13 @@ func phoneGiven(input ChatInput) bool {
 // greeting; the rest then stays in Swahili.
 func visitorGreeting(input ChatInput, sw string) string {
 	persona, name := promptPersona(input.BusinessType), input.card.Name
+	// A distributor who trades under their own name is a person, not a place to be welcomed to.
+	person := input.card.Speaker.Name != "" && input.card.Speaker.From == ""
 	if sw != "" {
 		welcome := "Karibu!"
-		if name != "" {
+		if person {
+			welcome = "Mimi ni " + input.card.Speaker.Name + ", karibu!"
+		} else if name != "" {
 			welcome = "Karibu " + name + "."
 		}
 		ask := "Unatafuta nini leo: bidhaa, huduma au bei?"
@@ -140,7 +158,9 @@ func visitorGreeting(input ChatInput, sw string) string {
 		return sw + " " + welcome + " " + ask
 	}
 	welcome := "Welcome!"
-	if name != "" {
+	if person {
+		welcome = "I'm " + input.card.Speaker.Line + "."
+	} else if name != "" {
 		welcome = "Welcome to " + name + "."
 	}
 	ask := "What are you looking for today: a product or service, a price, or something else?"
