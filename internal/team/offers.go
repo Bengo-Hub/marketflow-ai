@@ -95,6 +95,44 @@ func inventedService(s string, offerings []string, own string) string {
 	return ""
 }
 
+// productKinds are words that say what a product is, each with the words of its own description
+// that make them true.
+var productKinds = []struct {
+	says *regexp.Regexp
+	back []string
+}{
+	{regexp.MustCompile(`(?i)\b(?:drinks?|drinking|beverages?|juices?|smoothies?|sip|sips|sipping|kinywaji|vinywaji)\b`),
+		[]string{"drink", "beverage", "juice", "smoothie", "nectar", "sip", "tea", "coffee", "water", "shake", "wine", "beer", "kinywaji"}},
+	{regexp.MustCompile(`(?i)\b(?:hydrat\w+|electrolytes?)\b`), []string{"hydrat", "electrolyte", "moistur"}},
+	{regexp.MustCompile(`(?i)\b(?:soaps?|body wash|shower gel|sabuni)\b`), []string{"soap", "wash", "shower", "sabuni"}},
+	{regexp.MustCompile(`(?i)\b(?:lotions?|creams?|serums?|moisturi[sz]ers?)\b`), []string{"lotion", "cream", "serum", "moistur"}},
+	{regexp.MustCompile(`(?i)\b(?:tooth ?paste|tooth ?gel|mouth ?wash)\b`), []string{"tooth", "mouth"}},
+}
+
+// wrongKind names the words in s that make a product something its own line does not say; "" when
+// there are none. products is one "Name: description" a line. A text that names no product, or a
+// second one the words are true for, passes.
+func wrongKind(s, products string) string {
+	low := strings.ToLower(s)
+	var own strings.Builder
+	for _, line := range strings.Split(products, "\n") {
+		name, _, ok := strings.Cut(line, ": ")
+		name = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "forever ")
+		if ok && name != "" && strings.Contains(low, name) {
+			own.WriteString(strings.ToLower(line) + "\n")
+		}
+	}
+	if own.Len() == 0 {
+		return ""
+	}
+	for _, k := range productKinds {
+		if m := k.says.FindString(s); m != "" && !backed(own.String(), k.back) {
+			return m
+		}
+	}
+	return ""
+}
+
 // backed reports whether the brief's text holds any of the words.
 func backed(facts string, words []string) bool {
 	for _, w := range words {

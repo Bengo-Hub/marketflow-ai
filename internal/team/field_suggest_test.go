@@ -67,6 +67,28 @@ func TestSuggestAdLinesAreNeverCut(t *testing.T) {
 	}
 }
 
+// A product is only called what its own description calls it: live Google texts sold omega-3 softgels
+// as "a refreshing aloe drink", because the writer had nothing but the name (2026-12-27).
+func TestSuggestAdLinesCallAProductWhatItIs(t *testing.T) {
+	var gotSystem, gotUser string
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(system, user string) string {
+		gotSystem, gotUser = system, user
+		return `{"items":["Arctic Sea, a daily aloe drink","Try Arctic Sea for hydration","Arctic Sea omega-3 every day","Berry Nectar, a fruity drink","A drink for busy mornings"]}`
+	}, nil)
+	products := "Arctic Sea: Omega-3 DHA and EPA for every day.\nForever Berry Nectar: Aloe gel with cranberry for a fruity daily drink."
+	out, err := r.SuggestField(context.Background(), FieldSuggestRequest{TenantID: uuid.New(), Field: "ad_headline",
+		Form: map[string]string{"offer": "Arctic Sea; Forever Berry Nectar", "products": products}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(out.Items, "|"); got != "Arctic Sea omega-3 every day|Berry Nectar, a fruity drink|A drink for busy mornings" {
+		t.Fatalf("headlines: %q", got)
+	}
+	if !strings.Contains(gotUser, products) || !strings.Contains(gotSystem, "FORM products says what each product is") {
+		t.Fatalf("the writer reads each product's own line:\nSYSTEM %s\nUSER %s", gotSystem, gotUser)
+	}
+}
+
 // The inbox's default reply always carries a link placeholder the auto reply can fill, inside
 // the 500 characters marketflow-api keeps.
 func TestSuggestInboxReplyKeepsLink(t *testing.T) {
@@ -88,6 +110,28 @@ func TestSuggestInboxReplyKeepsLink(t *testing.T) {
 	}
 	if got := withLink("{{profile_link}}", 500); got != "" {
 		t.Fatalf("a bare placeholder is no reply: %q", got)
+	}
+}
+
+// One refused line is written once more, with a word on why, and never a third time.
+func TestSuggestFieldTriesOnceMore(t *testing.T) {
+	var systems []string
+	replies := []string{`{"text":"Only KES 99 until Friday!"}`, `{"text":"Soft skin all day, made in Kisumu."}`}
+	r, _ := newRuntime(promptopt.TaskSpec{}, func(system, _ string) string {
+		systems = append(systems, system)
+		return replies[min(len(systems), len(replies))-1]
+	}, nil)
+	ask := FieldSuggestRequest{TenantID: uuid.New(), Field: "meta_primary_text", Form: map[string]string{"offer": "Shea butter lotion"}}
+	out, err := r.SuggestField(context.Background(), ask)
+	if err != nil || out.Text != "Soft skin all day, made in Kisumu." {
+		t.Fatalf("second try: %+v %v", out, err)
+	}
+	if len(systems) != 2 || strings.Contains(systems[0], "last try was refused") || !strings.Contains(systems[1], "last try was refused") {
+		t.Fatalf("%d tries: %q", len(systems), systems)
+	}
+	systems, replies = nil, replies[:1]
+	if _, err := r.SuggestField(context.Background(), ask); !errors.Is(err, ErrSuggestionBlocked) || len(systems) != 2 {
+		t.Fatalf("twice refused: %v after %d tries", err, len(systems))
 	}
 }
 

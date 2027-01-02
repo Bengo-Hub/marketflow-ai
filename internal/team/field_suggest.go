@@ -17,6 +17,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/compliance"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
 	"github.com/bengobox/marketflow-ai/internal/llm"
+	"github.com/bengobox/marketflow-ai/internal/plain"
 )
 
 // "Generate with AI" for one form field (owner, 2026-11-11). The text comes from what the
@@ -243,8 +244,20 @@ Plain, warm, specific language. No emojis and no em dashes. No hashtags unless t
 var adFields = map[string]bool{"ad_headline": true, "ad_long_headline": true, "ad_description": true, "post_hashtags": true,
 	"search_theme": true, "ad_brief": true, "meta_primary_text": true, "meta_ad_headline": true}
 
-// SuggestField generates one field.
+// againNote goes along with the second try after a refused one.
+const againNote = "\nThe last try was refused: it held a claim, price, offer or promise that the facts do not give. Write it with plain facts only."
+
+// SuggestField generates one field. What the checks refuse is written once more: one unlucky line
+// left the text of an ad empty (2026-12-28).
 func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*FieldSuggestion, error) {
+	out, err := r.suggestField(ctx, in, "")
+	if errors.Is(err, ErrSuggestionBlocked) && ctx.Err() == nil {
+		return r.suggestField(ctx, in, againNote)
+	}
+	return out, err
+}
+
+func (r *Runtime) suggestField(ctx context.Context, in FieldSuggestRequest, note string) (*FieldSuggestion, error) {
 	spec, ok := FieldSpecs[in.Field]
 	if !ok {
 		return nil, ErrUnknownField
@@ -276,7 +289,7 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 		ask = audienceForOfferAsk
 	}
 	system := fieldSuggestSystem + "\nWrite in " + lang + ".\nField: " + spec.Label + ": " + ask + ".\n" + shape +
-		"\n" + compliance.PromptRules(tc.BusinessType) + tc.termsBlock()
+		"\n" + compliance.PromptRules(tc.BusinessType) + tc.termsBlock() + note
 
 	var facts strings.Builder
 	if forOffer {
@@ -319,8 +332,16 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 	sort.Strings(keys)
 	for _, k := range keys {
 		if v := strings.TrimSpace(in.Form[k]); v != "" && k != in.Field {
-			fmt.Fprintf(&facts, "FORM %s: %s\n", trimTo(k, 40), trimTo(v, 600))
+			n := 600
+			if k == "products" {
+				n = 1500 // one line for each product (marketflow-api adsetup productLines)
+			}
+			fmt.Fprintf(&facts, "FORM %s: %s\n", trimTo(k, 40), trimTo(v, n))
 		}
+	}
+	products := in.Form["products"]
+	if products != "" {
+		system += "\nFORM products says what each product is. Call a product only what its own line or the knowledge base calls it, and give it only the use named there."
 	}
 
 	resp, _, err := r.router.Complete(ctx, llm.Nano, ai.ChatRequest{
@@ -336,7 +357,7 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 		Text  string   `json:"text"`
 		Items []string `json:"items"`
 	}
-	if err := json.Unmarshal([]byte(extractJSON(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary))), &raw); err != nil {
+	if err := json.Unmarshal([]byte(plain.JSON(extractJSON(guardrail.FixTerms(resp.Choices[0].Message.Content, tc.Glossary)))), &raw); err != nil {
 		return nil, fmt.Errorf("field suggestion: %w", err)
 	}
 	out := &FieldSuggestion{Field: in.Field}
@@ -355,6 +376,10 @@ func (r *Runtime) SuggestField(ctx context.Context, in FieldSuggestRequest) (*Fi
 		}
 		// Nor a class or course the business does not sell: only its own words count, not the market's.
 		if grounded && inventedService(s, append([]string{in.Form["offer"]}, tc.Offerings...), own) != "" {
+			return ErrSuggestionBlocked
+		}
+		// Nor a product as something it is not. An ad for one product names it in FORM offer, "Name: description".
+		if wrongKind(s, products+"\n"+strings.Join(strings.Fields(in.Form["offer"]), " ")) != "" {
 			return ErrSuggestionBlocked
 		}
 		return nil
