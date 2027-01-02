@@ -69,6 +69,9 @@ func (p *Pipeline) chat(ctx context.Context, in *ChatInput) (*ChatResult, error)
 	}
 	input = p.withCard(ctx, input)
 	settleTopic(&input, "") // from the words alone; again below, once the intent is known
+	if asksWho(input) && input.card.Name != "" {
+		return &ChatResult{Response: whoReply(input), Intent: IntentWho, Confidence: 1.0, Model: "template"}, nil
+	}
 
 	// ── L1: exact cache ──────────────────────────────────────────────────
 	// Skip caches when conversation history exists — the response must be

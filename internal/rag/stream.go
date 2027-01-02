@@ -42,6 +42,10 @@ func (p *Pipeline) chatStream(ctx context.Context, in *ChatInput) (<-chan ai.Str
 		return staticStream(result.Response), result, nil
 	}
 	input = p.withCard(ctx, input) // visitor.go
+	if asksWho(input) && input.card.Name != "" {
+		settleTopic(&input, "") // "who are you" opens the call button too
+		return staticStream(whoReply(input)), &ChatResult{Intent: IntentWho, Confidence: 1.0, Model: "template"}, nil
+	}
 
 	intent, confidence, _ := p.classify(ctx, input)
 	intent = settleApplicant(&input, intent, heuristicHit(input.Question))

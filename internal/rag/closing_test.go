@@ -394,7 +394,7 @@ func TestEveryBusinessTypeHasItsNextStep(t *testing.T) {
 		{"saas", "how much is it for 2 branches", salesplay.TopicBuy, "buy"},
 		{"codevertex", "how much does the POS cost", salesplay.TopicBuy, "buy"},
 		{"salon", "how does it work", salesplay.TopicBusiness, ""},
-		{"generic", "who are you", salesplay.TopicBusiness, ""},
+		{"generic", "tell me more about your company", salesplay.TopicBusiness, ""},
 	} {
 		card := BusinessCard{Name: "Studio", Sales: salesplay.Sales{Play: salesplay.Play{Steps: []salesplay.Step{
 			step("buy", salesplay.TopicBuy, "Buy"), step("health", salesplay.TopicHealth, "Speak to us")}}}}
