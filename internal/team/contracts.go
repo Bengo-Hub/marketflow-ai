@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/bengobox/marketflow-ai/internal/plain"
 )
 
 // Output contracts are the result shapes specialists return. Structured ones are
@@ -239,6 +241,10 @@ const maxField = 2200
 // and returns the canonical JSON. n caps list sizes where the plan sets them.
 func parseContract(contract, reply string, n int) (json.RawMessage, error) {
 	body := extractJSON(reply)
+	// A review quotes the text it found a fault in, word for word.
+	if contract != "review_findings" {
+		body = plain.JSON(body)
+	}
 	switch contract {
 	case "ad_copy_batch":
 		var v AdCopyBatch

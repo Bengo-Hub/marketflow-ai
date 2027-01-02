@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/decide"
 	"github.com/bengobox/marketflow-ai/internal/llm"
+	"github.com/bengobox/marketflow-ai/internal/plain"
 )
 
 // BriefMetric is one number marketflow-api computed for the daily brief. The
@@ -116,7 +117,7 @@ func (r *Runtime) Brief(ctx context.Context, in BriefInput) (*BriefOutput, error
 			Insights []string `json:"insights"`
 			Actions  []string `json:"actions"`
 		}
-		if json.Unmarshal([]byte(extractJSON(resp.Choices[0].Message.Content)), &w) == nil {
+		if json.Unmarshal([]byte(plain.JSON(extractJSON(resp.Choices[0].Message.Content))), &w) == nil {
 			out.Insights = capLines(w.Insights, 3, 240)
 			out.Actions = capLines(w.Actions, 3, 200)
 		}

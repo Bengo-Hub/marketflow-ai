@@ -15,6 +15,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/compliance"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
 	"github.com/bengobox/marketflow-ai/internal/llm"
+	"github.com/bengobox/marketflow-ai/internal/plain"
 )
 
 // "Made for you today" (plan item 55, owner 2026-12-04): each morning the Marketing Manager, with
@@ -484,12 +485,8 @@ func containsWord(s, w string) bool {
 
 func isLetter(b byte) bool { return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
 
-// noDash trims s and writes an em or en dash as a comma, the house style.
-func noDash(s string) string {
-	s = strings.ReplaceAll(strings.TrimSpace(s), " — ", ", ")
-	s = strings.ReplaceAll(s, "—", ", ")
-	return strings.ReplaceAll(s, " – ", ", ")
-}
+// noDash trims s and writes it in the house style.
+func noDash(s string) string { return strings.TrimSpace(plain.Text(s)) }
 
 func formatWord(f string) string {
 	if f == "poster" {

@@ -12,6 +12,7 @@ import (
 	"github.com/bengobox/marketflow-ai/internal/ai"
 	"github.com/bengobox/marketflow-ai/internal/compliance"
 	"github.com/bengobox/marketflow-ai/internal/guardrail"
+	"github.com/bengobox/marketflow-ai/internal/plain"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 )
@@ -167,12 +168,13 @@ func (t *DraftEmail) Invoke(ctx context.Context, tenantID uuid.UUID, argsJSON st
 	if idx := strings.LastIndex(content, "}"); idx >= 0 && idx < len(content)-1 {
 		content = content[:idx+1]
 	}
+	content = plain.JSON(content)
 	if err := json.Unmarshal([]byte(content), &draft); err != nil {
 		// Return raw content wrapped in JSON if parsing fails.
 		out, _ := json.Marshal(map[string]any{
 			"success":      true,
 			"subject":      fmt.Sprintf("Message for %s", contactName),
-			"body":         content,
+			"body":         plain.Text(content),
 			"contact_name": contactName,
 			"note":         "Review before sending",
 		})

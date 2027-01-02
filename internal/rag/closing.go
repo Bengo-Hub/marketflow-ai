@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/bengobox/marketflow-ai/internal/ai"
+	"github.com/bengobox/marketflow-ai/internal/plain"
 	"github.com/bengobox/marketflow-ai/internal/salesplay"
 )
 
@@ -569,28 +570,13 @@ func notPromised(text string) string {
 	return kept
 }
 
-var (
-	dashRange = regexp.MustCompile(`(\d)[ \t]*[\x{2013}\x{2014}][ \t]*((?:KES|KSh|USD|\$)?[ \t]?\d)`)
-	dashStart = regexp.MustCompile(`(?m)^([ \t]*)[\x{2013}\x{2014}][ \t]*`)
-	dashInner = regexp.MustCompile(`[ \t]*\x{2014}[ \t]*|[ \t]+\x{2013}[ \t]+`)
-)
-
-// noLongDashes writes an answer the way a person types in a chat.
-func noLongDashes(text string) string {
-	if !strings.ContainsAny(text, "\u2013\u2014") {
-		return text
-	}
-	text = dashStart.ReplaceAllString(dashRange.ReplaceAllString(text, "$1 to $2"), "$1- ")
-	return dashInner.ReplaceAllString(text, ", ")
-}
-
 // tidy is everything code still sets right in an answer before the visitor reads it: codes and
 // credits, long dashes, a booking nobody has confirmed, links that lead nowhere, and the form's own
 // words.
 func tidy(text string, input ChatInput) string {
 	text = forCustomer(text, input)
 	if visitorFacing(input) {
-		text = noLongDashes(text)
+		text = plain.Text(text)
 	}
 	if booking(input) {
 		text = notBooked(text)
